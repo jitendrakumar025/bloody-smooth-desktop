@@ -1,0 +1,169 @@
+/// Quick search: one line in the middle of the screen, which Alt+Space opens over any program.
+namespace smooth.bar
+
+pub struct Answer { entry: Entry, y: i32, h: i32 }
+
+pub struct Seek {
+    open: bool = false
+    query: str = ""
+    answers: Vec<Answer> = []
+    heads: Vec<(i32, str)> = []
+    picked: i32 = 0
+    h: i32 = 58
+    last: (i32, i32) = nowhere()
+}
+
+const SEEK: i32 = 660
+const SEEK_LINE: i32 = 58
+const SEEK_MOST: i32 = 552
+
+/// Sorts what was found into groups, with the best one on top. Groups get shorter until all has room above the bar.
+pub fn fill_seek(mut k: Seek, found: Vec<Entry>) {
+    for most in [4i32, 3, 2] { place_answers(mut k, found, most); if k.h <= SEEK_MOST { return } }
+}
+
+/// The folder that a file is in.
+fn beside(e: Entry) -> str { if e.kind == .File { folder_of(e.key) } else { "" } }
+
+fn place_answers(mut k: Seek, found: Vec<Entry>, most: i32) {
+    let out: Vec<Answer> = []
+    let heads: Vec<(i32, str)> = []
+    let y = SEEK_LINE + 4
+    if !found.is_empty() {
+        heads.push((y + 12, smooth.t("Top hit")))
+        out.push(Answer { entry: found[0].clone(), y: y + 24, h: 50 })
+        y += 78
+    }
+    for g in 0i32..5i32 {
+        let count: i32 = 0
+        for i in 1..found.len() {
+            let mine: i32 = match found[i].kind { .App => 0, .Setting => 1, .Tool => 2, .File => 3, _ => 4 }
+            if mine != g || count >= most { continue }
+            if count == 0 { heads.push((y + 12, [smooth.t("Apps"), smooth.t("Settings"), smooth.t("Windows tools"), smooth.t("Files"), smooth.t("Web")][g.to_u64()].clone())); y += 24 }
+            out.push(Answer { entry: found[i].clone(), y: y, h: 38 })
+            y += 38
+            count += 1
+        }
+        if count > 0 { y += 4 }
+    }
+    k.h = if found.is_empty() { SEEK_LINE } else { (y + 9) / 2 * 2 }
+    k.answers = move out
+    k.heads = move heads
+    k.picked = 0
+}
+
+fn seek_now(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    let query: str = s.seek.query.trim().clone()
+    let found: Vec<Entry> = if query.is_empty() { [] } else { answers(s.start.apps, s.start.pages, s.start.tools, query, find_files(s, query, 3), 5, smooth.prefs.get(s.prefs, smooth.prefs.WEB)) }
+    fill_seek(mut s.seek, found)
+    arrange(mut s)
+}
+
+fn open_seek(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    know_tools(mut s)
+    close_start(mut s, false)
+    close_home(mut s, false)
+    close_quick(mut s, false)
+    close_clips(mut s, false)
+    close_turn(mut s, false)
+    close_sets(mut s, false); close_feed(mut s, false)
+    s.seek.open = true
+    s.seek.query = ""
+    s.seek.last = (NONE, NONE)
+    s.hot = .Nothing
+    smooth.Shell.peek_hide(1)
+    smooth.Layer.focus(1)
+    fill_seek(mut s.seek, [])
+    arrange(mut s)
+    smooth.Shell.gather(1)
+}
+
+fn close_seek(mut s: State, back: bool) needs { smooth.Shell, smooth.Layer } {
+    if !s.seek.open { return }
+    s.seek.open = false
+    s.seek.answers = []
+    s.seek.heads = []
+    if back { smooth.Layer.focus(0) }
+    smooth.Shell.files_forget()
+    smooth.Shell.icons_forget()
+    arrange(mut s)
+}
+
+fn answer_at(k: Seek, y: i32) -> i32 {
+    for i in 0..k.answers.len() { if y >= k.answers[i].y && y < k.answers[i].y + k.answers[i].h { return i.to_i32() } }
+    NONE
+}
+
+fn take_answer(mut s: State, i: i32, admin: bool) needs { smooth.Shell, smooth.Win, smooth.Files, smooth.Layer } {
+    if i < 0 || i >= s.seek.answers.len().to_i32() { return }
+    let e = s.seek.answers[i.to_u64()].entry.clone()
+    let back = use_entry(mut s, e, admin)
+    close_seek(mut s, back)
+    if s.sets.soon { open_sets(mut s, 0) }
+}
+
+fn seek_move(mut s: State, x: i32, y: i32) needs { smooth.Layer } {
+    let (lx, ly) = s.seek.last
+    if lx == x && ly == y { return }
+    s.seek.last = (x, y)
+    let i = answer_at(s.seek, y)
+    if lx == NONE || i < 0 || i == s.seek.picked { return }
+    s.seek.picked = i
+    smooth.Layer.repaint(0, s.lay.panel_h)
+}
+
+fn seek_key(mut s: State, code: i32, how: i32) needs { smooth.Shell, smooth.Win, smooth.Files, smooth.Layer } {
+    if code == 27 { if s.seek.query.is_empty() { close_seek(mut s, true) } else { s.seek.query = ""; seek_now(mut s) } }
+    else if code == 13 { let i = s.seek.picked; take_answer(mut s, i, how & smooth.CTRL != 0) }
+    else if code == 8 { s.seek.query = shorter(s.seek.query, how); seek_now(mut s) }
+    else if code == 'V' && how & smooth.CTRL != 0 {
+        let buf = Vec.filled<u8>(600, 0u8)
+        let n = smooth.Shell.clip_text(mut buf.items.slice_mut(0, 600))
+        let text = text_of(buf, n)
+        let lines = text.lines()
+        if !lines.is_empty() { s.seek.query = "${s.seek.query}${lines[0]}"; seek_now(mut s) }
+    }
+    else if (code == 40 || code == 38) && !s.seek.answers.is_empty() {
+        let n = s.seek.answers.len().to_i32()
+        s.seek.picked = (s.seek.picked + if code == 40 { 1 } else { n - 1 }) % n
+        smooth.Layer.repaint(0, s.lay.panel_h)
+    }
+}
+
+fn seek_char(mut s: State, code: u32) needs { smooth.Shell, smooth.Layer } {
+    let c = char(code)
+    if s.seek.query.len() > 180 || (s.seek.query.is_empty() && c == " ") { return }
+    s.seek.query = "${s.seek.query}${c}"
+    seek_now(mut s)
+}
+
+fn entry_sign(kind: Kind) -> str { if kind == .Setting { "\u{E713}" } else if kind == .Tool { "\u{E90F}" } else if kind == .Sum { "\u{E8EF}" } else if kind == .Timer { "\u{E916}" } else { "\u{E774}" } }
+
+fn draw_seek(s: State) needs { smooth.Layer } {
+    let k = s.seek
+    block(s, 0, 0, SEEK, k.h, 28, pane(s))
+    glyph(s, 33, 29, "\u{E721}", 18, SOFT)
+    field(s, 60, 29, 570, k.query, smooth.t("Search"), 19)
+    if !k.answers.is_empty() { block(s, 22, SEEK_LINE - 1, SEEK - 44, 1, 0, 0x20FFFFFF) }
+    for h in k.heads { put(s, 22, h.0, 200, h.1, 12, smooth.SEMIBOLD, SOFT) }
+    for i in 0..k.answers.len() {
+        let a = k.answers[i]
+        let e = a.entry
+        let on = k.picked == i.to_i32()
+        let mid = a.y + a.h / 2
+        let top = i == 0
+        let ink = if on { INK } else { WHITE }
+        if on { block(s, 9, a.y, SEEK - 18, a.h, 12, s.accent) }
+        if e.kind == .App || e.kind == .File { smooth.Layer.app((s.lay.panel + 33) * 16, mid * 16, if top { 30 * 16 } else { 22 * 16 }, std.bytes.of_str(e.key), 0) }
+        else { glyph(s, 33, mid, entry_sign(e.kind), if top { 20 } else { 16 }, ink) }
+        if top {
+            put(s, 60, mid - 9, 570, e.name, 14, smooth.SEMIBOLD, ink)
+            put(s, 60, mid + 10, 570, hint(e), 12, smooth.REGULAR, if on { INK } else { SOFT })
+        } else {
+            put(s, 60, mid, 420, e.name, 14, smooth.REGULAR, ink)
+            let w = std.num.min<i32>(smooth.Layer.measure(std.bytes.of_str(e.name), 14, smooth.REGULAR).to_i32(), 420)
+            put(s, 72 + w, mid, 558 - w, beside(e), 12, smooth.REGULAR, if on { INK } else { SOFT })
+        }
+    }
+    smooth.Layer.edge_round(s.lay.panel, 0, SEEK, k.h, 28, 0x24FFFFFF)
+}

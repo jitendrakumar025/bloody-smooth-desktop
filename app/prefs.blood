@@ -1,0 +1,248 @@
+/// The settings, for all windows: what there is, how it is kept, and how the look follows it.
+namespace smooth.prefs
+
+pub const THEME: i32 = 0
+pub const BEHIND: i32 = 1
+pub const TINT: i32 = 2
+pub const ACCENT: i32 = 3
+pub const CALM: i32 = 4
+pub const SPEED: i32 = 5
+pub const CLOCK: i32 = 6
+pub const MONDAY: i32 = 7
+pub const OWN_TASKS: i32 = 8
+pub const MEMORY: i32 = 9
+pub const CPU: i32 = 10
+pub const DISK: i32 = 11
+pub const MIDDLE: i32 = 12
+pub const ICON: i32 = 13
+pub const MAGNIFY: i32 = 14
+pub const MUSIC: i32 = 15
+pub const TIMER: i32 = 16
+pub const STASH: i32 = 17
+pub const TODO: i32 = 18
+pub const NOTES: i32 = 19
+pub const CALENDAR: i32 = 20
+pub const FOCUS: i32 = 21
+pub const WEB: i32 = 22
+pub const FILES: i32 = 23
+pub const RECENT: i32 = 24
+pub const ALL_APPS: i32 = 25
+pub const QUIET: i32 = 26
+pub const PILL: i32 = 27
+pub const LONG: i32 = 28
+pub const CODES: i32 = 29
+pub const ALT_TAB: i32 = 30
+pub const ALT_SPACE: i32 = 31
+pub const WIN_V: i32 = 32
+pub const CLIPS: i32 = 33
+/// The bar is at the top; when it hides: 0 never, 1 when a window is in the way, 2 always.
+pub const AT_TOP: i32 = 34
+pub const HIDE: i32 = 35
+/// The clock has an island of its own, and the apps are in the middle of the screen whatever is beside them.
+pub const OWN_CLOCK: i32 = 36
+pub const CENTRE: i32 = 37
+pub const NETWORK: i32 = 38
+pub const DESKTOP: i32 = 39
+pub const TRAY: i32 = 40
+pub const NAMES: i32 = 41
+/// The tone at the end of the timer: 0 the chime of Windows, 1 its alarm, 2 its ring, 3 a file of one's own.
+pub const TONE: i32 = 42
+/// The islands for screen time, GitHub and the wallpaper.
+pub const SCREEN: i32 = 43
+pub const HUB: i32 = 44
+pub const WALL: i32 = 45
+/// A bar on every screen, and on each only the apps with a window there.
+pub const EVERY: i32 = 46
+pub const APPS_HERE: i32 = 47
+/// Degrees of the weather.
+pub const FAHRENHEIT: i32 = 48
+/// The Windows key with its combinations, and the volume keys.
+pub const WIN_KEY: i32 = 49
+pub const VOLUME_KEYS: i32 = 50
+/// Whether titles that are too long move, and whether the disk island tells how busy the disk is.
+pub const ROLL: i32 = 51
+pub const DISK_BUSY: i32 = 52
+/// How big everything is, whether panels are above the bar instead of in it, whether maximised windows end before the
+/// bar, and whether the cover of the music gives the colour.
+pub const SIZE: i32 = 53
+pub const FLOAT: i32 = 54
+pub const SPACE: i32 = 55
+pub const COVER: i32 = 56
+/// Whether the pill tells who uses the microphone or the camera, whether pictures of the screen wait in it, and whether
+/// a right click on the desktop opens the menu from here.
+pub const USES: i32 = 57
+pub const SHOTS: i32 = 58
+pub const DESK: i32 = 59
+/// The Windows key with E opens a folder window from here.
+pub const WIN_E: i32 = 60
+/// Folders open in a window from here instead of Explorer while the bar runs, and archives open like folders there.
+pub const FOLDERS: i32 = 61
+pub const ARCHIVES: i32 = 62
+/// Whether what each program uses is kept for some days, for the task manager.
+pub const HISTORY: i32 = 63
+
+/// The language of all texts: 0 the one of Windows, then those of `tongues`.
+pub const LANGUAGE: i32 = 64
+/// Whether new versions are looked for and put in place.
+pub const UPDATES: i32 = 65
+pub fn tongues() -> Vec<str> { ["English", "Čeština", "Deutsch", "Español", "Français", "Italiano", "Magyar", "Polski", "Português", "Tiếng Việt", "Türkçe", "Русский", "日本語", "简体中文", "繁體中文", "한국어"] }
+
+/// The name of each number in the file, what it is at first, and the least and the most it can be.
+fn table() -> Vec<(str, i32, i32, i32)> {
+    [("theme", 2, 0, 2), ("background", 0, 0, 2), ("tint", 56, 0, 100), ("accent", 0, 0, 9), ("calm", 0, 0, 1), ("speed", 1, 0, 2),
+     ("clock", 0, 0, 2), ("monday", 1, 0, 1), ("own_tasks", 1, 0, 1), ("memory", 1, 0, 1), ("processor", 1, 0, 1), ("disk", 1, 0, 1),
+     ("middle_closes", 0, 0, 1), ("icon", 26, 16, 30), ("magnify", 1, 0, 1), ("music", 1, 0, 1), ("timer", 1, 0, 1), ("stash", 1, 0, 1),
+     ("todo", 1, 0, 1), ("notifications", 1, 0, 1), ("calendar", 1, 0, 1), ("focus", 1, 0, 4), ("web", 0, 0, 3), ("files", 1, 0, 1),
+     ("recent", 1, 0, 1), ("all_apps", 1, 0, 1), ("quiet", 0, 0, 1), ("pill", 1, 0, 1), ("long", 1, 0, 3), ("codes", 1, 0, 1),
+     ("alt_tab", 1, 0, 1), ("alt_space", 1, 0, 1), ("win_v", 1, 0, 1), ("clipboard", 1, 0, 1),
+     ("at_top", 0, 0, 1), ("hide", 0, 0, 2),
+     ("clock_alone", 0, 0, 1), ("apps_centred", 0, 0, 1), ("network", 0, 0, 1), ("show_desktop", 0, 0, 1), ("tray", 1, 0, 1), ("names", 1, 0, 1), ("tone", 0, 0, 3),
+     ("screen_time", 0, 0, 1), ("github", 0, 0, 1), ("wallpaper", 0, 0, 1),
+     ("every_screen", 1, 0, 1), ("apps_here", 0, 0, 1), ("fahrenheit", 0, 0, 1),
+     ("win_key", 1, 0, 1), ("volume_keys", 1, 0, 1), ("scroll_titles", 1, 0, 1), ("disk_activity", 0, 0, 1),
+     ("size", 1, 0, 3), ("floating_panels", 0, 0, 1), ("keep_space", 0, 0, 1), ("cover_colour", 1, 0, 1),
+     ("microphone_camera", 1, 0, 1), ("screenshots", 1, 0, 1), ("desktop_menu", 0, 0, 1), ("win_e", 1, 0, 1),
+     ("folders", 0, 0, 1), ("archives", 1, 0, 1), ("app_history", 1, 0, 1), ("language", 0, 0, 16), ("updates", 1, 0, 1)]
+}
+
+pub struct Prefs {
+    /// The numbers, in the order of the constants above.
+    all: Vec<i32> = first()
+    /// The typeface, and what the user is called. Empty for what Windows says.
+    face: str = ""
+    name: str = ""
+    /// The islands of the bar from left to right, as places in `islands`.
+    order: Vec<i32> = usual()
+    /// The sound file for the timer, and the programs whose icons are on the bar itself.
+    sound: str = ""
+    pins: Vec<str> = []
+    /// The user on GitHub, and the wallpaper before the one that was chosen here.
+    hub: str = ""
+    before: str = ""
+    /// The town for the weather: its name, where that is, and its place on the map, with tabs between them.
+    town: str = ""
+    /// The addresses of the calendars, without "https://".
+    cals: Vec<str> = []
+}
+
+/// What the islands are called in the file.
+fn islands() -> Vec<str> { ["disk", "memory", "processor", "status", "pill", "apps", "clock", "network", "desktop", "tray", "screen-time", "github", "wallpaper"] }
+
+/// The order at first, and the one with the apps in the middle and the clock at the end.
+pub fn usual() -> Vec<i32> { [0, 1, 2, 9, 3, 4, 5, 10, 11, 12, 7, 8, 6] }
+pub fn apps_between() -> Vec<i32> { [0, 1, 2, 7, 5, 10, 11, 12, 4, 9, 3, 8, 6] }
+
+/// The order that the names say. Each island is there once; one without a name comes after its neighbour in the usual order.
+pub fn order_of(text: str) -> Vec<i32> {
+    let names = islands()
+    let v: Vec<i32> = []
+    for w in text.split(" ") { for i in 0..names.len() { if names[i] == w && !v.contains(i.to_i32()) { v.push(i.to_i32()) } } }
+    let last: i32 = -1
+    for i in usual() {
+        if !v.contains(i) {
+            let to: u64 = 0
+            for k in 0..v.len() { if v[k] == last { to = k + 1 } }
+            v.push(i)
+            let at = v.len() - 1
+            while at > to { v.swap(at, at - 1); at -= 1 }
+        }
+        last = i
+    }
+    move v
+}
+
+fn first() -> Vec<i32> {
+    let v: Vec<i32> = []
+    for t in table() { v.push(t.1) }
+    move v
+}
+
+pub fn get(p: Prefs, which: i32) -> i32 { p.all[which.to_u64()] }
+pub fn on(p: Prefs, which: i32) -> bool { p.all[which.to_u64()] != 0 }
+pub fn set(mut p: Prefs, which: i32, to: i32) {
+    let t = table()[which.to_u64()].clone()
+    p.all[which.to_u64()] = std.num.clamp<i32>(to, t.2, t.3)
+}
+
+pub fn write(p: Prefs) -> str {
+    let out: Vec<str> = []
+    let t = table()
+    for i in 0..t.len() { out.push("${t[i].0}=${p.all[i]}\n") }
+    out.push("typeface=${p.face}\n")
+    out.push("name=${p.name}\n")
+    out.push("sound=${p.sound}\n")
+    out.push("github_name=${p.hub}\n")
+    out.push("wallpaper_before=${p.before}\n")
+    out.push("town=${p.town}\n")
+    for k in p.pins { out.push("tray_shown=${k}\n") }
+    for c in p.cals { out.push("calendar_address=${c}\n") }
+    let names = islands()
+    let order: Vec<str> = []
+    for i in p.order { order.push(names[i.to_u64()].clone()) }
+    out.push("islands=${std.text.join(order, " ")}\n")
+    std.text.join(out, "")
+}
+
+/// Reads what `write` wrote. What is missing or makes no sense stays as it is at first.
+pub fn read(text: str) -> Prefs {
+    let p = Prefs {}
+    let t = table()
+    for l in text.lines() {
+        let cut = l.find("=") ?? continue
+        let key: str = l[0..cut].trim().clone()
+        let value: str = l[cut + 1..l.len()].trim().clone()
+        if key == "typeface" { p.face = value; continue }
+        if key == "name" { p.name = value; continue }
+        if key == "sound" { p.sound = value; continue }
+        if key == "github_name" { p.hub = value; continue }
+        if key == "wallpaper_before" { p.before = value; continue }
+        if key == "town" { p.town = value; continue }
+        if key == "tray_shown" { if !value.is_empty() && !p.pins.contains(value) { p.pins.push(value) }; continue }
+        if key == "calendar_address" { if !value.is_empty() && !p.cals.contains(value) { p.cals.push(value) }; continue }
+        if key == "islands" { p.order = order_of(value); continue }
+        for i in 0..t.len() {
+            if t[i].0 != key { continue }
+            let n = std.num.parse_i64(value) ?? continue
+            if n >= t[i].2.to_i64() && n <= t[i].3.to_i64() { p.all[i] = n.to_i32() }
+        }
+    }
+    move p
+}
+
+pub fn load() -> Prefs needs { smooth.Shell } {
+    let buf = Vec.filled<u8>(32768, 0u8)
+    let n = smooth.Shell.recall(3, mut buf.items.slice_mut(0, 32768))
+    read(std.text.from_utf8_slice(buf.view_of()[0..n]) ?? "")
+}
+
+pub fn save(p: Prefs) needs { smooth.Shell, smooth.Layer } {
+    smooth.Shell.remember(3, std.bytes.of_str(write(p)))
+    smooth.Layer.tell()
+}
+
+/// Tells how big everything is. Before a window opens, it opens in that size.
+pub fn resize(p: Prefs) needs { smooth.Layer } { smooth.Layer.size([90u32, 100, 110, 125][get(p, SIZE).to_u64()]) }
+
+/// Gives a window its language, size, theme and typeface. Returns whether it is the light one.
+pub fn dress(p: Prefs) -> bool needs { smooth.Shell, smooth.Layer } {
+    resize(p)
+    let _ = smooth.Layer.language(get(p, LANGUAGE).to_u32())
+    let theme = get(p, THEME)
+    let light = theme == 1 || (theme == 2 && smooth.Shell.dark() == 0)
+    smooth.Layer.look(if light { 1 } else { 0 })
+    let _ = smooth.Layer.face(std.bytes.of_str(p.face))
+    light
+}
+
+/// The colours that can be chosen, after the one from the wallpaper and the one of Windows.
+pub fn colours() -> Vec<u32> { [0xFF60A5FA, 0xFFA78BFA, 0xFFF472B6, 0xFFFB7185, 0xFFFB923C, 0xFFFACC15, 0xFF4ADE80, 0xFF2DD4BF] }
+
+/// The same colour, deep enough for white text on it.
+pub fn deep(c: u32) -> u32 {
+    let r = c >> 16 & 255
+    let g = c >> 8 & 255
+    let b = c & 255
+    // Brightness as the eye takes it, about, in ten-thousandths.
+    while (r * r * 21 + g * g * 72 + b * b * 7) / 650 > 1750 { r = r * 24 / 25; g = g * 24 / 25; b = b * 24 / 25 }
+    0xFF000000 | r << 16 | g << 8 | b
+}

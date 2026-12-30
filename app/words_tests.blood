@@ -1,0 +1,23 @@
+namespace smooth
+
+test "texts are marked, and plain gives them in English" {
+    assert plain(t("Undo")) == "Undo"
+    assert plain(t("Clear@sky")) == "Clear"
+    assert plain(tr("{0} item¦{0} items", ["1"])) == "1 item"
+    assert plain(tr("{0} item¦{0} items", ["12"])) == "12 items"
+    assert plain(tr("{0} item¦{0} items", ["0"])) == "0 items"
+    assert plain(pct("5")) == "5%"
+    assert plain("a.txt") == "a.txt"
+}
+
+test "a drive is understood as Windows writes it" {
+    assert asked_folder("C:\"") == "C:\\"
+    assert asked_folder("C:\\a b") == "C:\\a b"
+}
+
+test "parts may be marked themselves, and names stay as they are" {
+    let inner = tr("{0} item¦{0} items", ["3"])
+    assert plain(tr("{0}, {1}", [t("Folder"), inner])) == "Folder, 3 items"
+    assert plain("${t("Open")}\t${keys("Ctrl+O")}") == "Open\tCtrl+O"
+    assert plain(tr("Close {0}", ["Undo@home {1}"])) == "Close Undo@home {1}"
+}

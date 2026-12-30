@@ -1,0 +1,29 @@
+# How it is put together
+
+One program does everything. Without options it is the bar with its panels. `--files FOLDER` is a folder window and `--tasks` the task
+manager, each in a process of its own, so that one that fails takes nothing with it.
+
+## Two halves
+
+- **`app/*.blood`** decides: what is open, what is drawn where, what a click does. This is where new behaviour belongs, with tests beside it in
+  `*_tests.blood`.
+- **`app/native/*.c`** talks to Windows. Each file covers one subject and says so in its first lines. `app/main.blood` lists every function that
+  Blood may call there, as services that a function has to name with `needs`.
+
+`native/layer.c` is the whole drawing layer: windows painted in software, shown by the compositor of Windows, with `glass.c` for the blurred
+background. It was written for this program because it starts faster and needs less memory than a general toolkit.
+
+## Rules
+
+- **Rest means rest.** No timer runs while nothing moves. News come from Windows as messages.
+- **Never wait on the window's thread** for a disk, the network or another program. Such work has a thread of its own and sends a message.
+- **Only lent, never taken.** Keys and folders belong to the program while it runs. What was there before is kept and comes back.
+- **No setting of Windows changes** unless the user switched exactly that on.
+
+## Where things are
+
+| | |
+|---|---|
+| Settings, to-dos, kept copies | `%LOCALAPPDATA%\Bloody Smooth`, plain text files |
+| Translations | `app/words`, one line for each text, made into `native/words_table.h` by `bench/words.js` |
+| Trying without touching anything | the `BLOODY_SMOOTH_HOME` folder, and `BLOODY_SMOOTH_TEST_*` for made-up weather, music, calendars and releases |

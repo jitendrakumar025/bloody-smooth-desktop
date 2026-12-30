@@ -1,0 +1,297 @@
+/// The views of a folder: as a list or as icons of four sizes, in groups by date or type, with the measures of each and
+/// the menu that chooses them.
+namespace smooth.folder
+
+const DETAILS: i32 = 0
+const EXTRA: i32 = 1
+const LARGE: i32 = 2
+const MEDIUM: i32 = 3
+const SMALL: i32 = 4
+
+const NO_GROUPS: i32 = 0
+const BY_DATE: i32 = 1
+const BY_TYPE: i32 = 2
+/// How high the name of a group is.
+const GROUP: i32 = 36
+
+/// Entries that belong together: their name, the first of them, and how many there are.
+pub struct Group { name: str, from: i32, count: i32 }
+
+/// What is the same for all folders.
+pub struct Manner { compact: bool = false, group: i32 = NO_GROUPS, hidden: bool = false, protected: bool = false, pane: bool = false }
+
+/// How somebody wants to see a folder.
+pub struct Shown { path: str, view: i32 }
+
+// ---- Measures ----
+
+/// How high a line of the list is.
+pub fn row(s: State) -> i32 { if s.manner.compact { 24 } else { ROW } }
+
+/// Whether the folder is shown as icons. The drives never are.
+fn tiles(s: State) -> bool { s.view != DETAILS && !path(s).is_empty() }
+
+fn tile_w(s: State) -> i32 { if s.view == EXTRA { 236 } else if s.view == MEDIUM { 108 } else if s.view == SMALL { 236 } else { TILE_W } }
+/// The side of the square that a picture has.
+fn picture(s: State) -> i32 { if s.view == EXTRA { 200 } else if s.view == MEDIUM { 60 } else if s.view == SMALL { 16 } else { 96 } }
+
+/// Where the list starts: icons have no heads of columns above them.
+fn start(s: State) -> i32 { if tiles(s) { TOP } else { LIST } }
+/// The room above the first entry.
+fn pad(s: State) -> i32 { if tiles(s) { 6 } else { 0 } }
+
+fn list_height(s: State) -> i32 { std.num.max<i32>(s.h - start(s) - STATUS, 0) }
+
+/// How many entries are beside each other, and how high each is.
+fn across(s: State) -> i32 { if tiles(s) { std.num.max<i32>((edge(s) - left(s) - 28) / tile_w(s), 1) } else { 1 } }
+fn high(s: State) -> i32 { if !tiles(s) || s.view == SMALL { row(s) } else { picture(s) + 46 } }
+
+/// Without groups all entries are one that has no name.
+fn spans(s: State) -> u64 { std.num.max<u64>(s.groups.len(), 1) }
+/// The first entry of a group, how many it has, and how high its name is.
+fn span(s: State, g: u64) -> (i32, i32, i32) { if s.groups.is_empty() { (0, rows(s), 0) } else { (s.groups[g].from, s.groups[g].count, GROUP) } }
+fn lines_of(s: State, count: i32) -> i32 { (count + across(s) - 1) / across(s) }
+
+/// Where an entry is in the window.
+pub fn place(s: State, i: i32) -> Area {
+    let n = across(s)
+    let y = start(s) + pad(s) - s.top
+    let k = i
+    for g in 0..spans(s) {
+        let (from, count, head) = span(s, g)
+        y += head
+        k = i - from
+        if k < count { break }
+        if g + 1 < spans(s) { y += lines_of(s, count) * high(s) }
+    }
+    if !tiles(s) { return Area { x: left(s) + 6, y: y + k * high(s), w: edge(s) - left(s) - 24, h: high(s) } }
+    Area { x: left(s) + 10 + k % n * tile_w(s), y: y + k / n * high(s), w: tile_w(s), h: high(s) }
+}
+
+/// How high all entries are together.
+fn tall(s: State) -> i32 {
+    let y = pad(s) * 2
+    for g in 0..spans(s) { let (_, count, head) = span(s, g); y += head + lines_of(s, count) * high(s) }
+    y
+}
+
+/// The entry at a point of the list, or NONE.
+fn entry_at(s: State, x: i32, y: i32) -> i32 {
+    let col = if tiles(s) { (x - left(s) - 10) / tile_w(s) } else { 0 }
+    if tiles(s) && (x < left(s) + 10 || col >= across(s)) { return NONE }
+    let down = y - start(s) - pad(s) + s.top
+    for g in 0..spans(s) {
+        let (from, count, head) = span(s, g)
+        down -= head
+        if down < 0 { return NONE }
+        let k = down / high(s) * across(s) + col
+        if down < lines_of(s, count) * high(s) { return if k < count { from + k } else { NONE } }
+        down -= lines_of(s, count) * high(s)
+    }
+    NONE
+}
+
+/// The entry above (-1) or below (1) another one, also across the border of a group. At the end it is the entry itself.
+pub fn beyond(s: State, i: i32, way: i32) -> i32 {
+    let n = across(s)
+    for g in 0..spans(s) {
+        let (from, count, _) = span(s, g)
+        if i >= from + count { continue }
+        let k = i - from
+        if way > 0 {
+            if k / n < (count - 1) / n { return from + std.num.min<i32>(k + n, count - 1) }
+            if g + 1 >= spans(s) { return i }
+            let (next, more, _) = span(s, g + 1)
+            return next + std.num.min<i32>(k % n, more - 1)
+        }
+        if k >= n { return i - n }
+        if g == 0 { return i }
+        let (last, more, _) = span(s, g - 1)
+        return last + std.num.min<i32>((more - 1) / n * n + k % n, more - 1)
+    }
+    i
+}
+
+// ---- Groups ----
+
+/// The time that a day belongs to. `days` are today, the first of this month, of the last month and of this year, all
+/// counted from the same Monday.
+pub fn span_of_time(day: i32, days: [i32; 4]) -> i32 {
+    let today = days[0]
+    let monday = today - today % 7
+    if day >= today { 0 } else if day == today - 1 { 1 } else if day >= monday { 2 } else if day >= monday - 7 { 3 }
+    else if day >= days[1] { 4 } else if day >= days[2] { 5 } else if day >= days[3] { 6 } else { 7 }
+}
+fn times() -> Vec<str> { [smooth.t("Today"), smooth.t("Yesterday"), smooth.t("Earlier this week"), smooth.t("Last week"), smooth.t("Earlier this month"), smooth.t("Last month"), smooth.t("Earlier this year"), smooth.t("A long time ago")] }
+
+/// Puts entries that are in order already into groups. Each group keeps that order.
+pub fn into_groups(mut s: State, move all: Vec<Entry>) -> Vec<Entry> {
+    s.groups.clear()
+    if s.manner.group == NO_GROUPS || path(s).is_empty() || all.is_empty() { return move all }
+    let names: Vec<str> = []
+    if s.manner.group == BY_DATE { for t in times() { names.push(t.clone()) } }
+    else {
+        let seen = Set.new<str>()
+        for e in all { if !e.dir && seen.insert(e.type.clone()) { names.push(e.type.clone()) } }
+        names.sort_by({ a, b => order(a, b) })
+        // Folders are the first type.
+        let first: Vec<str> = [smooth.t("File folder")]
+        for n in names { first.push(n.clone()) }
+        names = move first
+    }
+    let which = Map.new<str, u64>()
+    let parts: Vec<Vec<Entry>> = []
+    for i in 0..names.len() { let _ = which.insert(names[i].clone(), i); parts.push([]) }
+    for e in all {
+        let i = if s.manner.group == BY_DATE { span_of_time((e.when / 864000000000).to_i32(), s.days).to_u64() } else { which.get(e.type) ?? 0 }
+        parts[i].push(e.clone())
+    }
+    let out: Vec<Entry> = []
+    for i in 0..parts.len() {
+        if parts[i].is_empty() { continue }
+        s.groups.push(Group { name: names[i].clone(), from: out.len().to_i32(), count: parts[i].len().to_i32() })
+        for e in parts[i] { out.push(e.clone()) }
+    }
+    move out
+}
+
+/// The names of the groups with a line behind each.
+fn draw_groups(s: State) needs { smooth.Layer } {
+    let y = start(s) + pad(s) - s.top
+    for g in 0..s.groups.len() {
+        let (_, count, head) = span(s, g)
+        if y + head > start(s) && y < s.h - STATUS {
+            let text = "${s.groups[g].name}   ${count}"
+            smooth.Layer.text(left(s) + 19, y + 11, edge(s) - left(s) - 60, std.bytes.of_str(text), 13, smooth.SEMIBOLD, 0, 0xFFB8B8BC)
+            let x = left(s) + 19 + smooth.Layer.measure(std.bytes.of_str(text), 13, smooth.SEMIBOLD).to_i32() + 12
+            if x < edge(s) - 24 { fill(x, y + 20, edge(s) - 24 - x, 1, 0, LINE) }
+        }
+        y += head + lines_of(s, count) * high(s)
+    }
+}
+
+// ---- Choosing ----
+
+/// How a folder is shown: as somebody chose, or else with large pictures when most of its files are pictures and films.
+pub fn wanted_view(s: State, text: str) -> i32 {
+    for v in s.views { if v.path == path(s) { return v.view } }
+    if binned(s) || netted(s) { return DETAILS }
+    let (files, pictures): (u64, u64) = (0, 0)
+    for line in text.lines() { if line.starts_with("F\t") { files += 1; if is_picture(line) { pictures += 1 } } }
+    if pictures * 2 > files { LARGE } else { DETAILS }
+}
+
+fn view_names() -> Vec<str> { ["list", "extra", "tiles", "medium", "small"] }
+
+pub fn write_views(all: Vec<Shown>) -> str {
+    let v: Vec<str> = []
+    for a in all { v.push("${view_names()[a.view.to_u64()]}\t${a.path}") }
+    std.text.join(v, "\n")
+}
+pub fn read_views(text: str) -> Vec<Shown> {
+    let v: Vec<Shown> = []
+    let names = view_names()
+    for line in text.lines() {
+        let f = line.split("\t")
+        if f.len() != 2 || f[1].is_empty() { continue }
+        for i in 0..names.len() { if f[0] == names[i] { v.push(Shown { path: f[1].clone(), view: i.to_i32() }) } }
+    }
+    move v
+}
+pub fn write_manner(m: Manner) -> str { "all\t${if m.compact { "compact " } else { "" }}${if m.group == BY_DATE { "date " } else if m.group == BY_TYPE { "type " } else { "" }}${if m.hidden { "hidden " } else { "" }}${if m.protected { "protected " } else { "" }}${if m.pane { "pane " } else { "" }}" }
+pub fn read_manner(text: str) -> Manner {
+    let m = Manner {}
+    for line in text.lines() {
+        if !line.starts_with("all\t") { continue }
+        for w in line.replace("\t", " ").split(" ") {
+            if w == "compact" { m.compact = true } else if w == "date" { m.group = BY_DATE } else if w == "type" { m.group = BY_TYPE }
+            else if w == "hidden" { m.hidden = true } else if w == "protected" { m.protected = true } else if w == "pane" { m.pane = true }
+        }
+    }
+    move m
+}
+
+fn kept_views() -> str needs { smooth.Shell } {
+    let buf = Vec.filled<u8>(65536, 0u8)
+    let n = smooth.Shell.recall(5, mut buf.items.slice_mut(0, 65536))
+    std.text.from_utf8_slice(buf.view_of()[0..n]) ?? ""
+}
+fn keep_views(s: State) needs { smooth.Shell } { smooth.Shell.remember(5, std.bytes.of_str("${write_manner(s.manner)}\n${write_views(s.views)}")) }
+
+fn unhide(s: State) needs { smooth.Win } { smooth.Win.unhide(if !s.manner.hidden { 0 } else if s.manner.protected { 3 } else { 1 }) }
+
+fn set_view(mut s: State, view: i32) needs { smooth.Layer, smooth.Shell, smooth.Files } {
+    if path(s).is_empty() || netted(s) || view == s.view { return }
+    // Another window may have written something since this one read it.
+    let kept: Vec<Shown> = []
+    kept.push(Shown { path: path(s).to_owned(), view })
+    for v in read_views(kept_views()) { if v.path != path(s) && kept.len() < 200 { kept.push(v.clone()) } }
+    s.views = move kept
+    stop_typing(mut s)
+    s.view = view
+    s.top = 0
+    s.hot = .Nothing
+    if s.at >= 0 { let i = s.at; show(mut s, i) }
+    keep_views(s)
+    ask_sizes(mut s)
+    all_of()
+}
+
+/// The same entries in another order, in groups, or closer together.
+fn again(mut s: State) needs { smooth.Layer, smooth.Shell } {
+    keep_views(s)
+    arrange(mut s)
+    s.top = 0
+    s.hot = .Nothing
+    if s.at >= 0 { let i = s.at; show(mut s, i) }
+    scroll_to(mut s, s.top)
+    all_of()
+}
+
+fn on(is: bool) -> str { if is { "\u{2}" } else { "" } }
+
+/// Whether the folder can be shown in more than one way.
+fn possible_view(s: State) -> bool { !path(s).is_empty() && s.readable && !netted(s) }
+
+const ALL_OF_IT: i32 = 0
+const ORDER: i32 = 1
+const LOOKS: i32 = 2
+/// The menu of all that, or only of the order, or only of the views.
+fn view_menu(mut s: State, x: i32, y: i32, part: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell } {
+    if path(s).is_empty() || netted(s) { return }
+    let m = s.manner.clone()
+    let text: Vec<str> = ["${on(s.view == EXTRA)}${smooth.t("Extra large icons")}\t${smooth.keys("Ctrl+Shift+1")}", "${on(s.view == LARGE)}${smooth.t("Large icons")}\t${smooth.keys("Ctrl+Shift+2")}", "${on(s.view == MEDIUM)}${smooth.t("Medium icons")}\t${smooth.keys("Ctrl+Shift+3")}"
+        "${on(s.view == SMALL)}${smooth.t("Small icons")}\t${smooth.keys("Ctrl+Shift+4")}", "${on(s.view == DETAILS)}${smooth.t("Details")}\t${smooth.keys("Ctrl+Shift+6")}", "-"
+        "${on(s.by == .Name)}${smooth.t("Sort by name")}", "${on(s.by == .Date)}${smooth.t("Sort by date")}", "${on(s.by == .Type)}${smooth.t("Sort by type")}", "${on(s.by == .Size)}${smooth.t("Sort by size")}", "${on(s.down)}${smooth.t("Largest or last first")}", "-"
+        "${on(m.group == BY_DATE)}${smooth.t("Group by date")}", "${on(m.group == BY_TYPE)}${smooth.t("Group by type")}", "-"
+        "${on(m.compact)}${smooth.t("Less space between items")}", "${on(m.hidden)}${smooth.t("Hidden items")}", "${if m.hidden { on(m.protected) } else { "!" }}${smooth.t("Protected files of Windows")}"]
+    let lines: Vec<str> = []
+    let ids: Vec<i32> = []
+    for i in 0..text.len() {
+        // The lines from 7 to 14 are about the order.
+        let n = i.to_i32() + 1
+        if part == ORDER && (n < 7 || n > 14) || part == LOOKS && n > 6 && n < 16 { continue }
+        lines.push(text[i].clone())
+        ids.push(n)
+    }
+    let chosen = smooth.Layer.menu(std.bytes.of_str(std.text.join(lines, "\n")), x, y).to_u64()
+    let got: i32 = if chosen == 0 || chosen > ids.len() { 0 } else { ids[chosen - 1] }
+    if got >= 1 && got <= 4 { set_view(mut s, got) }
+    else if got == 5 { set_view(mut s, DETAILS) }
+    else if got >= 7 && got <= 10 { s.by = [Column.Name, Column.Date, Column.Type, Column.Size][(got - 7).to_u64()]; again(mut s) }
+    else if got == 11 { s.down = !s.down; again(mut s) }
+    else if got == 13 || got == 14 {
+        let to = got - 12
+        s.manner.group = if m.group == to { NO_GROUPS } else { to }
+        smooth.Win.days(mut s.days)
+        again(mut s)
+    }
+    else if got == 16 { s.manner.compact = !m.compact; again(mut s) }
+    else if got == 17 || got == 18 {
+        if got == 17 { s.manner.hidden = !m.hidden } else { s.manner.protected = !m.protected }
+        unhide(s)
+        keep_views(s)
+        reload(mut s)
+        if !s.filter.is_empty() { seek(mut s) }
+    }
+}

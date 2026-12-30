@@ -1,0 +1,56 @@
+namespace smooth.bar
+
+test "news of radios and sound is read" {
+    let q = Quick {}
+    read_quick(mut q, "o\t0\tid1\tSpeakers\no\t1\tid2\tHeadphones\na\t77\t40\tC:\\a.exe\tPlayer\nl\t73\n")
+    assert q.outputs.len() == 2 && smooth.plain(output_name(q)) == "Headphones" && q.mixers[0].pid == 77 && q.mixers[0].percent == 40 && q.bright == 73
+    read_quick(mut q, "w\t2\tHome\nn\t40\t1\t0\tCafe\t\nn\t90\t0\t0\tOpen\t\nn\t60\t1\t1\tHome\tHome\nb\t2\nd\t0\tMouse\nd\t1\tBuds\n")
+    assert q.wifi == 2 && smooth.plain(wifi_text(q)) == "Home" && q.nets.len() == 3
+    assert smooth.plain(q.nets[0].name) == "Home" && smooth.plain(q.nets[1].name) == "Open" && q.nets[2].locked && q.nets[2].profile.is_empty()
+    assert smooth.plain(blue_text(q)) == "Buds" && q.gadgets[0].on
+    read_quick(mut q, "l\t-1\n")
+    assert q.bright == NONE && q.nets.len() == 3
+}
+test "a held slider is not moved by news" {
+    let q = Quick { bright: 20, held: .Bright }
+    read_quick(mut q, "l\t73\n")
+    assert q.bright == 20
+}
+test "sliders reach both ends" {
+    assert slid(15, 15, 352) == 0 && slid(367, 15, 352) == 100 && slid(-50, 15, 352) == 0 && slid(900, 15, 352) == 100 && slid(191, 15, 352) == 50
+}
+test "round buttons lie on their tiles" {
+    let q = Quick {}
+    set_bits(mut q)
+    assert part_at(q, 40, 40) == .Wifi && part_at(q, 150, 40) == .WifiMore && part_at(q, 220, 110) == .Mode
+    assert part_at(q, 100, 178) == .Bright && part_at(q, 349, 226) == .Mixer && part_at(q, 60, 350) == .Small { i: 4 } && part_at(q, 2, 2) == .Nothing
+}
+test "rows scroll and keep to their room" {
+    let q = Quick { page: 1 }
+    for i in 0..20 { q.nets.push(Net { signal: 50, locked: true, on: false, name: "n${i}", profile: "" }) }
+    q.scroll = LANE * 2
+    set_bits(mut q)
+    assert part_at(q, 100, ROWS_TOP + 5) == .Row { i: 2 }
+    assert part_at(q, 100, ROWS_TOP + ROWS_H + 1) == .Nothing
+    let r = Quick { page: 3, outputs: [Output { on: true, id: "", name: "" }], mixers: [Mixer { pid: 1, percent: 5, path: "", name: "" }] }
+    set_bits(mut r)
+    assert part_at(r, 100, ROWS_TOP + 5) == .Row { i: 0 } && part_at(r, 200, ROWS_TOP + LANE + 30 + 20) == .Level { i: 0 }
+}
+test "the panel takes the place of the status island" {
+    let row = replaced([0, 1, 2, 3, 4, 5], 3, NONE)
+    let l = Layout {}
+    assert line_up(mut l, row, [100, 100, 100, 200, 150, 200, 0, 0, 0, 0, 0, 0, 0, QUICK], 1200) == 1073 && l.panel == 324 && l.pill.0 == 715 && l.status.1 == 0 && l.disk.1 == 100
+    let k = Layout {}
+    assert line_up(mut k, row, [100, 100, 100, 200, 150, 200, 0, 0, 0, 0, 0, 0, 0, QUICK], 900) == 857 && k.disk.1 == 0 && k.memory.1 == 0 && k.cpu.0 == 0 && k.panel == 108 && k.apps.0 == 657
+}
+test "colours are written as people know them" { assert hex(0xB65CF0) == "#B65CF0" && hex(10) == "#00000A" }
+test "bars grow with the sound" {
+    assert bar_height(0) == 0 && bar_height(1000) == 144 && bar_height(50) > 10 && bar_height(5000) == 144
+}
+test "icons of programs are listed, and the chosen ones are on the bar" {
+    let q = Quick { page: 5 }
+    q.icons = read_tray("12\tC:\\B.exe\tSecond\n3\tC:\\a.exe\tFirst\nbad\n", ["c:\\b.exe"])
+    assert q.icons.len() == 2 && smooth.plain(q.icons[0].name) == "First" && !q.icons[0].on && q.icons[1].on && pinned(q) == [1]
+    set_bits(mut q)
+    assert part_at(q, 340, ROWS_TOP + 20) == .Pin { i: 0 } && part_at(q, 100, ROWS_TOP + LANE + 20) == .Row { i: 1 }
+}

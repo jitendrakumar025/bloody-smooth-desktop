@@ -1,0 +1,186 @@
+/// Days as numbers, from 1 January 1970 on, and plans written the way people say them.
+namespace smooth.bar
+
+/// Something planned: the day, the minute of the day or NONE, and what it is.
+/// `from` is the number of the calendar it comes from, or NONE for what was typed here.
+pub struct Plan { day: i32, at: i32, text: str, from: i32 = -1 }
+
+pub fn day_of(year: i32, month: i32, day: i32) -> i32 {
+    // Years begin in March here, so that the odd day of leap years comes last.
+    let y = if month <= 2 { year - 1 } else { year }
+    let m = if month <= 2 { month + 9 } else { month - 3 }
+    y * 365 + y / 4 - y / 100 + y / 400 + (m * 153 + 2) / 5 + day - 1 - 719468
+}
+
+/// Year, month and day.
+pub fn date_of(n: i32) -> (i32, i32, i32) {
+    let z = n + 719468
+    let era = z / 146097
+    let d = z % 146097
+    let y = (d - d / 1460 + d / 36524 - d / 146096) / 365
+    let in_year = d - (y * 365 + y / 4 - y / 100)
+    let m = (in_year * 5 + 2) / 153
+    let month = if m < 10 { m + 3 } else { m - 9 }
+    (era * 400 + y + if month <= 2 { 1 } else { 0 }, month, in_year - (m * 153 + 2) / 5 + 1)
+}
+
+/// 0 for Monday to 6 for Sunday.
+pub fn weekday(n: i32) -> i32 { (n + 3) % 7 }
+
+fn month_names() -> Vec<str> { ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] }
+fn day_names() -> Vec<str> { ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] }
+
+/// The names as they are shown: of a day, of a day in three letters, of a month alone, and of one beside its day.
+pub fn day_name(n: i32) -> str { smooth.t(day_names()[weekday(n).to_u64()]) }
+pub fn day_short(n: i32) -> str { smooth.t(day_names()[weekday(n).to_u64()][0..3].clone()) }
+pub fn month_name(month: i32) -> str { smooth.t(month_names()[(month - 1).to_u64()]) }
+/// "March 5", and "Monday, March 5".
+pub fn date_name(month: i32, day: i32) -> str { smooth.tr("{0} {1}", [smooth.t("${month_names()[(month - 1).to_u64()]}@date"), "${day}"]) }
+pub fn long_date(n: i32) -> str { let (_, month, day) = date_of(n); smooth.tr("{0}, {1}", [day_name(n), date_name(month, day)]) }
+pub fn month_year(month: i32, year: i32) -> str { smooth.tr("{0} {1}@year", [month_name(month), "${year}"]) }
+
+/// Which of the names a word means, whole or by its first three letters.
+fn which(names: Vec<str>, w: str) -> i32 {
+    for i in 0..names.len() {
+        let n = lower(names[i])
+        if w == n || (w.len() >= 3 && w.len() < 5 && n.starts_with(w)) { return i.to_i32() }
+    }
+    NONE
+}
+
+fn number(w: str) -> i32 {
+    if w.is_empty() || w.len() > 4 { return NONE }
+    for i in 0..w.len() { if w.byte(i) < '0' || w.byte(i) > '9' { return NONE } }
+    (std.num.parse_u64(w) ?? return NONE).to_i32()
+}
+
+/// "28", "28th", "1st".
+fn day_number(w: str) -> i32 {
+    let short: str = if w.len() > 2 && (w.ends_with("th") || w.ends_with("st") || w.ends_with("nd") || w.ends_with("rd")) { w[0..w.len() - 2].clone() } else { w.clone() }
+    let n = number(short)
+    if n >= 1 && n <= 31 { n } else { NONE }
+}
+
+/// The minute of the day that "13:00", "3pm" or "3:30pm" means. `after` is the next word, for "3 pm".
+fn minute_of(w: str, after: str) -> (i32, bool) {
+    let core = w.clone()
+    let half: i32 = NONE
+    let both = false
+    if after == "am" || after == "pm" { half = if after == "pm" { 12 } else { 0 }; both = true }
+    if core.len() > 2 && (core.ends_with("am") || core.ends_with("pm")) {
+        half = if core.ends_with("pm") { 12 } else { 0 }
+        both = false
+        let cut: str = core[0..core.len() - 2].clone()
+        core = cut
+    }
+    let parts = core.split(":")
+    if parts.len() > 2 || (parts.len() == 1 && half < 0) { return (NONE, false) }
+    let h = number(parts[0])
+    let m: i32 = if parts.len() == 2 { if parts[1].len() == 2 { number(parts[1]) } else { NONE } } else { 0 }
+    if h < 0 || m < 0 || m > 59 { return (NONE, false) }
+    if half >= 0 {
+        if h < 1 || h > 12 { return (NONE, false) }
+        h = h % 12 + half
+    }
+    if h > 23 { (NONE, false) } else { (h * 60 + m, both) }
+}
+
+/// "Dentist at 3 pm tomorrow" as a plan. Without a day of its own it belongs to `day`.
+pub fn parse_plan(text: str, today: i32, day: i32) -> Option<Plan> {
+    let words: Vec<str> = []
+    for w in text.trim().split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+    let kept: Vec<str> = []
+    let on = day
+    let at: i32 = NONE
+    let dated = false
+    let i: u64 = 0
+    while i < words.len() {
+        let w = lower(words[i])
+        let after = if i + 1 < words.len() { lower(words[i + 1]) } else { "" }
+        let third = if i + 2 < words.len() { lower(words[i + 2]) } else { "" }
+        // Small words that lead to a time or a day go away with it.
+        let lead = w == "at" || w == "on" || w == "next" || w == "this"
+        let v = if lead { after.clone() } else { w.clone() }
+        let v_after = if lead { third.clone() } else { after.clone() }
+        let skip: u64 = if lead { 1 } else { 0 }
+        if at < 0 {
+            let (m, both) = minute_of(v, v_after)
+            if m >= 0 { at = m; i += skip + if both { 2 } else { 1 }; continue }
+            if w == "at" && number(after) >= 0 && number(after) < 24 { at = number(after) * 60; i += 2; continue }
+        }
+        if !dated {
+            if v == "today" || v == "tonight" || v == "tomorrow" {
+                on = if v == "tomorrow" { today + 1 } else { today }
+                dated = true
+                i += skip + 1
+                continue
+            }
+            let d = which(day_names(), v)
+            if d >= 0 {
+                on = today + (d - weekday(today) + 6) % 7 + 1
+                dated = true
+                i += skip + 1
+                continue
+            }
+            if w == "in" && number(after) > 0 && (third == "days" || third == "day" || third == "weeks" || third == "week") {
+                on = today + number(after) * if third.starts_with("week") { 7 } else { 1 }
+                dated = true
+                i += 3
+                continue
+            }
+            // "30 dec" and "dec 30"
+            let day_first = which(month_names(), v_after)
+            let month_first = which(month_names(), v)
+            let n = if day_first >= 0 { day_number(v) } else if month_first >= 0 { day_number(v_after) } else { NONE }
+            if n > 0 {
+                let m = if day_first >= 0 { day_first } else { month_first }
+                let (year, _, _) = date_of(today)
+                on = day_of(year, m + 1, n)
+                if on < today { on = day_of(year + 1, m + 1, n) }
+                dated = true
+                i += skip + 2
+                continue
+            }
+        }
+        kept.push(words[i].clone())
+        i += 1
+    }
+    let what = std.text.join(kept, " ")
+    if what.is_empty() { return .None }
+    .Some(Plan { day: on, at: at, text: what })
+}
+
+fn two(n: i32) -> str { if n < 10 { "0${n}" } else { "${n}" } }
+
+/// "13:05" for a minute of the day.
+pub fn clock_text(minute: i32) -> str { "${two(minute / 60)}:${two(minute % 60)}" }
+
+/// The plan that is due between two minutes of today, and how many minutes ahead: ten, or none.
+pub fn due(plans: Vec<Plan>, today: i32, from: i32, to: i32) -> (i32, i32) {
+    for i in 0..plans.len() {
+        let p = plans[i]
+        if p.day != today || p.at < 0 { continue }
+        if p.at > from && p.at <= to { return (i.to_i32(), 0) }
+        if p.at - 10 > from && p.at - 10 <= to { return (i.to_i32(), 10) }
+    }
+    (NONE, 0)
+}
+
+/// A login code in a notification: 4 to 8 digits near a word that says so.
+pub fn code_in(text: str) -> str {
+    let t = lower(text)
+    if !(t.contains("code") || t.contains("otp") || t.contains("pin") || t.contains("verif") || t.contains("password")) { return "" }
+    let i: u64 = 0
+    while i < t.len() {
+        let from = i
+        while i < t.len() && t.byte(i) >= '0' && t.byte(i) <= '9' { i += 1 }
+        let n = i - from
+        // Digits that go on after a point, a colon or a letter are sums of money, times and names.
+        let before = if from > 0 { t.byte(from - 1) } else { ' ' }
+        let after = if i < t.len() { t.byte(i) } else { ' ' }
+        let ends = after == ' ' || after == ',' || after == ';' || after == ')' || (after == '.' && (i + 1 == t.len() || t.byte(i + 1) == ' '))
+        if n >= 4 && n <= 8 && ends && (before == ' ' || before == ':' || before == '(' || before == '-') { return text[from..i].clone() }
+        if n == 0 { i += 1 }
+    }
+    ""
+}

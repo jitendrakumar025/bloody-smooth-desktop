@@ -1,0 +1,48 @@
+namespace smooth.bar
+
+test "a digit stands for an app on the bar" {
+    assert app_of(101, 3) == .Some((0, false))
+    assert app_of(103, 3) == .Some((2, false))
+    assert app_of(104, 3) == .None
+    assert app_of(121, 3) == .Some((0, true))
+    assert app_of(129, 3) == .None
+}
+test "the volume goes by two and stays in its range" {
+    assert louder(40, true) == 42 && louder(40, false) == 38
+    assert louder(99, true) == 100 && louder(1, false) == 0
+    // The silence bit is not part of the number.
+    assert louder(256 + 30, true) == 32
+}
+test "tools are found by name and by their old names" {
+    let all = tools()
+    assert smooth.plain(find_tools(all, "device man", [])[0].key) == "devmgmt.msc"
+    assert smooth.plain(find_tools(all, "eventvwr", [])[0].name) == "Event Viewer"
+    assert smooth.plain(find_tools(all, "cmd", [])[0].name) == "Command Prompt"
+    assert smooth.plain(find_tools(all, "partitions", [])[0].key) == "diskmgmt.msc"
+    assert find_tools(all, "qqq", []).is_empty()
+}
+test "a tool that is an app already is not there twice" {
+    let app = Entry { kind: .App, key: "x", name: "Registry Editor" }
+    let found = answers([app], english(settings()), english(tools()), "registry", [], 5, 0)
+    let n = 0u32
+    for e in found { if e.name == "Registry Editor" { n += 1 } }
+    assert n == 1 && found[0].kind == .App
+}
+test "tools have a heading of their own in quick search" {
+    let k = Seek {}
+    fill_seek(mut k, answers([], english(settings()), english(tools()), "manage", [], 5, 0))
+    let there = false
+    for h in k.heads { if smooth.plain(h.1) == "Windows tools" { there = true } }
+    assert there
+    assert k.answers[k.answers.len() - 1].entry.kind == .Web
+}
+test "the disk island tells one or the other" {
+    let s = State {}
+    s.disk_free = 100 * 1073741824
+    s.disk_busy = 7
+    assert smooth.plain(faces(s)[0]) == "100 GB"
+    smooth.prefs.set(mut s.prefs, smooth.prefs.DISK_BUSY, 1)
+    assert smooth.plain(faces(s)[0]) == "7%"
+    smooth.prefs.set(mut s.prefs, smooth.prefs.DISK, 0)
+    assert smooth.plain(faces(s)[0]) == ""
+}

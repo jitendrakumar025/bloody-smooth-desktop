@@ -1,0 +1,950 @@
+/// The folder window: what it knows, and what clicks, keys and typing do. `folder_draw.blood` puts it on the screen.
+namespace smooth.folder
+
+const NONE: i32 = -1
+
+pub struct Tab {
+    path: str
+    back: Vec<str> = []
+    forward: Vec<str> = []
+}
+pub struct Drive { path: str, name: str, free: u64, all: u64, windows: bool, far: bool = false }
+
+/// What the text field is open for.
+@derive(Copy, Eq)
+pub enum Typing { Nothing, Rename, Filter, Address, Many }
+
+/// What is at a point of the window.
+@derive(Copy, Eq)
+pub enum Hit { Nothing, Tab { i: i32 }, Close { i: i32 }, NewTab, Tool { id: i32 }, Crumb { i: i32 }, Address, Filter, Side { i: i32 }, Fold { i: i32 }, Caption { i: i32 }, Switch { i: i32 }, Head { by: Column }, Row { i: i32 }, Thumb, List, Pane, Props }
+
+pub struct State {
+    tabs: Vec<Tab>
+    tab: u64 = 0
+    entries: Vec<Entry> = []
+    /// The folder as Windows listed it, so that filtering does not read it again.
+    raw: str = ""
+    readable: bool = true
+    by: Column = .Name
+    down: bool = false
+    filter: str = ""
+    typing: Typing = .Nothing
+    /// The row the keyboard is on, and the row a range starts from.
+    at: i32 = -1
+    from: i32 = -1
+    /// How far the list and the side pane are scrolled, in points.
+    top: i32 = 0
+    side_top: i32 = 0
+    hot: Hit = .Nothing
+    /// Where the scroll bar was taken hold of, below its upper end, or NONE.
+    held: i32 = -1
+    /// A name to select and perhaps to rename once it is in the list.
+    awaited: str = ""
+    rename_awaited: bool = false
+    note: str = ""
+    /// The folder is different, but was not read again yet.
+    stale: bool = false
+    home: str = "C:\\"
+    places: Vec<Place> = []
+    drives: Vec<Drive> = []
+    /// What is pinned to Quick access, as Windows told it last, and whether the files of that are shown.
+    pins: Vec<Place> = []
+    pins_text: str = ""
+    files_open: bool = true
+    drives_open: bool = true
+    net_open: bool = true
+    crumbs: Vec<Crumb> = []
+    /// How this folder is shown, the folders for which somebody chose, and what is the same for all.
+    view: i32 = DETAILS
+    views: Vec<Shown> = []
+    manner: Manner = Manner {}
+    groups: Vec<Group> = []
+    /// Today, and the first days of this month, the last month and this year.
+    days: [i32; 4] = [0, 0, 0, 0]
+    ask: Ask = Ask {}
+    /// Where a row was pressed, until the pointer goes far enough to drag it, or NONE. A picked row that is pressed
+    /// becomes the only one when the button is let go, and until then all of them can be dragged.
+    press_x: i32 = -1
+    press_y: i32 = 0
+    alone: i32 = -1
+    /// The frame that picks what it touches: its corners below the start of the list.
+    band: bool = false
+    band_x: i32 = 0
+    band_y: i32 = 0
+    band_to_x: i32 = 0
+    band_to_y: i32 = 0
+    /// Where dragged files would go.
+    aim: Hit = .Nothing
+    /// The drives were read.
+    read: bool = false
+    look: Look = Look {}
+    /// What to undo (0) or to do again (1) as soon as Windows is done with what is under way.
+    due: Vec<u32> = []
+    /// Whether archives open like folders.
+    archives: bool = true
+    /// This folder is in a ZIP archive, where nothing can be changed.
+    inside: bool = false
+    copying: bool = false
+    /// This folder is on another computer. Whether its answer is still awaited, whether it would be the first one, and
+    /// why there is none, as `native/far.c` says.
+    far: bool = false
+    reaching: bool = false
+    fresh: bool = false
+    refused: u32 = 0
+    pane: Pane = Pane {}
+    many: Many = Many {}
+    /// The sizes of folders, by path. They are found out again after ten minutes, with F5, or when a folder is different,
+    /// because going through a whole drive can take minutes. The old ones are shown meanwhile.
+    sized: Map<str, Sized> = Map.new<str, Sized>()
+    visit: u64 = 0
+    visit_at: u64 = 0
+    /// The folders whose sizes were asked for.
+    weighing: str = ""
+    /// What was found further down with the filter in its name, as lines like those of `raw`, and whether there may be more.
+    found: str = ""
+    seeking: bool = false
+    /// How wide the texts of the commands are: see `labels`.
+    wide: [i32; 6] = [30, 46, 66, 30, 30, 44]
+    w: i32 = 1000
+    h: i32 = 660
+}
+
+fn path(s: State) -> view str { s.tabs[s.tab].path }
+
+fn all_of() needs { smooth.Layer } { smooth.Layer.repaint(0, 20000) }
+
+fn listing(path: str) -> str needs { smooth.Win, smooth.Files } {
+    if path == BIN { return bin_listing() }
+    let cap: u64 = 65536
+    loop {
+        let buf = Vec.filled<u8>(cap, 0u8)
+        let n = smooth.Win.list(std.bytes.of_str(path), mut buf.items.slice_mut(0, cap))
+        if n > cap { cap = n + 65536; continue }
+        return std.text.from_utf8_slice(buf.view_of()[0..n]) ?? ""
+    }
+}
+
+fn read_drives(mut s: State) needs { smooth.Files } {
+    let buf = Vec.filled<u8>(8192, 0u8)
+    let n = smooth.Files.drives(mut buf.items.slice_mut(0, 8192))
+    s.drives.clear()
+    for line in (std.text.from_utf8_slice(buf.view_of()[0..n]) ?? "").lines() {
+        let f = line.split("\t")
+        if f.len() != 5 { continue }
+        s.drives.push(Drive {
+            path: f[0].clone(), name: "${f[1]} (${f[0][0..2]})"
+            free: std.num.parse_u64(f[2]) ?? 0, all: std.num.parse_u64(f[3]) ?? 0, windows: f[4] == "1", far: f[4] == "2"
+        })
+    }
+}
+
+/// Makes the rows anew from what is known. Rows that were picked or cut stay so, by name.
+fn arrange(mut s: State) {
+    let picked = Set.new<str>()
+    let cut = Set.new<str>()
+    let at = if s.at >= 0 && s.at < rows(s) { s.entries[s.at.to_u64()].name.clone() } else { "" }
+    for e in s.entries {
+        if e.picked { let _ = picked.insert(e.name.clone()) }
+        if e.cut { let _ = cut.insert(e.name.clone()) }
+    }
+    let new: Vec<Entry> = []
+    if path(s).is_empty() {
+        for d in s.drives { new.push(Entry { name: d.path.clone(), date: if d.all == 0 { "" } else { smooth.tr("{0} free", ["${size(d.free)}"]) }, type: if d.far { smooth.t("Network drive") } else { smooth.t("Drive") }, dir: true, size: if d.all == 0 { "" } else { size(d.all) } }) }
+    } else {
+        new = parse(s.raw, s.filter)
+        if !s.filter.is_empty() { for e in parse(s.found, s.filter) { new.push(e.clone()) } }
+        if netted(s) { for i in 0..new.len() { new[i].type = if path(s) == NET { smooth.t("Computer") } else { smooth.t("Shared") } } }
+        dress_sizes(s, mut new)
+        sort(mut new, s.by, s.down)
+    }
+    new = into_groups(mut s, move new)
+    s.at = NONE
+    for i in 0..new.len() {
+        if picked.contains(new[i].name) { new[i].picked = true }
+        if cut.contains(new[i].name) { new[i].cut = true }
+        if !at.is_empty() && new[i].name == at { s.at = i.to_i32() }
+    }
+    s.from = s.at
+    s.entries = move new
+}
+
+fn rows(s: State) -> i32 { s.entries.len().to_i32() }
+
+/// Reads the folder again and keeps the place in it.
+fn reload(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files } { fetch(mut s, 0); settle(mut s); ask_sizes(mut s) }
+
+/// Another computer is only asked here; `on_reached` has its answer. Until then the old list stays.
+fn fetch(mut s: State, sign: u32) needs { smooth.Win, smooth.Files } {
+    if s.manner.group == BY_DATE { smooth.Win.days(mut s.days) }
+    if path(s).is_empty() { s.readable = true } else if s.far { reach(mut s, sign) } else {
+        s.raw = listing(path(s))
+        s.readable = !s.raw.is_empty()
+    }
+}
+
+fn settle(mut s: State) needs { smooth.Layer } {
+    arrange(mut s)
+    if !s.awaited.is_empty() {
+        let found = NONE
+        for i in 0..s.entries.len() { if s.entries[i].name == s.awaited { found = i.to_i32() } }
+        if found >= 0 {
+            pick(mut s, found, 0)
+            show(mut s, found)
+            s.awaited = ""
+            if s.rename_awaited { s.rename_awaited = false; begin_rename(mut s) }
+        }
+    }
+    scroll_to(mut s, s.top)
+    all_of()
+}
+
+/// Shows the folder of the current tab from its top.
+fn enter(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files } {
+    stop_typing(mut s)
+    s.aim = .Nothing
+    s.band = false
+    s.press_x = NONE
+    s.alone = NONE
+    s.entries.clear()
+    s.filter = ""
+    s.found = ""
+    s.seeking = false
+    stop_finding(FOUND)
+    stop_finding(SIZES)
+    s.weighing = ""
+    let now = smooth.Files.seconds()
+    if s.visit == 0 || now > s.visit_at + 600 { s.visit += 1; s.visit_at = now }
+    s.note = ""
+    s.top = 0
+    s.at = NONE
+    s.from = NONE
+    s.hot = .Nothing
+    smooth.Layer.title(std.bytes.of_str(called(s, smooth.t("This PC"))))
+    let old = s.far
+    s.far = is_far(path(s))
+    s.fresh = s.far
+    s.reaching = false
+    s.refused = 0
+    if old && !s.far { smooth.Files.far_ask(std.bytes.of_str(""), 2) }
+    if s.far { s.raw = ""; s.readable = true }
+    smooth.Layer.watch(std.bytes.of_str(if s.far { "" } else { path(s).to_owned() }))
+    lay_crumbs(mut s)
+    s.inside = smooth.Files.zip_in(std.bytes.of_str(if s.far { "" } else { path(s).to_owned() })) == 1
+    fetch(mut s, 1)
+    // The view is chosen before the row that one comes from is scrolled to.
+    if !path(s).is_empty() { s.view = if s.inside { DETAILS } else { wanted_view(s, s.raw) } }
+    settle(mut s)
+    ask_sizes(mut s)
+}
+
+fn go(mut s: State, move to: str) needs { smooth.Win, smooth.Layer, smooth.Files } {
+    if to == path(s) { reload(mut s); return }
+    let i = s.tab
+    let old = std.mem.replace(mut s.tabs[i].path, move to)
+    s.tabs[i].back.push(move old)
+    s.tabs[i].forward.clear()
+    enter(mut s)
+}
+
+fn go_up(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files } {
+    if path(s).is_empty() { return }
+    // The folder one comes from is selected in the one above.
+    let here = path(s).to_owned()
+    s.awaited = last(here)
+    go(mut s, above(here))
+    if !s.reaching { s.awaited = "" }
+}
+
+fn go_back(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files } {
+    let i = s.tab
+    let to = s.tabs[i].back.pop() ?? return
+    let old = std.mem.replace(mut s.tabs[i].path, move to)
+    s.tabs[i].forward.push(move old)
+    enter(mut s)
+}
+
+fn go_forward(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files } {
+    let i = s.tab
+    let to = s.tabs[i].forward.pop() ?? return
+    let old = std.mem.replace(mut s.tabs[i].path, move to)
+    s.tabs[i].back.push(move old)
+    enter(mut s)
+}
+
+fn new_tab(mut s: State, move to: str) needs { smooth.Win, smooth.Layer, smooth.Files } {
+    if s.tabs.len() >= 12 { return }
+    s.tabs.push(Tab { path: move to })
+    s.tab = s.tabs.len() - 1
+    enter(mut s)
+}
+
+fn close_tab(mut s: State, i: u64) needs { smooth.Win, smooth.Layer, smooth.Files } {
+    if s.tabs.len() == 1 { smooth.Layer.close(); return }
+    let _ = s.tabs.remove(i) ?? return
+    if s.tab > i || s.tab == s.tabs.len() { s.tab -= 1 }
+    enter(mut s)
+}
+
+fn turn_tab(mut s: State, by: u64) needs { smooth.Win, smooth.Layer, smooth.Files } {
+    if s.tabs.len() == 1 { return }
+    s.tab = (s.tab + by) % s.tabs.len()
+    enter(mut s)
+}
+
+// ---- Selecting ----
+
+/// Picks a row as Windows does: alone, one more with Ctrl, or all up to it with Shift.
+pub fn pick(mut s: State, i: i32, how: i32) {
+    let more = how & smooth.CTRL != 0
+    let range = how & smooth.SHIFT != 0 && s.from >= 0 && s.from < rows(s)
+    if !more { for k in 0..s.entries.len() { s.entries[k].picked = false } }
+    if i < 0 || i >= rows(s) { s.at = NONE; s.from = NONE; return }
+    if range {
+        for k in std.num.min<i32>(s.from, i)..std.num.max<i32>(s.from, i) + 1 { s.entries[k.to_u64()].picked = true }
+    } else {
+        let on = if more { !s.entries[i.to_u64()].picked } else { true }
+        s.entries[i.to_u64()].picked = on
+        s.from = i
+    }
+    s.at = i
+}
+
+pub fn picked(s: State) -> u64 {
+    let n: u64 = 0
+    for e in s.entries { if e.picked { n += 1 } }
+    n
+}
+
+/// The paths of all picked rows, a line for each. This PC has nothing that can be changed.
+pub fn paths(s: State) -> str {
+    let all: Vec<str> = []
+    if !path(s).is_empty() { for e in s.entries { if e.picked { all.push(real(s, e)) } } }
+    std.text.join(all, "\n")
+}
+
+fn show(mut s: State, i: i32) {
+    let b = place(s, i)
+    let y = b.y - start(s) + s.top
+    if y < s.top { s.top = y }
+    let room = list_height(s)
+    if y + b.h > s.top + room { s.top = y + b.h - room }
+}
+
+fn step(mut s: State, to: i32, how: i32) needs { smooth.Layer } {
+    if rows(s) == 0 { return }
+    let i = std.num.clamp<i32>(to, 0, rows(s) - 1)
+    pick(mut s, i, how & smooth.SHIFT)
+    show(mut s, i)
+    all_of()
+}
+
+fn pick_all(mut s: State) needs { smooth.Layer } {
+    for i in 0..s.entries.len() { s.entries[i].picked = true }
+    all_of()
+}
+
+fn scroll_to(mut s: State, to: i32) needs { smooth.Layer } {
+    let top = std.num.clamp<i32>(to, 0, furthest(s))
+    if top != s.top { s.top = top; s.hot = .Nothing; all_of() }
+}
+
+// ---- The text field ----
+
+fn typed() -> str needs { smooth.Layer } {
+    let buf = Vec.filled<u8>(3072, 0u8)
+    let n = smooth.Layer.edit_text(mut buf.items.slice_mut(0, 3072))
+    std.text.from_utf8_slice(buf.view_of()[0..n]) ?? ""
+}
+
+fn stop_typing(mut s: State) needs { smooth.Layer } {
+    if s.typing == .Nothing { return }
+    let search = s.typing == .Filter
+    s.typing = .Nothing
+    smooth.Layer.edit_end()
+    if search { lay_crumbs(mut s) }
+    all_of()
+}
+
+fn begin_rename(mut s: State) needs { smooth.Layer } {
+    if path(s).is_empty() || s.at < 0 || s.at >= rows(s) { return }
+    if picked(s) > 1 { begin_many(mut s); return }
+    stop_typing(mut s)
+    let i = s.at
+    pick(mut s, i, 0)
+    show(mut s, i)
+    s.typing = .Rename
+    let e = s.entries[i.to_u64()]
+    let b = place(s, i)
+    let stem: u32 = if e.dir { 0 } else { 1 }
+    let f = name_field(s, b)
+    smooth.Layer.edit_name(std.bytes.of_str(smooth.t("New name")))
+    smooth.Layer.edit(f.x + 5, f.y + (f.h - 19) / 2, f.w - 10, 19, std.bytes.of_str(tail(e.name)), stem)
+    all_of()
+}
+
+fn begin_filter(mut s: State) needs { smooth.Layer } {
+    if path(s).is_empty() { return }
+    stop_typing(mut s)
+    s.typing = .Filter
+    smooth.Layer.edit_name(std.bytes.of_str(smooth.t("Search in this folder")))
+    lay_crumbs(mut s)
+    let b = search_box(s)
+    smooth.Layer.edit(b.x + 11, b.y + 8, b.w - 48, 19, std.bytes.of_str(s.filter), 0)
+    all_of()
+}
+
+fn begin_address(mut s: State) needs { smooth.Layer } {
+    stop_typing(mut s)
+    s.typing = .Address
+    smooth.Layer.edit_name(std.bytes.of_str(smooth.t("Address")))
+    let b = address_box(s)
+    smooth.Layer.edit(b.x + 11, b.y + 8, b.w - 22, 19, std.bytes.of_str(called(s, "")), 0)
+    all_of()
+}
+
+fn set_filter(mut s: State, move to: str) needs { smooth.Layer, smooth.Files } {
+    if to == s.filter { return }
+    s.filter = move to
+    seek(mut s)
+    // What is out of sight must not stay picked, or a later command would reach it.
+    arrange(mut s)
+    s.top = 0
+    all_of()
+}
+
+fn on_typed(mut s: State, how: i32) needs { smooth.Win, smooth.Layer, smooth.Files } {
+    let what = s.typing
+    if what == .Many { many_typed(mut s, how); return }
+    let text = typed()
+    if how == 2 {
+        if what == .Filter { set_filter(mut s, move text) }
+        return
+    }
+    match what {
+        .Rename => {
+            let i = s.at
+            stop_typing(mut s)
+            if how == 0 || i < 0 || i >= rows(s) { return }
+            let old = s.entries[i.to_u64()].name.clone()
+            let new = text.trim().clone()
+            if new.is_empty() || new == tail(old) { return }
+            if !allowed(new) { s.note = smooth.t("A name cannot end in a dot or have any of \\ / : * ? \" < > | in it"); all_of(); return }
+            let _ = smooth.Files.rename(std.bytes.of_str(below(path(s), old)), std.bytes.of_str(new))
+            s.awaited = beside(old, new)
+        }
+        .Filter => {
+            stop_typing(mut s)
+            if how == 0 { set_filter(mut s, "") }
+        }
+        .Address => {
+            stop_typing(mut s)
+            if how != 1 { return }
+            let to = tidy(text)
+            if to.is_empty() || is_far(to) || !listing(to).is_empty() { go(mut s, move to) } else { s.note = smooth.tr("There is no folder {0}", ["${to}"]); all_of() }
+        }
+        .Nothing | .Many => {}
+    }
+}
+
+// ---- Commands ----
+
+const BACK: i32 = 0
+const FORWARD: i32 = 1
+const UP: i32 = 2
+const REFRESH: i32 = 3
+const NEW: i32 = 4
+const CUT: i32 = 5
+const COPY: i32 = 6
+const PASTE: i32 = 7
+const RENAME: i32 = 8
+const TRASH: i32 = 9
+const TERMINAL: i32 = 10
+const FILTER: i32 = 11
+const MORE: i32 = 12
+const VIEW: i32 = 13
+const ADMIN: i32 = 14
+const INFO: i32 = 15
+const SORT: i32 = 16
+
+fn possible(s: State, id: i32) -> bool needs { smooth.Files } {
+    let here = !path(s).is_empty() && s.readable
+    let free = here && !s.inside && !netted(s)
+    if id == BACK { !s.tabs[s.tab].back.is_empty() }
+    else if id == FORWARD { !s.tabs[s.tab].forward.is_empty() }
+    else if id == UP { !path(s).is_empty() }
+    else if binned(s) && id >= NEW && id <= TERMINAL { bin_can(s, id) }
+    else if id == COPY { here && !netted(s) && picked(s) > 0 }
+    else if id == CUT || id == TRASH || id == RENAME { free && picked(s) > 0 }
+    else if id == PASTE { free && smooth.Files.can_paste() == 1 }
+    else if id == NEW || id == TERMINAL { free }
+    else if id == ADMIN { free && !binned(s) }
+    else if id == FILTER { here }
+    else if id == VIEW || id == SORT { possible_view(s) }
+    else { true }
+}
+
+fn clip(mut s: State, cut: bool) needs { smooth.Files, smooth.Layer } {
+    let all = paths(s)
+    if s.inside { zip(mut s, TO_CLIPBOARD, all); return }
+    if all.is_empty() || smooth.Files.put(std.bytes.of_str(all), if cut { 1 } else { 0 }) == 0 { return }
+    for i in 0..s.entries.len() { s.entries[i].cut = cut && s.entries[i].picked }
+    all_of()
+}
+
+fn create(mut s: State, text: u32) needs { smooth.Win, smooth.Layer, smooth.Files } {
+    if !s.filter.is_empty() { set_filter(mut s, "") }
+    let buf = Vec.filled<u8>(256, 0u8)
+    let n = smooth.Files.create(std.bytes.of_str(path(s)), text, mut buf.items.slice_mut(0, 256))
+    if n == 0 { s.note = smooth.t("Windows does not allow making anything new in this folder"); all_of(); return }
+    s.awaited = std.text.from_utf8_slice(buf.view_of()[0..n]) ?? ""
+    s.rename_awaited = true
+    reload(mut s)
+}
+
+fn open(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files } {
+    if s.at < 0 || s.at >= rows(s) { return }
+    if binned(s) { s.note = smooth.t("What is in the Recycle Bin has to be restored before it can be opened"); all_of(); return }
+    let to = below(path(s), s.entries[s.at.to_u64()].name)
+    if s.entries[s.at.to_u64()].dir || (!s.inside && s.archives && is_zip(to)) { go(mut s, move to) }
+    else if s.inside { zip(mut s, OPEN_COPY, to) }
+    else { smooth.Win.open(std.bytes.of_str(to)) }
+}
+
+fn run_tool(mut s: State, id: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell } {
+    if !possible(s, id) { return }
+    s.note = ""
+    if id == BACK { go_back(mut s) }
+    else if id == FORWARD { go_forward(mut s) }
+    else if id == UP { go_up(mut s) }
+    // What was refused is asked for again, and Windows may ask for a name and a password then.
+    else if id == REFRESH { read_drives(mut s); smooth.Files.pins_ask(); s.visit += 1; if s.far && s.refused != 0 { enter(mut s); return }; reload(mut s); if !s.filter.is_empty() { seek(mut s) } }
+    else if id == NEW && binned(s) { restore(mut s) }
+    else if id == TRASH && binned(s) { ask_erase(mut s, false) }
+    else if id == NEW {
+        let got = smooth.Layer.menu(std.bytes.of_str("${smooth.t("Folder")}\t${smooth.keys("Ctrl+Shift+N")}\n${smooth.t("Text document")}"), under(s, NEW).0, under(s, NEW).1)
+        if got > 0 { create(mut s, got - 1) }
+    }
+    else if id == CUT { clip(mut s, true) }
+    else if id == COPY { clip(mut s, false) }
+    else if id == PASTE { let _ = smooth.Files.paste(std.bytes.of_str(path(s))) }
+    else if id == RENAME {
+        if picked(s) == 1 { for i in 0..s.entries.len() { if s.entries[i].picked { s.at = i.to_i32() } } }
+        begin_rename(mut s)
+    }
+    else if id == TRASH { let _ = smooth.Files.trash(std.bytes.of_str(paths(s))) }
+    else if id == TERMINAL { smooth.Files.terminal(std.bytes.of_str(path(s))) }
+    else if id == ADMIN { smooth.Files.admin(1, std.bytes.of_str(path(s))) }
+    else if id == INFO { pane_turn(mut s) }
+    else if id == FILTER { begin_filter(mut s) }
+    else if id == VIEW { let (x, y) = under(s, VIEW); view_menu(mut s, x, y, LOOKS) }
+    else if id == SORT { let (x, y) = under(s, SORT); view_menu(mut s, x, y, ORDER) }
+    else if id == MORE { let (x, y) = under(s, MORE); more(mut s, x, y) }
+}
+
+// ---- Undoing ----
+
+/// What an operation is called, by the number that `sb_undo_kind` gives.
+pub fn deed(kind: u32) -> str {
+    if kind == 1 { smooth.t("copying") } else if kind == 2 { smooth.t("moving") } else if kind == 3 { smooth.t("deleting") } else if kind == 4 { smooth.t("renaming") } else if kind == 8 { smooth.t("restoring") } else { smooth.t("making something new") }
+}
+
+fn undo(mut s: State, again: u32) needs { smooth.Layer, smooth.Files } {
+    if smooth.Files.busy() == 1 { if s.due.len() < 20 { s.due.push(again) }; return }
+    let kind = smooth.Files.undo_kind(again)
+    if kind == 0 { s.note = if again == 1 { smooth.t("There is nothing to do again") } else { smooth.t("There is nothing to undo") }; all_of(); return }
+    if smooth.Files.undo(again) == 1 { s.note = if again == 1 { smooth.tr("Done again: {0}", ["${deed(kind)}"]) } else { smooth.tr("Undone: {0}", ["${deed(kind)}"]) } }
+    all_of()
+}
+
+// ---- Dragging ----
+
+/// The folder that files go to when they are dropped there, or nothing.
+pub fn goal(s: State, hit: Hit) -> str {
+    let here = if s.readable { path(s).to_owned() } else { "" }
+    let to = place_of(s, hit, here)
+    // Nothing can be put into an archive, or onto a computer without a folder.
+    if packed(to) || to == NET || to == MAP || is_computer(to) { "" } else { to }
+}
+
+fn place_of(s: State, hit: Hit, here: str) -> str {
+    match hit {
+        .Row { i } => if s.entries[i.to_u64()].dir && !binned(s) { below(path(s), s.entries[i.to_u64()].name) } else { here.clone() }
+        .List | .Thumb | .Head { .. } => here.clone()
+        .Side { i } | .Fold { i } => { let l = side(s)[i.to_u64()].clone(); if l.kind == .File || l.kind == .FilesHead { "" } else { l.path.clone() } }
+        .Tab { i } | .Close { i } => s.tabs[i.to_u64()].path.clone()
+        .Crumb { i } => s.crumbs[i.to_u64()].path.clone()
+        _ => ""
+    }
+}
+
+fn dragged(mut s: State, x: i32, y: i32, how: i32) needs { smooth.Win, smooth.Layer, smooth.Files } {
+    let hit: Hit = if how == 1 && s.look.kind == 0 && !s.many.on && !s.ask.on { at(s, x, y) } else { .Nothing }
+    let to = goal(s, hit)
+    if to.is_empty() { hit = .Nothing }
+    if hit is .Row { i } { if !s.entries[i.to_u64()].dir || binned(s) { hit = .List } }
+    let rest = smooth.Files.aim(std.bytes.of_str(to))
+    if hit != s.aim { s.aim = hit; all_of() }
+    if how != 1 { return }
+    // A tab opens when files rest on it, so that they can be dropped further inside.
+    if hit is .Tab { i } { if rest > 700 && i.to_u64() != s.tab { s.tab = i.to_u64(); enter(mut s); return } }
+    if x >= left(s) && y >= start(s) && y < start(s) + 26 { scroll_to(mut s, s.top - 14) }
+    else if x >= left(s) && y >= s.h - STATUS - 26 && y < s.h - STATUS { scroll_to(mut s, s.top + 14) }
+}
+
+/// Picks what the frame touches.
+pub fn frame(mut s: State, x: i32, y: i32) {
+    s.band_to_x = x
+    s.band_to_y = y - start(s) + s.top
+    let (l, r) = (std.num.min<i32>(s.band_x, x), std.num.max<i32>(s.band_x, x))
+    let (t, b) = (std.num.min<i32>(s.band_y, s.band_to_y), std.num.max<i32>(s.band_y, s.band_to_y))
+    s.at = NONE
+    for i in 0..s.entries.len() {
+        let p = place(s, i.to_i32())
+        let y = p.y - start(s) + s.top
+        let on = p.x + 6 < r && p.x + p.w - 6 > l && y + 4 < b && y + p.h - 4 > t
+        s.entries[i].picked = on
+        if on { s.at = i.to_i32() }
+    }
+    s.from = s.at
+}
+
+fn moved(mut s: State, x: i32, y: i32, drag: bool) needs { smooth.Layer, smooth.Files } {
+    if s.many.on { return }
+    if s.ask.on { let i = ask_hit(s, x, y); if i != s.ask.hot { s.ask.hot = i; all_of() }; return }
+    if s.look.kind != 0 { if s.look.held && drag { look_seek(mut s, x) }; return }
+    if !drag { point(mut s, at(s, x, y)); return }
+    if s.held >= 0 { drag_to(mut s, y) }
+    else if s.press_x >= 0 {
+        if std.num.max<i32>(x - s.press_x, s.press_x - x) + std.num.max<i32>(y - s.press_y, s.press_y - y) < 6 { return }
+        s.press_x = NONE
+        s.alone = NONE
+        // What is in the bin has another name there, so it is only put back, not dragged.
+        let all = if binned(s) || netted(s) { "" } else { paths(s) }
+        if s.inside { all = copies(mut s, all) }
+        if !all.is_empty() { smooth.Files.drag(std.bytes.of_str(all)) }
+    } else if s.band {
+        if y < start(s) { scroll_to(mut s, s.top - 14) } else if y > s.h - STATUS { scroll_to(mut s, s.top + 14) }
+        frame(mut s, x, y)
+        all_of()
+    }
+}
+
+fn let_go(mut s: State) needs { smooth.Layer } {
+    s.held = NONE
+    s.look.held = false
+    s.press_x = NONE
+    if s.band { s.band = false; all_of() }
+    if s.alone >= 0 { let i = s.alone; s.alone = NONE; pick(mut s, i, 0); all_of() }
+}
+
+fn grey(on: bool) -> str { if on { "" } else { "!" } }
+
+/// The menu of the picked rows, or of the folder itself when nothing is picked.
+fn more(mut s: State, x: i32, y: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell } {
+    if binned(s) { bin_menu(mut s, x, y); return }
+    let here = !path(s).is_empty() && s.readable
+    let some = picked(s) > 0
+    let one = picked(s) == 1
+    let last = smooth.Files.undo_kind(0)
+    let next = smooth.Files.undo_kind(1)
+    let net = netted(s)
+    let free = here && !s.inside && !net
+    let whole = if one && s.at >= 0 && s.at < rows(s) { below(path(s), s.entries[s.at.to_u64()].name) } else { "" }
+    let archive = here && !s.inside && is_zip(whole) && !s.entries[s.at.to_u64()].dir
+    let program = free && !whole.is_empty() && !s.entries[s.at.to_u64()].dir && may_admin(whole)
+    let further = !whole.is_empty() && s.entries[s.at.to_u64()].name.contains("\\")
+    let text: Vec<str> = []
+    let ids: Vec<i32> = []
+    let all: [(i32, str); 29] = [
+        (1, "${grey(one)}${smooth.t("Open")}\t${smooth.keys("Enter")}")
+        (if program { 23 } else { -1 }, smooth.t("Run as administrator"))
+        (if free && !whole.is_empty() && !s.entries[s.at.to_u64()].dir { 25 } else { -1 }, smooth.t("Open with"))
+        (2, "${grey(!whole.is_empty() && (s.entries[s.at.to_u64()].dir || archive))}${smooth.t("Open in new tab")}")
+        (3, "${grey(here && one && !net)}${smooth.t("Look inside")}\t${smooth.keys("Space")}")
+        (if further { 20 } else { -1 }, smooth.t("Show in its folder"))
+        (0, "-")
+        (5, "${grey(free && some)}${smooth.t("Cut")}\t${smooth.keys("Ctrl+X")}")
+        (6, "${grey(here && some && !net)}${smooth.t("Copy")}\t${smooth.keys("Ctrl+C")}")
+        (7, "${grey(possible(s, PASTE))}${smooth.t("Paste")}\t${smooth.keys("Ctrl+V")}")
+        (26, "${grey(possible(s, PASTE))}${smooth.t("Paste shortcut")}")
+        (27, "${grey(free && some)}${smooth.t("Create shortcut")}")
+        (0, "-")
+        (9, "${grey(free)}${smooth.t("New folder")}\t${smooth.keys("Ctrl+Shift+N")}")
+        (10, "${grey(free && some)}${if picked(s) > 1 { smooth.t("Rename all") } else { smooth.t("Rename") }}\tF2")
+        (11, "${grey(free && some)}${smooth.t("Delete")}\t${smooth.keys("Del")}")
+        (12, "${grey(last != 0)}${if last != 0 { smooth.tr("Undo {0}", [deed(last)]) } else { smooth.t("Undo") }}\t${smooth.keys("Ctrl+Z")}")
+        (13, "${grey(next != 0)}${smooth.t("Do again")}\t${smooth.keys("Ctrl+Y")}")
+        (0, "-")
+        (if free { 21 } else { -1 }, "${grey(some)}${smooth.t("Pack into a ZIP archive")}")
+        (if archive || s.inside { 22 } else { -1 }, if s.inside && some { smooth.t("Unpack what is selected") } else { smooth.t("Unpack") })
+        (if here { 0 } else { -1 }, "-")
+        (15, "${smooth.t("Select all")}\t${smooth.keys("Ctrl+A")}")
+        (16, "${grey(here && !net)}${smooth.t("View and order")}")
+        (17, "${grey(here && (some || path(s) != NET))}${smooth.t("Copy as path")}")
+        (18, "${grey(free)}${smooth.t("Open in Terminal")}")
+        (24, "${grey(free)}${smooth.t("Open PowerShell as administrator")}")
+        (19, "${grey(free)}${smooth.t("Properties")}")
+        (-1, "")
+    ]
+    for l in all { if l.0 >= 0 { ids.push(l.0); text.push(l.1.clone()) } }
+    let choice = smooth.Layer.menu(std.bytes.of_str(std.text.join(text, "\n")), x, y).to_u64()
+    if choice == 0 || choice > ids.len() { return }
+    let got = ids[choice - 1]
+    let what = if some { paths(s) } else { path(s).to_owned() }
+    if got == 1 { open(mut s) }
+    else if got == 2 { new_tab(mut s, move whole) }
+    else if got == 3 { look(mut s) }
+    else if got == 5 { run_tool(mut s, CUT) }
+    else if got == 6 { run_tool(mut s, COPY) }
+    else if got == 7 { run_tool(mut s, PASTE) }
+    else if got == 9 { create(mut s, 0) }
+    else if got == 10 { run_tool(mut s, RENAME) }
+    else if got == 11 { run_tool(mut s, TRASH) }
+    else if got == 12 { undo(mut s, 0) }
+    else if got == 13 { undo(mut s, 1) }
+    else if got == 15 { pick_all(mut s) }
+    else if got == 16 { view_menu(mut s, x, y, ALL_OF_IT) }
+    else if got == 17 { smooth.Files.put_text(std.bytes.of_str(what.replace("\n", "\r\n"))) }
+    else if got == 18 { run_tool(mut s, TERMINAL) }
+    else if got == 19 { smooth.Files.properties(std.bytes.of_str(what.lines()[0])) }
+    else if got == 20 { s.awaited = tail(whole); go(mut s, above(whole)); if !s.reaching { s.awaited = "" } }
+    else if got == 21 { zip(mut s, PACK, what) }
+    else if got == 22 { zip(mut s, UNPACK, what) }
+    else if got == 23 { smooth.Files.admin(0, std.bytes.of_str(whole)) }
+    else if got == 24 { run_tool(mut s, ADMIN) }
+    else if got == 25 { smooth.Files.open_with(std.bytes.of_str(whole)) }
+    else if got == 26 { let _ = smooth.Files.links(std.bytes.of_str(""), std.bytes.of_str(path(s))) }
+    else if got == 27 { let _ = smooth.Files.links(std.bytes.of_str(what), std.bytes.of_str(path(s))) }
+}
+
+// ---- The mouse and the keys ----
+
+fn click(mut s: State, x: i32, y: i32, how: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell } {
+    if s.many.on { many_click(mut s, x, y, how); return }
+    if s.ask.on { let i = ask_hit(s, x, y); if i != NONE && how & smooth.RIGHT == 0 { answer(mut s, i == 1) }; return }
+    if s.look.kind != 0 { look_click(mut s, x, y, how); return }
+    // The click ends the typing first, as Enter would for a new name.
+    if s.typing != .Nothing { on_typed(mut s, 3) }
+    let right = how & smooth.RIGHT != 0
+    let hit = at(s, x, y)
+    s.note = ""
+    if right {
+        match hit {
+            .Row { i } => {
+                if !s.entries[i.to_u64()].picked { pick(mut s, i, 0) }
+                s.at = i
+                all_of()
+                more(mut s, x, y)
+            }
+            .List => { pick(mut s, NONE, 0); all_of(); more(mut s, x, y) }
+            _ => {}
+        }
+        return
+    }
+    // The wheel opens a folder in a new tab and closes a tab.
+    if how & smooth.MIDDLE != 0 {
+        if hit is .Row { i } { if s.entries[i.to_u64()].dir && !binned(s) { new_tab(mut s, below(path(s), s.entries[i.to_u64()].name)) } }
+        else if hit is .Side { i } { let l = side(s)[i.to_u64()].clone(); if l.kind != .File && l.kind != .FilesHead && l.kind != .Map { new_tab(mut s, l.path.clone()) } }
+        else if hit is .Tab { i } { close_tab(mut s, i.to_u64()) }
+        return
+    }
+    match hit {
+        .Row { i } => {
+            if how & smooth.DOUBLE != 0 && how & (smooth.CTRL | smooth.SHIFT) == 0 { s.at = i; open(mut s) }
+            else {
+                s.press_x = x
+                s.press_y = y
+                if how == 0 && s.entries[i.to_u64()].picked { s.alone = i; s.at = i } else { pick(mut s, i, how) }
+                all_of()
+            }
+        }
+        .List => {
+            if how & (smooth.CTRL | smooth.SHIFT) == 0 { pick(mut s, NONE, 0); all_of() }
+            s.band = true
+            s.band_x = x
+            s.band_y = y - start(s) + s.top
+            s.band_to_x = x
+            s.band_to_y = s.band_y
+        }
+        .Tab { i } => { if s.tab != i.to_u64() { s.tab = i.to_u64(); enter(mut s) } }
+        .Close { i } => close_tab(mut s, i.to_u64())
+        .NewTab => new_tab(mut s, s.home.clone())
+        .Tool { id } => run_tool(mut s, id)
+        .Crumb { i } => go(mut s, s.crumbs[i.to_u64()].path.clone())
+        .Address => begin_address(mut s)
+        .Filter => begin_filter(mut s)
+        .Side { i } => side_click(mut s, i)
+        .Fold { i } => fold(mut s, side(s)[i.to_u64()].kind)
+        .Switch { i } => set_view(mut s, if i == 0 { DETAILS } else { LARGE })
+        .Head { by } => {
+            s.down = s.by == by && !s.down
+            s.by = by
+            arrange(mut s)
+            all_of()
+        }
+        .Thumb => {
+            let (thumb, size) = thumb(s)
+            s.held = if y >= thumb && y < thumb + size { y - thumb } else { size / 2 }
+            drag_to(mut s, y)
+        }
+        .Props => smooth.Files.properties(std.bytes.of_str(subject(s)))
+        .Nothing | .Pane | .Caption { .. } => {}
+    }
+}
+
+fn drag_to(mut s: State, y: i32) needs { smooth.Layer } {
+    let (_, size) = thumb(s)
+    let way = list_height(s) - size
+    if way > 0 { scroll_to(mut s, (y - s.held - start(s)) * furthest(s) / way) }
+}
+
+fn point(mut s: State, hot: Hit) needs { smooth.Layer } {
+    if hot == s.hot { return }
+    let old = s.hot
+    s.hot = hot
+    mark(s, old)
+    mark(s, hot)
+}
+
+fn key(mut s: State, code: i32, how: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell } {
+    let ctrl = how & smooth.CTRL != 0
+    let shift = how & smooth.SHIFT != 0
+    // The buttons at the side of the mouse arrive as these keys, as those of some keyboards do.
+    if (code == 166 || code == 167) && !s.many.on && !s.ask.on {
+        if s.look.kind != 0 { look_close(mut s) }
+        stop_typing(mut s)
+        run_tool(mut s, if code == 166 { BACK } else { FORWARD })
+        return
+    }
+    if s.many.on { many_key(mut s, code); return }
+    if s.ask.on { if code == 27 { answer(mut s, false) } else if code == 13 { answer(mut s, true) }; return }
+    if s.look.kind != 0 { look_key(mut s, code, how); return }
+    let line = across(s)
+    let page = std.num.max<i32>(list_height(s) / high(s) - 1, 1) * line
+    if how & smooth.ALT != 0 {
+        if code == 37 { run_tool(mut s, BACK) }
+        else if code == 39 { run_tool(mut s, FORWARD) }
+        else if code == 38 { run_tool(mut s, UP) }
+        else if code == 'D' { begin_address(mut s) }
+        else if code == 13 && picked(s) > 0 && !path(s).is_empty() && !binned(s) && !netted(s) { smooth.Files.properties(std.bytes.of_str(paths(s).lines()[0])) }
+    } else if ctrl {
+        if code == 'A' { pick_all(mut s) }
+        else if code == 'C' { run_tool(mut s, COPY) }
+        else if code == 'X' { run_tool(mut s, CUT) }
+        else if code == 'V' { run_tool(mut s, PASTE) }
+        else if code == 'N' && shift { if possible(s, NEW) && !binned(s) { create(mut s, 0) } }
+        else if code == 'Z' { undo(mut s, if shift { 1 } else { 0 }) }
+        else if code == 'Y' { undo(mut s, 1) }
+        else if code >= '1' && code <= '4' && shift { set_view(mut s, code - '0') }
+        else if code == '6' && shift { set_view(mut s, DETAILS) }
+        else if code == 'T' { new_tab(mut s, s.home.clone()) }
+        else if code == 'W' { close_tab(mut s, s.tab) }
+        else if code == 'F' { begin_filter(mut s) }
+        else if code == 'L' { begin_address(mut s) }
+        else if code == 9 { turn_tab(mut s, if shift { s.tabs.len() - 1 } else { 1 }) }
+    }
+    else if code == 38 || code == 40 {
+        let to = if s.at < 0 { 0 } else { beyond(s, s.at, code - 39) }
+        if to != s.at { step(mut s, to, how) }
+    }
+    else if code == 37 { if tiles(s) { step(mut s, s.at - 1, how) } }
+    else if code == 39 { if tiles(s) { step(mut s, s.at + 1, how) } }
+    else if code == 32 { look(mut s) }
+    else if code == 33 { step(mut s, s.at - page, how) }
+    else if code == 34 { step(mut s, s.at + page, how) }
+    else if code == 36 { step(mut s, 0, how) }
+    else if code == 35 { step(mut s, rows(s) - 1, how) }
+    else if code == 13 { open(mut s) }
+    else if code == 8 { run_tool(mut s, BACK) }
+    else if code == 46 { if !shift { run_tool(mut s, TRASH) } }
+    else if code == 113 { run_tool(mut s, RENAME) }
+    else if code == 116 { run_tool(mut s, REFRESH) }
+    else if code == 27 && smooth.Files.progress() > 0 { smooth.Files.progress_stop() }
+    else if code == 27 { if !s.filter.is_empty() { set_filter(mut s, "") } else { pick(mut s, NONE, 0); all_of() } }
+}
+
+pub fn run(first: str) -> u8 needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell, std.sys.Env } {
+    let s = State { tabs: [] }
+    s.tabs.push(Tab { path: tidy(first) })
+    s.home = std.os.env("USERPROFILE") ?? "C:\\"
+    s.places.push(Place { name: smooth.t("Home@folder"), path: s.home.clone(), icon: 17 })
+    let buf = Vec.filled<u8>(8192, 0u8)
+    let n = smooth.Files.places(mut buf.items.slice_mut(0, 8192))
+    s.places = with_places(move s.places, std.text.from_utf8_slice(buf.view_of()[0..n]) ?? "")
+    let known = Vec.filled<u8>(65536, 0u8)
+    let k = smooth.Shell.recall(9, mut known.items.slice_mut(0, 65536))
+    if k > 0 { set_pins(mut s, std.text.from_utf8_slice(known.view_of()[0..k]) ?? "") }
+    let kept = kept_views()
+    s.views = read_views(kept)
+    s.manner = read_manner(kept)
+    unhide(s)
+    let prefs = smooth.prefs.load()
+    smooth.prefs.resize(prefs)
+    if smooth.Layer.window(std.bytes.of_str("Files"), s.w, s.h, 0) == 0 { return 2 }
+    let _ = smooth.prefs.dress(prefs)
+    s.archives = smooth.prefs.on(prefs, smooth.prefs.ARCHIVES)
+    measure_labels(mut s)
+    s.w = smooth.Layer.width().to_i32()
+    s.h = smooth.Layer.height().to_i32()
+    enter(mut s)
+    // Drives can take long to answer, so the window is on the screen before they are asked.
+    smooth.Layer.every(1)
+    loop {
+        match smooth.next() {
+            .Quit => return 0
+            .Look => { let now = smooth.prefs.load(); let _ = smooth.prefs.dress(now); measure_labels(mut s); lay_crumbs(mut s); smooth.Layer.title(std.bytes.of_str(called(s, smooth.t("This PC")))); s.archives = smooth.prefs.on(now, smooth.prefs.ARCHIVES) }
+            .Paint => draw(s)
+            .Read => speak(s)
+            .See { id } => see(mut s, id)
+            .Tick => {
+                if !s.read {
+                    s.read = true
+                    smooth.Files.pins_ask()
+                    if !plays(s.look) { smooth.Layer.every(0) }
+                    read_drives(mut s)
+                    lay_crumbs(mut s)
+                    if path(s).is_empty() { arrange(mut s) }
+                    all_of()
+                }
+                if plays(s.look) { look_time(mut s) }
+            }
+            .Click { x, y, how } => click(mut s, x, y, how)
+            .Move { x, y, drag } => moved(mut s, x, y, drag)
+            .Up { .. } => let_go(mut s)
+            .Drag { x, y, how } => dragged(mut s, x, y, how)
+            .Leave => point(mut s, .Nothing)
+            .Wheel { by, x } => {
+                if s.typing == .Rename { on_typed(mut s, 3) }
+                if s.ask.on {}
+                else if s.many.on { many_scroll(mut s, 0 - by * 3 / 120) }
+                else if s.look.kind != 0 { look_scroll(mut s, 0 - by * 3 / 120) }
+                else if x >= left(s) { scroll_to(mut s, s.top - by * 96 / 120) } else { scroll_side(mut s, by) }
+            }
+            .Size => {
+                if s.typing != .Nothing && s.typing != .Many { stop_typing(mut s) }
+                s.w = smooth.Layer.width().to_i32()
+                s.h = smooth.Layer.height().to_i32()
+                if s.many.on { let i = s.many.field; many_type(mut s, i); many_scroll(mut s, 0) }
+                lay_crumbs(mut s)
+                scroll_side(mut s, 0)
+                scroll_to(mut s, s.top)
+                if plays(s.look) && !s.look.bad { let a = inside(s); let _ = smooth.Files.show_play(a.x, a.y, a.w, a.h) }
+                if s.look.kind != 0 { look_scroll(mut s, 0) }
+            }
+            .Feed => { on_pins(mut s); on_news(mut s) }
+            .Key { code, how } => key(mut s, code, how)
+            .Typed { how } => on_typed(mut s, how)
+            // A new name being typed is not disturbed; the folder is read again when it is done.
+            .Changed => {
+                if smooth.Files.finished() > 0 { on_finished(mut s) }
+                if s.typing == .Rename { s.stale = true } else { reload(mut s) }
+                if !s.due.is_empty() && smooth.Files.busy() == 0 { let again = s.due.remove(0) ?? 0; undo(mut s, again) }
+                if smooth.Files.undo_partly() == 1 { s.note = smooth.t("Not everything could be brought back"); all_of() }
+                if s.look.kind != 0 && s.at < 0 { look_close(mut s) }
+            }
+            _ => {}
+        }
+        if s.stale && s.typing != .Rename { s.stale = false; reload(mut s) }
+        pane_ask(mut s)
+    }
+}

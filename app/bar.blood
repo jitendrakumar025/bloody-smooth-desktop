@@ -1,0 +1,776 @@
+/// The bar: islands of glass with the state of the computer, the pill in the middle, and the apps.
+/// Measures and colours follow the bar of Smooth Desktop. `bar_draw.blood` puts it on the screen.
+namespace smooth.bar
+
+pub struct App {
+    /// The program file, or "explorer" for folder windows.
+    key: str
+    /// What starts it: the shortcut it is pinned with, or the program file.
+    start: str
+    pinned: bool = false
+    /// The windows it has open, the last used one first.
+    windows: Vec<u64> = []
+    front: bool = false
+    alert: bool = false
+    /// How much the icon has grown under the pointer, from 0 to 1000, and how fast it does.
+    grown: i32 = 0
+    pace: i32 = 0
+}
+
+/// One line about an open window, from `sb_windows`.
+pub struct Window { id: u64, key: str, front: bool, side: i32 = 0 }
+
+@derive(Copy, Eq)
+pub enum Hit { Nothing, Disk, Memory, Cpu, Status, Clock, Pill, Start, App { i: i32 }, Apps, Net, Desk, Tray { i: i32 }, Time, Hub, Wall, Sky }
+
+/// What the pill says for a while instead of the greeting.
+@derive(Copy, Eq)
+pub enum Say { Greeting, Volume, Power, Note, Plan, Done, Use, Rule, Shot }
+
+pub struct State {
+    update: Update = Update {}
+    apps: Vec<App> = []
+    hot: Hit = .Nothing
+    /// The app the button went down on, where that was, and where the pointer has dragged it, or NONE.
+    pressed: i32 = -1
+    pressed_x: i32 = 0
+    pressed_y: i32 = 0
+    drag_x: i32 = -1
+    /// What the button went down on and still has to do, and where on it that was. The island it belongs to, or NONE.
+    down: Hit = .Nothing
+    island: i32 = -1
+    grip: i32 = 0
+    /// The island that is being dragged, or NONE, and where it is.
+    carry: i32 = -1
+    carry_x: i32 = 0
+    /// How far the bar has gone over the edge, to 1000, and whether it is on its way there.
+    gone: i32 = 0
+    going: bool = false
+    time: str = ""
+    date: str = ""
+    hour: u64 = 12
+    user: str = ""
+    cpu: u32 = 0
+    /// The processor load of the last minute and a half, the newest at the end.
+    load: Vec<u32> = []
+    disk_free: u64 = 0
+    disk_all: u64 = 1
+    /// How busy the disk is, in percent. It is only read while the island tells it.
+    disk_busy: u32 = 0
+    mem_used: u64 = 0
+    mem_all: u64 = 1
+    battery: u32 = 512
+    net: u32 = 0
+    /// Bytes a second from and to the network.
+    came: u64 = 0
+    went: u64 = 0
+    volume: u32 = 512
+    say: Say = .Greeting
+    /// The ticks that what the pill says still stays.
+    say_left: u32 = 0
+    /// Whether files of the desktop are being packed or unpacked.
+    packing: bool = false
+    /// What it says then, and the login code that a click on it copies.
+    say_text: str = ""
+    code: str = ""
+    /// The picture of the screen that waits in the pill, and who uses the microphone or the camera.
+    shot: str = ""
+    uses: Vec<Use> = []
+    /// The calendars, the addresses that were asked for last, the minute to ask again, and what is typed for a new one.
+    cals: Vec<Cal> = []
+    cal_asked: str = ""
+    cal_due: i32 = 0
+    cal_typed: str = ""
+    ticks: u64 = 0
+    beat: bool = false
+    accent: u32 = 0xFFB65CF0
+    glass: bool = true
+    lay: Layout = Layout {}
+    /// What the bars of the other screens have of their own, and which screen everything here is about: the one with the
+    /// panel while there is one, or the one that was used last. `visiting` is while another one is looked after.
+    sides: Vec<Side> = [Side {}]
+    side: u64 = 0
+    visiting: bool = false
+    /// The islands that a tick made different, when it was only these. Empty for anything else.
+    only: Vec<i32> = []
+    start: Start = Start {}
+    home: Home = Home {}
+    quick: Quick = Quick {}
+    clips: Clips = Clips {}
+    seek: Seek = Seek {}
+    turn: Turn = Turn {}
+    sets: Sets = Sets {}
+    feed: Feed = Feed {}
+    sky: Sky = Sky {}
+    prefs: smooth.prefs.Prefs = smooth.prefs.Prefs {}
+    light: bool = false
+    /// Windows is told to show no movement.
+    still: bool = false
+    /// The name of the account, for when no other is chosen.
+    account: str = ""
+    /// The loudness of the last moments, and whether the sound is listened to.
+    wave: Vec<i32> = [0, 0, 0, 0, 0]
+    waving: bool = false
+    /// The title that moves because it is too long, with where it is shown, or nothing. And how many steps it has gone.
+    rolling: str = ""
+    rolled: i32 = 0
+}
+
+const NONE: i32 = -1
+const POINTS: u64 = 40
+
+fn text_of(buf: Vec<u8>, n: u64) -> str { std.text.from_utf8_slice(buf.view_of()[0..n]) ?? "" }
+
+// ---- The state of the computer ----
+
+/// Reads what the islands show. Returns whether any of it looks different now.
+fn refresh(mut s: State) -> bool needs { smooth.Win, smooth.Shell, smooth.Layer } {
+    let before = faces(s)
+    pass_time(mut s)
+    count_time(mut s)
+    // While a timer runs, this comes every second. The load and what the pill says keep their pace.
+    s.beat = !s.beat
+    if s.home.ends > 0 && s.beat { return differs(mut s, before) }
+    ask_hub(mut s)
+    ask_sky(mut s)
+    ask_cals(mut s)
+    ask_update(mut s)
+    see_uses(mut s)
+    see_rules(mut s)
+    if s.ticks % 30 == 29 { keep_screen(mut s) }
+    read_load(mut s)
+    if smooth.Shell.notes_changed() == 1 || s.ticks % 150 == 1 { smooth.Shell.home_look() }
+    let power = smooth.Shell.battery()
+    if s.ticks > 0 && power & 256 != s.battery & 256 { s.say = .Power; s.say_left = 3 }
+    s.battery = power
+    // The way to the network and the sound output change seldom.
+    if s.ticks % 5 == 0 { s.net = smooth.Shell.net() }
+    if smooth.prefs.on(s.prefs, smooth.prefs.NETWORK) {
+        let way: [u64; 2] = [0, 0]
+        smooth.Shell.net_rate(mut way)
+        s.came = way[0]
+        s.went = way[1]
+    }
+    if s.ticks % 15 == 0 { smooth.Shell.sound_find() }
+    if s.ticks % 5 == 0 { s.volume = smooth.Shell.volume() }
+    read_clock(mut s)
+    // A picture stays while the pointer is on it.
+    if s.say_left > 0 && !(s.say == .Shot && (s.hot == .Pill || s.down == .Pill)) { s.say_left -= 1; if s.say_left == 0 { s.say = .Greeting; s.code = ""; s.shot = "" } }
+    s.ticks += 1
+    differs(mut s, before)
+}
+
+/// Reads processor, disk and memory for the islands that are there. What nobody sees is not read, and so the bar is not
+/// painted again for it.
+fn read_load(mut s: State) needs { smooth.Win, smooth.Shell } {
+    if smooth.prefs.on(s.prefs, smooth.prefs.CPU) {
+        s.cpu = smooth.Win.load() & 255
+        if s.load.len() >= POINTS { let _ = s.load.remove(0) ?? 0 }
+        s.load.push(s.cpu)
+    } else { s.cpu = 0; s.load.clear() }
+    if smooth.prefs.on(s.prefs, smooth.prefs.DISK) && smooth.prefs.on(s.prefs, smooth.prefs.DISK_BUSY) { s.disk_busy = smooth.Shell.disk_busy() }
+    if smooth.prefs.on(s.prefs, smooth.prefs.DISK) || smooth.prefs.on(s.prefs, smooth.prefs.MEMORY) {
+        let space: [u64; 4] = [0, 1, 0, 1]
+        smooth.Shell.space(mut space)
+        s.disk_free = space[0]
+        s.disk_all = space[1]
+        s.mem_used = space[2]
+        s.mem_all = space[3]
+    }
+}
+
+fn read_clock(mut s: State) needs { smooth.Shell } {
+    let buf = Vec.filled<u8>(200, 0u8)
+    let n = smooth.Shell.clock(smooth.prefs.get(s.prefs, smooth.prefs.CLOCK).to_u32(), mut buf.items.slice_mut(0, 200))
+    let text = text_of(buf, n)
+    let parts = text.split("\n")
+    if parts.len() == 2 {
+        s.time = parts[0].clone()
+        s.date = parts[1].clone()
+        s.hour = hour(s.time)
+    }
+}
+
+/// Everything that `refresh` can change on the bar, as texts to compare: disk, memory, processor, network, and the rest.
+fn faces(s: State) -> Vec<str> {
+    [if !smooth.prefs.on(s.prefs, smooth.prefs.DISK) { "" } else if smooth.prefs.on(s.prefs, smooth.prefs.DISK_BUSY) { smooth.pct("${s.disk_busy}") } else { gb(s.disk_free) },
+     if smooth.prefs.on(s.prefs, smooth.prefs.MEMORY) { "${percent(s.mem_used, s.mem_all)}|${gb(s.mem_used)}" } else { "" },
+     "${s.cpu}|${graph_flat(s)}", "${rate(s.came)}|${rate(s.went)}",
+     "${s.time}|${s.date}|${s.battery}|${s.net}|${s.volume}|${greeting(s)}|${feed_face(s)}|${sky_face(s)}|${std.text.join(use_signs(s), "")}"]
+}
+
+/// Whether anything looks different than before. When it is only the figures of some islands, `only` says which.
+fn differs(mut s: State, before: Vec<str>) -> bool {
+    let now = faces(s)
+    let which: Vec<i32> = []
+    for i in 0..4 { if now[i] != before[i] { which.push([0i32, 1, 2, 7][i]) } }
+    if now[4] != before[4] { s.only = []; return true }
+    s.only = which.clone()
+    !which.is_empty()
+}
+
+/// A graph that is the same all along does not have to be painted again when it moves on.
+fn graph_flat(s: State) -> u32 {
+    for v in s.load { if v != s.cpu { return 1000 + (s.ticks % 1000).to_u32() } }
+    s.cpu
+}
+
+/// The hour of "22:20" or "10:20 PM".
+pub fn hour(time: str) -> u64 {
+    let end = time.find(":") ?? return 12
+    let digits: str = time[0..end].clone()
+    let h = std.num.parse_u64(digits) ?? 12
+    if time.ends_with("PM") && h < 12 { h + 12 } else if time.ends_with("AM") && h == 12 { 0 } else { h }
+}
+
+pub fn percent(part: u64, all: u64) -> u64 { if all == 0 { 0 } else { part / 1024 * 100 / (all / 1024 + 1) } }
+
+/// "93.1 GB", and whole numbers from 100 on.
+pub fn gb(bytes: u64) -> str {
+    let tenths = bytes / 1048576 * 10 / 1024
+    if tenths >= 10240 { smooth.tr("{0}.{1} TB", ["${tenths / 10240}", "${tenths % 10240 / 1024}"]) } else if tenths >= 1000 { smooth.tr("{0} GB", ["${tenths / 10}"]) } else { smooth.tr("{0}.{1} GB", ["${tenths / 10}", "${tenths % 10}"]) }
+}
+
+/// What the pill says: news first, then the timer, then what plays.
+fn greeting(s: State) -> str {
+    if s.say == .Note || s.say == .Plan || s.say == .Done || s.say == .Use || s.say == .Rule || s.say == .Shot { return s.say_text.clone() }
+    if s.say == .Volume { return if s.volume & 256 != 0 { smooth.t("Muted") } else { smooth.tr("Volume {0}", [smooth.pct("${s.volume & 255}")]) } }
+    if s.say == .Power { return if s.battery & 256 != 0 { smooth.tr("Charging, {0}", [smooth.pct("${s.battery & 255}")]) } else { smooth.tr("On battery, {0}", [smooth.pct("${s.battery & 255}")]) } }
+    if s.home.ends > 0 { let left = left_text(s.home.ends - s.home.uptime); return if s.home.focus { smooth.tr("Focus {0}", ["${left}"]) } else { left } }
+    if s.home.playing { return if s.home.artist.is_empty() { s.home.title.clone() } else { "${s.home.title} · ${s.home.artist}" } }
+    hello(s)
+}
+
+fn hello(s: State) -> str {
+    let part = if s.hour < 5 || s.hour >= 23 { "Good night, {0}" } else if s.hour < 12 { "Good morning, {0}" } else if s.hour < 18 { "Good afternoon, {0}" } else { "Good evening, {0}" }
+    smooth.tr(part, [s.user.clone()])
+}
+
+// ---- Apps ----
+
+pub fn parse_windows(text: str) -> Vec<Window> {
+    let all: Vec<Window> = []
+    for l in text.lines() {
+        let f = l.split("\t")
+        if f.len() < 3 { continue }
+        all.push(Window { id: std.num.parse_u64(f[0]) ?? 0, key: f[1].clone(), front: f[2] == "1", side: if f.len() > 4 { (std.num.parse_u64(f[4]) ?? 0).to_i32() } else { 0 } })
+    }
+    move all
+}
+
+fn find(apps: Vec<App>, key: str) -> i32 {
+    let small = lower(key)
+    for i in 0..apps.len() { if lower(apps[i].key) == small { return i.to_i32() } }
+    NONE
+}
+
+fn lower(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() { let b = s.byte(i); out.push_byte(if b >= 'A' && b <= 'Z' { b + 32 } else { b }) }
+    out.to_str() ?? s.clone()
+}
+
+/// Gives the open windows to their apps. Apps keep their places, new ones come last, and those that are neither pinned
+/// nor open go. Returns whether anything is different.
+pub fn sort_in(mut apps: Vec<App>, all: Vec<Window>) -> bool {
+    let before = shape(apps)
+    for i in 0..apps.len() { apps[i].windows.clear(); apps[i].front = false }
+    for w in all {
+        let i = find(apps, w.key)
+        if i < 0 { apps.push(App { key: w.key.clone(), start: w.key.clone() }); i = apps.len().to_i32() - 1 }
+        apps[i.to_u64()].windows.push(w.id)
+        if w.front { apps[i.to_u64()].front = true }
+    }
+    for i in 0..apps.len() { if apps[i].front || apps[i].windows.is_empty() { apps[i].alert = false } }
+    apps.retain({ a => a.pinned || !a.windows.is_empty() })
+    before != shape(apps)
+}
+
+fn shape(apps: Vec<App>) -> str {
+    let all: Vec<str> = []
+    for a in apps { all.push("${a.key} ${a.windows.is_empty()} ${a.front} ${a.alert}") }
+    std.text.join(all, "\n")
+}
+
+fn look(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    let buf = Vec.filled<u8>(65536, 0u8)
+    let n = smooth.Shell.windows(mut buf.items.slice_mut(0, 65536))
+    let text = text_of(buf, n)
+    let all = parse_windows(text)
+    for w in all { if w.front { used(mut s.turn.recent, w.id) } }
+    // While an app is dragged, its place must not move under the pointer.
+    if s.drag_x >= 0 { return }
+    let split = s.sides.len() > 1 && smooth.prefs.on(s.prefs, smooth.prefs.APPS_HERE)
+    let different = sort_in(mut s.apps, if split { on_side(all, s.side) } else { all.clone() })
+    for i in 0..s.sides.len() { if i != s.side && sort_in(mut s.sides[i].apps, if split { on_side(all, i) } else { all.clone() }) { different = true } }
+    if different { arrange(mut s) }
+}
+
+/// The apps from last time, or those pinned to the taskbar of Windows the first time.
+fn first_apps(mut s: State) needs { smooth.Shell } {
+    let buf = Vec.filled<u8>(16384, 0u8)
+    let n = smooth.Shell.recall(0, mut buf.items.slice_mut(0, 16384))
+    if n == 0 { n = smooth.Shell.pins(mut buf.items.slice_mut(0, 16384)) }
+    let text = text_of(buf, n)
+    for l in text.lines() {
+        let f = l.split("\t")
+        if f.len() < 2 || find(s.apps, f[1]) >= 0 { continue }
+        s.apps.push(App { key: f[1].clone(), start: f[0].clone(), pinned: true })
+    }
+}
+
+fn remember(s: State) needs { smooth.Shell } {
+    let all: Vec<str> = []
+    for a in s.apps { if a.pinned { all.push("${a.start}\t${a.key}") } }
+    smooth.Shell.remember(0, std.bytes.of_str(std.text.join(all, "\n")))
+}
+
+fn start(a: App) needs { smooth.Shell, smooth.Win } {
+    if a.key == "explorer" { smooth.Win.files(0) } else { smooth.Shell.launch(std.bytes.of_str(a.start)) }
+}
+
+/// A click on an app: starts it, brings it to the front, puts it away, or goes on to its next window.
+fn use_app(mut s: State, i: u64) needs { smooth.Shell, smooth.Win } {
+    let a = s.apps[i]
+    if a.windows.is_empty() { start(a) }
+    else if !a.front { smooth.Shell.show(a.windows[0]) }
+    else if a.windows.len() == 1 { smooth.Shell.minimize(a.windows[0]) }
+    else { smooth.Shell.show(a.windows[a.windows.len() - 1]) }
+}
+
+fn app_menu(mut s: State, i: u64, x: i32) needs { smooth.Shell, smooth.Win, smooth.Layer } {
+    let n = s.apps[i].windows.len()
+    let pin = if s.apps[i].pinned { smooth.t("Unpin from bar") } else { smooth.t("Pin to bar") }
+    let close = if n == 0 { "!${smooth.t("Close window")}" } else if n == 1 { smooth.t("Close window") } else { smooth.tr("Close all {0} windows", ["${n}"]) }
+    let got = smooth.Layer.menu(std.bytes.of_str("${smooth.t("New window")}\n${pin}\n-\n${close}"), x, -6)
+    if got == 1 { start(s.apps[i]) }
+    else if got == 2 {
+        s.apps[i].pinned = !s.apps[i].pinned
+        remember(s)
+        follow(mut s)
+        if !s.apps[i].pinned && n == 0 { let _ = s.apps.remove(i) ?? return }
+        arrange(mut s)
+    }
+    else if got == 4 { for w in s.apps[i].windows { smooth.Shell.end(w) } }
+}
+
+// ---- The mouse ----
+
+fn click(mut s: State, x: i32, y: i32, how: i32) needs { smooth.Shell, smooth.Win, smooth.Files, smooth.Layer } {
+    // A click anywhere on the bar ends the tone of the timer.
+    smooth.Shell.tone_stop()
+    if in_middle(s, x, y) {
+        if s.sets.open { if how & (smooth.RIGHT | smooth.MIDDLE) == 0 { sets_click(mut s, x - s.lay.panel, y) }; return }
+        if s.feed.open > 0 { if how & (smooth.RIGHT | smooth.MIDDLE) == 0 { feed_click(mut s, x - s.lay.panel, y) }; return }
+        if s.turn.open { if how & smooth.RIGHT == 0 { turn_click(mut s, x - s.lay.panel, y, how & smooth.MIDDLE != 0) }; return }
+        if how & (smooth.RIGHT | smooth.MIDDLE) != 0 { return }
+        if s.clips.open { clips_click(mut s, x - s.lay.panel, y, how) } else { let i = answer_at(s.seek, y); take_answer(mut s, i, false) }
+        return
+    }
+    if s.quick.open && in_side(s, x, y) {
+        if how & (smooth.RIGHT | smooth.MIDDLE) == 0 { quick_click(mut s, x - s.lay.panel, y) }
+        else if how & smooth.RIGHT != 0 && s.quick.page == 5 { if part_at(s.quick, x - s.lay.panel, y) is .Row { i } { use_tray(mut s, i.to_u64(), 1) } }
+        return
+    }
+    if s.home.open && in_side(s, x, y) {
+        if how & (smooth.RIGHT | smooth.MIDDLE) == 0 { home_click(mut s, x - s.lay.panel, y) }
+        return
+    }
+    if s.start.open && in_side(s, x, y) {
+        if how & (smooth.RIGHT | smooth.MIDDLE) == 0 { start_click(mut s, x - s.lay.panel, y) }
+        return
+    }
+    let hit = at(s, x, y)
+    let settled = !panel_open(s)
+    let was = s.feed.open
+    let same = on_own_island(s, hit)
+    smooth.Shell.peek_hide(1)
+    close_all(mut s, true)
+    if hit is .Tray { i } {
+        let press: i32 = if how & smooth.RIGHT != 0 { 1 } else if how & smooth.DOUBLE != 0 { 2 } else if how & smooth.MIDDLE != 0 { 3 } else { 0 }
+        if i >= 0 && press > 0 { let k = pinned(s.quick)[i.to_u64()]; use_tray(mut s, k, press.to_u32()); return }
+    }
+    if how & smooth.RIGHT != 0 {
+        if hit is .App { i } { app_menu(mut s, i.to_u64(), x); return }
+        let got = smooth.Layer.menu(std.bytes.of_str("${smooth.t("Settings")}\n${smooth.t("Task Manager")}\n${smooth.t("Windows settings")}\n-\n${smooth.t("Quit Bloody Smooth")}"), x, -6)
+        if got == 1 { open_sets(mut s, 0) }
+        else if got == 2 { smooth.Shell.tasks_open() }
+        else if got == 3 { smooth.Shell.launch(std.bytes.of_str("ms-settings:")) }
+        else if got == 5 { smooth.Layer.close() }
+        return
+    }
+    if how & smooth.MIDDLE != 0 {
+        if hit is .App { i } {
+            if smooth.prefs.on(s.prefs, smooth.prefs.MIDDLE) { for w in s.apps[i.to_u64()].windows { smooth.Shell.end(w) } } else { start(s.apps[i.to_u64()]) }
+        } else if hit == .Status { smooth.Shell.volume_mute() } else if hit == .Pill { smooth.Shell.media(1) }
+        return
+    }
+    if hit is .App { i } { s.pressed = i; s.pressed_x = across(s, x); s.drag_x = NONE; return }
+    // After a panel closed the islands have moved, so nothing can be dragged and the click counts at once.
+    // On the island of the panel it only closes that.
+    if !settled { if same { return }; if was == 0 || (if was == SKY { hit != .Sky } else { island_of(hit, true) != feed_island(was) }) { use_island(mut s, hit) }; return }
+    // The rest waits until the button comes up, because the island may be dragged until then.
+    s.down = hit
+    s.pressed_x = across(s, x)
+    s.pressed_y = y
+    s.island = island_of(hit, s.lay.day.1 > 0)
+    if s.island >= 0 { s.grip = x - place_of(s.lay, s.island).0 }
+}
+
+/// Where x is on the screen, from the middle of the bar. That stays the same when the bar gets wider or narrower
+/// under a pointer that does not move, as it does when the pill says something else.
+fn across(s: State, x: i32) -> i32 { x - s.lay.wide / 2 }
+
+fn island_of(hit: Hit, alone: bool) -> i32 {
+    match hit { .Disk => 0, .Memory => 1, .Cpu => 2, .Status | .Sky => 3, .Clock => if alone { 6 } else { 3 }, .Pill => 4, .Start | .Apps => 5, .Net => 7, .Desk => 8, .Tray { .. } => 9, .Time => 10, .Hub => 11, .Wall => 12, _ => NONE }
+}
+
+fn use_island(mut s: State, hit: Hit) needs { smooth.Shell, smooth.Win, smooth.Files, smooth.Layer } {
+    match hit {
+        .Disk => smooth.Win.files(1)
+        .Memory | .Cpu => smooth.Shell.tasks_open()
+        .Status => open_quick(mut s, 0, false)
+        .Net => open_quick(mut s, 1, false)
+        .Time => open_feed(mut s, SCREEN)
+        .Hub => open_feed(mut s, GITHUB)
+        .Wall => open_feed(mut s, WALLS)
+        .Sky => open_feed(mut s, SKY)
+        .Desk => smooth.Shell.win_key('D')
+        .Tray { i } => { if i < 0 { open_quick(mut s, 5, true) } else { let all = pinned(s.quick); if i.to_u64() < all.len() { use_tray(mut s, all[i.to_u64()], 0) } } }
+        .Clock | .Pill => {
+            if hit == .Pill && s.say == .Shot { let path = s.shot.clone(); smooth.Win.open(std.bytes.of_str(path)); forget_shot(mut s) }
+            else if hit == .Pill && !s.code.is_empty() {
+                smooth.Files.put_text(std.bytes.of_str(s.code))
+                s.code = ""
+                tell(mut s, .Done, smooth.t("Copied"), 2)
+                arrange(mut s)
+            } else { open_home(mut s, true) }
+        }
+        .Start => open_start(mut s)
+        _ => {}
+    }
+}
+
+fn move_to(mut s: State, x: i32, y: i32, held: bool) needs { smooth.Shell, smooth.Layer } {
+    // A bar on its way out comes back when the pointer reaches it.
+    if s.going && x >= 0 { send(mut s, false) }
+    if s.down != .Nothing {
+        if held && drag_shot(mut s, x, y) { return }
+        if !held { drop_island(mut s) }
+        else {
+            let way = across(s, x) - s.pressed_x
+            if s.island < 0 || (s.carry < 0 && way < 6 && way > -6) { return }
+            s.carry = s.island
+            s.carry_x = x - s.grip
+            smooth.Shell.peek_hide(1)
+            s.prefs.order = carried(s.prefs.order, s.lay, s.carry, s.carry_x)
+            arrange(mut s)
+            return
+        }
+    }
+    if held && s.pressed >= 0 && s.pressed < s.apps.len().to_i32() {
+        let way = across(s, x) - s.pressed_x
+        if s.drag_x < 0 && way < 6 && way > -6 { return }
+        s.drag_x = std.num.max<i32>(x, 0)
+        smooth.Shell.peek_hide(1)
+        let to = place_at(s, x)
+        if to != s.pressed { shift(mut s.apps, s.pressed.to_u64(), to.to_u64()); s.pressed = to }
+        show_apps(s)
+        return
+    }
+    if s.clips.open && !in_middle(s, x, y) && s.clips.hot != .Nothing { s.clips.hot = .Nothing; smooth.Layer.repaint(0, s.lay.panel_h) }
+    if s.feed.open > 0 { feed_move(mut s, x - s.lay.panel, y) }
+    else if s.sets.open { sets_move(mut s, x - s.lay.panel, y, held); if s.sets.held >= 0 { return } }
+    else if in_middle(s, x, y) { if s.turn.open { turn_move(mut s, x - s.lay.panel, y) } else if s.clips.open { clips_move(mut s, x - s.lay.panel, y) } else { seek_move(mut s, x, y) } }
+    if s.quick.open {
+        if s.quick.held != .Nothing || in_side(s, x, y) { quick_move(mut s, x - s.lay.panel, y, held); return }
+        quick_move(mut s, NONE, NONE, false)
+    }
+    if s.home.open && s.home.pressed >= 0 {
+        if held { drag_kept(mut s, x - s.lay.panel, y); return }
+        s.home.pressed = NONE
+    }
+    let side = if in_side(s, x, y) { x - s.lay.panel } else { NONE }
+    if s.start.open { start_move(mut s, side, y) }
+    if s.home.open { home_move(mut s, side, y) }
+    let hot = at(s, x, y)
+    if hot == s.hot { return }
+    s.hot = hot
+    if hot is .App { i } {
+        let a = s.apps[i.to_u64()]
+        if a.windows.is_empty() || s.quick.open || s.lay.float { smooth.Shell.peek_hide(0) } else {
+            let ids: Vec<str> = []
+            for w in a.windows { ids.push("${w}") }
+            smooth.Shell.peek(std.bytes.of_str(std.text.join(ids, " ")), app_x(s, i.to_u64()))
+        }
+    } else { smooth.Shell.peek_hide(0) }
+    say_name(s)
+    smooth.Layer.frames(1)
+    smooth.Layer.repaint(s.lay.off, H)
+}
+
+/// Shows what the pointer is on, where that is not said already.
+fn say_name(s: State) needs { smooth.Shell } {
+    if !smooth.prefs.on(s.prefs, smooth.prefs.NAMES) || panel_open(s) { return }
+    let name = ""
+    let x: i32 = 0
+    if s.hot is .App { i } { let a = s.apps[i.to_u64()]; if a.windows.is_empty() { name = app_name(a); x = app_x(s, i.to_u64()) } }
+    else if s.hot is .Tray { i } { if i >= 0 { name = s.quick.icons[pinned(s.quick)[i.to_u64()]].name.clone(); x = tray_x(s, i) } }
+    else if s.hot == .Desk { name = smooth.t("Show desktop"); x = s.lay.desk.0 + 20 }
+    else if s.hot == .Time { name = smooth.t("Screen time"); x = s.lay.time_used.0 + s.lay.time_used.1 / 2 }
+    else if s.hot == .Wall { name = smooth.t("Wallpaper"); x = s.lay.wall.0 + s.lay.wall.1 / 2 }
+    if !name.is_empty() { smooth.Shell.name(std.bytes.of_str(name), x) }
+}
+
+/// Lets go of the island. Returns whether it was dragged.
+fn drop_island(mut s: State) -> bool needs { smooth.Shell, smooth.Layer } {
+    let dragged = s.carry >= 0
+    s.down = .Nothing
+    s.carry = NONE
+    if dragged { keep_prefs(s); arrange(mut s) }
+    dragged
+}
+
+/// Whether a point is on Start, the home panel or quick settings. Unless they float they have the whole height.
+fn in_side(s: State, x: i32, y: i32) -> bool {
+    x >= s.lay.panel && x < s.lay.panel + side_w(s) && (!s.lay.float || (y >= 0 && y < s.lay.panel_h))
+}
+fn side_w(s: State) -> i32 { if s.quick.open { QUICK } else if s.home.open { HOME } else { PANEL } }
+
+/// Whether this is the island that the floating panel belongs to. A click there only closes it.
+fn on_own_island(s: State, hit: Hit) -> bool {
+    if !s.lay.float { return false }
+    if s.quick.open { return if s.quick.tray { hit == (.Tray { i: NONE }) } else { hit == .Status || hit == .Net } }
+    if s.home.open { hit == .Pill || hit == .Clock } else { hit == .Start }
+}
+
+/// Whether a point is on the panel in the middle of the screen.
+fn in_middle(s: State, x: i32, y: i32) -> bool {
+    (s.clips.open || s.seek.open || s.turn.open || s.sets.open || s.feed.open > 0) && y >= 0 && y < s.lay.panel_h && x >= s.lay.panel && x < s.lay.panel + middle_w(s)
+}
+
+/// Moves one app to another place in the row.
+pub fn shift(mut apps: Vec<App>, from: u64, to: u64) {
+    let i = from
+    while i < to { apps.swap(i, i + 1); i += 1 }
+    while i > to { apps.swap(i, i - 1); i -= 1 }
+}
+
+fn release(mut s: State) needs { smooth.Shell, smooth.Win, smooth.Files, smooth.Layer } {
+    if s.sets.held >= 0 { s.sets.held = NONE; keep_prefs(s); return }
+    if s.quick.held != .Nothing { s.quick.held = .Nothing; if s.quick.open { arrange(mut s) }; return }
+    if s.home.pressed >= 0 { copy_kept(mut s); return }
+    if s.down != .Nothing {
+        let hit = s.down
+        if !drop_island(mut s) { use_island(mut s, hit) }
+        return
+    }
+    let i = s.pressed
+    let dragged = s.drag_x >= 0
+    s.pressed = NONE
+    s.drag_x = NONE
+    if i < 0 || i >= s.apps.len().to_i32() { return }
+    if dragged { remember(s); follow(mut s); look(mut s); if s.sides.len() > 1 { arrange(mut s) } else { show_apps(s) } } else { use_app(mut s, i.to_u64()) }
+}
+
+/// Takes in how loud it is and moves the wave on. Silence is not painted again and again.
+fn hear(mut s: State, loud: i32) needs { smooth.Layer } {
+    let still = loud == 0
+    for v in s.wave { if v != 0 { still = false } }
+    if still { return }
+    let _ = s.wave.remove(0) ?? 0
+    s.wave.push(loud)
+    if s.home.open { smooth.Layer.repaint_box(s.lay.panel + 284, 104, 28, 24) }
+    if !s.home.open || s.lay.float { smooth.Layer.repaint_box(wave_x(s) - 1, s.lay.off + 12, 28, 22) }
+    if s.sides.len() < 2 || !music_shown(s) { return }
+    for i in 0..s.sides.len() {
+        if i == s.side { continue }
+        smooth.Layer.side(i.to_u32())
+        smooth.Layer.repaint_box(s.sides[i].lay.pill.0 + s.sides[i].lay.pill.1 - 42 - uses_w(s), s.sides[i].lay.off + 12, 28, 22)
+    }
+    smooth.Layer.side(s.side.to_u32())
+}
+
+/// Lets icons grow and shrink a step. Returns whether any is still on its way.
+pub fn grow(mut s: State) -> bool {
+    let busy = false
+    for i in 0..s.apps.len() {
+        let goal: i32 = if s.hot == (.App { i: i.to_i32() }) && smooth.prefs.on(s.prefs, smooth.prefs.MAGNIFY) { 1000 } else { 0 }
+        let way = goal - s.apps[i].grown
+        let pace = s.apps[i].pace
+        if way == 0 && pace == 0 { continue }
+        let speed = smooth.prefs.get(s.prefs, smooth.prefs.SPEED).to_u64()
+        // Calm goes a part of the way at a time. A spring is pulled, runs a little too far and comes back.
+        if smooth.prefs.on(s.prefs, smooth.prefs.CALM) { pace = way / [7i32, 4, 2][speed] }
+        else { pace = pace * [74i32, 66, 52][speed] / 100 + way * [6i32, 12, 24][speed] / 100 }
+        if s.still || (way > -12 && way < 12 && pace > -8 && pace < 8) { s.apps[i].grown = goal; s.apps[i].pace = 0 }
+        else { s.apps[i].grown += pace; s.apps[i].pace = pace }
+        busy = true
+    }
+    busy
+}
+
+// ---- Going away and coming back ----
+
+/// Whether the bar should be away, as far as it does not depend on the pointer. News in the pill are shown.
+pub fn better_away(s: State, in_way: bool) -> bool {
+    let how = smooth.prefs.get(s.prefs, smooth.prefs.HIDE)
+    if how == 0 || panel_open(s) || s.pressed >= 0 || s.down != .Nothing || s.say == .Note || s.say == .Plan || s.say == .Done || s.say == .Volume || s.say == .Use || s.say == .Rule || s.say == .Shot { return false }
+    how == 2 || in_way
+}
+
+fn send(mut s: State, out: bool) needs { smooth.Layer } {
+    if s.going == out { return }
+    s.going = out
+    smooth.Layer.frames(1)
+}
+
+/// One step on the way out or back. Returns whether there is more to go.
+fn slide_on(mut s: State) -> bool {
+    let goal: i32 = if s.going { 1000 } else { 0 }
+    if s.gone == goal { return false }
+    let part = [6i32, 4, 2][smooth.prefs.get(s.prefs, smooth.prefs.SPEED).to_u64()]
+    let way = goal - s.gone
+    s.gone = if s.still || (way < 40 && way > -40) { goal } else { s.gone + way / part }
+    true
+}
+
+/// Sees whether the bar can go, or has to come back. While the pointer is on it, it stays, and this looks again.
+fn see_rest(mut s: State, touched: bool) needs { smooth.Shell, smooth.Layer } {
+    let away = better_away(s, smooth.prefs.get(s.prefs, smooth.prefs.HIDE) == 1 && smooth.Shell.in_way() == 1)
+    if s.going { if touched || !away { send(mut s, false); smooth.Layer.rest(700) }; return }
+    if !away { return }
+    if smooth.Layer.near() == 1 { smooth.Layer.rest(400) } else { smooth.Shell.peek_hide(1); send(mut s, true) }
+}
+
+pub fn run() -> u8 needs { smooth.Win, smooth.Layer, smooth.Shell, smooth.Files } {
+    let s = State {}
+    if smooth.Layer.window(std.bytes.of_str("Bloody Smooth bar"), 400, H, 1) == 0 { return 2 }
+    let buf = Vec.filled<u8>(800, 0u8)
+    let n = smooth.Shell.user(mut buf.items.slice_mut(0, 800))
+    s.account = text_of(buf, n)
+    s.prefs = smooth.prefs.load()
+    use_look(mut s)
+    use_prefs(mut s)
+    first_apps(mut s)
+    let _ = refresh(mut s)
+    load_home(mut s)
+    load_screen(mut s)
+    see_wall(mut s)
+    load_clips(mut s)
+    see_sides(mut s)
+    look(mut s)
+    arrange(mut s)
+    smooth.Layer.every(2000)
+    smooth.Shell.gather(0)
+    if smooth.Shell.keys(shortcuts(s.prefs)) == 0 { tell(mut s, .Done, smooth.tr("{0} belongs to another program", [smooth.keys("Alt+Space")]), 4); arrange(mut s) }
+    if smooth.Shell.update_up() == 1 { tell(mut s, .Done, smooth.tr("Updated to version {0}", [VERSION]), 5); arrange(mut s) }
+    smooth.Shell.update_tidy()
+    loop {
+        let e = smooth.next()
+        let from = smooth.Layer.side_now().to_u64()
+        if from != s.side && from < s.sides.len() && elsewhere(mut s, from, e) { continue }
+        if e is .Quit { smooth.Layer.keep_space(0); let _ = smooth.Shell.folders(0); smooth.Shell.watch_end(); smooth.Shell.tone_stop(); smooth.Shell.tray(0); keep_screen(mut s); tidy_clips(s); return 0 }
+        handle(mut s, e)
+    }
+}
+
+/// Something happened on the bar of another screen than the one at hand. Returns whether that is all there is to do.
+fn elsewhere(mut s: State, from: u64, e: smooth.Event) -> bool needs { smooth.Win, smooth.Layer, smooth.Shell, smooth.Files } {
+    let held = s.pressed >= 0 || s.down != .Nothing
+    match e {
+        // A click there closes the panel here first.
+        .Click { .. } => { close_all(mut s, true); turn_side(mut s, from); return false }
+        .Move { .. } => { if !panel_open(s) && !held { turn_side(mut s, from); return false } }
+        .Drag { x, y, how } => {
+            if how == 0 { smooth.Layer.side(s.side.to_u32()); return true }
+            let v = visit(mut s, from)
+            let on_pill = at(s, x, y) == .Pill
+            leave(mut s, v)
+            if how == 1 && !on_pill { return true }
+            close_all(mut s, false)
+            turn_side(mut s, from)
+            return false
+        }
+        .Paint | .Read | .Leave | .Frame | .Wheel { .. } | .Edge { .. } => {}
+        _ => { smooth.Layer.side(s.side.to_u32()); return false }
+    }
+    let v = visit(mut s, from)
+    handle(mut s, e)
+    leave(mut s, v)
+    true
+}
+
+fn handle(mut s: State, e: smooth.Event) needs { smooth.Win, smooth.Layer, smooth.Shell, smooth.Files } {
+    match e {
+        .Paint => draw(s)
+        .Read => smooth.speak(spoken(s))
+        .See { id } => see(mut s, id)
+        .Tick => {
+            let ran = s.home.ends > 0
+            let day = s.home.day
+            desk_goes(mut s)
+            if refresh(mut s) { if day != s.home.day { changed(mut s) } else { arrange(mut s) } }
+            s.only = []
+            if ran && s.home.ends == 0 { smooth.Layer.every(2000) }
+        }
+        .Shell { alert } => {
+            if alert == 0 { see_sides(mut s); look(mut s); arrange(mut s); turn_news(mut s) } else {
+                call_for(mut s.apps, alert)
+                for i in 0..s.sides.len() { if i != s.side { call_for(mut s.sides[i].apps, alert) } }
+                if s.sides.len() > 1 { arrange(mut s) } else { show_apps(s) }
+            }
+        }
+        .Volume => {
+            show_volume(mut s)
+        }
+        .Move { x, y, drag } => move_to(mut s, x, y, drag)
+        .Leave => { if s.pressed < 0 && s.down == .Nothing { move_to(mut s, NONE, NONE, false) } }
+        .Click { x, y, how } => click(mut s, x, y, how)
+        .Up { .. } => release(mut s)
+        .Wheel { by, x } => {
+            if s.feed.open > 0 { feed_scroll(mut s, 0 - by * 82 / 120); return }
+            if s.sets.open { sets_scroll(mut s, 0 - by * 80 / 120); return }
+            if s.clips.open { clips_scroll(mut s, 0 - by * 124 / 120); return }
+            if s.seek.open || s.turn.open { return }
+            // Over the bar below a floating panel the wheel is not meant for the panel.
+            let beside = s.lay.float && s.hot != .Nothing
+            if s.quick.open && !beside && in_side(s, x, 0) { quick_scroll(mut s, 0 - by * 80 / 120); return }
+            if s.home.open && !beside && in_side(s, x, 0) { home_scroll(mut s, 0 - by * 80 / 120); return }
+            if s.start.open && !beside && in_side(s, x, 0) { scroll_by(mut s, 0 - by * 92 / 120); return }
+            if s.volume < 512 && (s.hot == .Status || s.hot == .Pill) { smooth.Shell.volume_set((s.volume & 255).to_i32() + by * 2 / 120) }
+        }
+        .Frame => {
+            let was = s.gone
+            let slides = slide_on(mut s)
+            let grows = grow(mut s)
+            if !slides && !grows { smooth.Layer.frames(0) }
+            if s.gone != was { smooth.Layer.slide(s.gone); if was == 1000 || s.gone == 1000 { arrange(mut s) } }
+            if grows || !slides { show_apps(s) }
+        }
+        .Gathered => fetch(mut s)
+        .Changed => desk_done(mut s)
+        .Away => close_all(mut s, false)
+        .Look => { use_look(mut s); see_wall(mut s); arrange(mut s) }
+        .Hot { which } => {
+            if which == DESK_CLICK { desk_menu(mut s) } else if which == DESK_PASTE { desk_paste() } else if which >= 9 { win_keys(mut s, which) } else if which == 3 { turn_on(mut s, 1) } else if which == 4 { turn_on(mut s, -1) } else if which == 5 { turn_go(mut s) }
+            else if which == 6 { to_pointer(mut s); turn_open(mut s) } else if which == 8 { smooth.Shell.tasks_open() } else if which == 7 {}
+            else if which == 1 { if s.clips.open { close_clips(mut s, true) } else { to_pointer(mut s); open_clips(mut s) } }
+            else if s.seek.open { close_seek(mut s, true) } else { to_pointer(mut s); open_seek(mut s) }
+        }
+        .Edge { touched } => see_rest(mut s, touched)
+        .Clip => clip_news(mut s)
+        .Tray => tray_news(mut s)
+        .Picked => sound_picked(mut s)
+        .Feed => feed_news(mut s)
+        .Wave { loud } => hear(mut s, loud)
+        .Roll => roll_on(mut s)
+        .Drag { x, y, how } => dragged_over(mut s, x, y, how)
+        .Quick => quick_news(mut s)
+        .Copied => copied(mut s)
+        .News => home_news(mut s)
+        .Key { code, how } => { if s.feed.open > 0 && !s.turn.on { feed_key(mut s, code) } else if s.sets.open && !s.turn.on { sets_key(mut s, code, how) } else if s.turn.on { turn_key(mut s, code, how) } else if s.start.open { start_key(mut s, code, how) } else if s.home.open { home_key(mut s, code, how) } else if s.quick.open { quick_key(mut s, code) } else if s.clips.open { clips_key(mut s, code, how) } else if s.seek.open { seek_key(mut s, code, how) } }
+        .Char { code } => { if s.sets.open && !s.turn.on { sets_char(mut s, code) } else if s.turn.on { turn_char(mut s, code) } else if s.start.open { type_char(mut s, code) } else if s.home.open { home_char(mut s, code) } else if s.clips.open { clips_char(mut s, code) } else if s.seek.open { seek_char(mut s, code) } }
+        _ => {}
+    }
+}

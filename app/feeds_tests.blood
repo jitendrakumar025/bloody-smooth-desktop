@@ -1,0 +1,74 @@
+namespace smooth.bar
+
+fn times(v: Vec<Used>) -> str {
+    let all: Vec<str> = []
+    for a in v { all.push("${a.name} ${span(a.ms)}") }
+    std.text.join(all, ", ")
+}
+
+test "time goes to the app in front, the most used first" {
+    let d: Vec<DayUse> = []
+    add_time(mut d, 100, "a.exe", "Harbour plan", 2000)
+    add_time(mut d, 100, "b.exe", "Tide clock", 61000)
+    add_time(mut d, 101, "a.exe", "Harbour plan", 2000)
+    // The same program in another folder after an update.
+    add_time(mut d, 101, "v2\\a.exe", "Harbour plan", 7300000)
+    assert smooth.plain(times(apps_on(d, 100))) == "Tide clock 1m, Harbour plan 2s"
+    assert smooth.plain(times(apps_on(d, 101))) == "Harbour plan 2h 1m" && smooth.plain(apps_on(d, 101)[0].key) == "v2\\a.exe"
+    assert time_on(d, 100) == 63000 && time_on(d, 99) == 0
+    // A clock that was put back changes nothing.
+    add_time(mut d, 99, "a.exe", "Harbour plan", 2000)
+    assert d.len() == 2
+}
+test "screen time comes back from its file, without old days and bad lines" {
+    let d: Vec<DayUse> = []
+    add_time(mut d, 100, "a.exe", "Harbour plan", 65000)
+    add_time(mut d, 101, "explorer", "File Explorer", 5000)
+    let back = read_screen(write_screen(d))
+    assert back.len() == 2 && smooth.plain(times(apps_on(back, 100))) == "Harbour plan 1m" && smooth.plain(apps_on(back, 101)[0].key) == "explorer"
+    assert read_screen("x\t1\ta\tA\n100\t-5\ta\tA\n100\t99999999\ta\tA\n100\t5\ta\n\n").is_empty()
+    add_time(mut back, 101 + KEEP_DAYS, "a.exe", "Harbour plan", 1000)
+    assert back.len() == 2 && back[0].day == 101
+}
+test "days have a name" {
+    let today = day_of(2026, 12, 29)
+    assert smooth.plain(day_title(today, today)) == "Today" && smooth.plain(day_title(today - 1, today)) == "Yesterday"
+    assert smooth.plain(day_title(today - 2, today)) == "Sunday, December 27"
+}
+test "contributions are read, added and followed" {
+    let f = Feed {}
+    let today = day_of(2026, 12, 29)
+    read_hub(mut f, "200\tada\n2026-12-28\t3\t4\n2026-12-27\t2\t9\n2026-12-26\t0\t0\n2026-12-25\t7\t2\n2026-12-29\t0\t0\nrubbish\n")
+    assert f.hub.len() == 5 && smooth.plain(f.whose) == "ada" && f.answer == 200
+    assert hub_on(f, today - 1).count == 3 && hub_on(f, today - 2).level == 4 && hub_on(f, today - 400).count == 0 && hub_on(f, today + 1).count == 0
+    assert hub_sum(f, today - 6, today) == 12 && streak(f, today) == 2
+    // Without a connection the last state stays; for another user it does not.
+    read_hub(mut f, "0\tada\n")
+    assert f.answer == 200 && f.hub.len() == 5
+    read_hub(mut f, "404\tnobody\n")
+    assert f.answer == 404 && f.hub.is_empty() && streak(f, today) == 0
+}
+test "the wallpaper of now and the one before can be chosen, each once" {
+    assert smooth.plain(wall_file("C:\\a.jpg*0011")) == "C:\\a.jpg" && smooth.plain(wall_file("")) == ""
+    assert wall_list("C:\\A.jpg", "C:\\b.png", ["c:\\a.jpg", "C:\\c.jpg"]) == ["C:\\b.png", "c:\\a.jpg", "C:\\c.jpg"]
+    assert wall_list("C:\\n.jpg", "C:\\N.JPG", []) == ["C:\\n.jpg"]
+    assert wall_list("", "", ["C:\\c.jpg"]).len() == 1
+}
+test "a point on a panel finds what is there" {
+    let s = State {}
+    s.home.today = day_of(2026, 12, 29)
+    s.feed.day = s.home.today
+    s.feed.open = SCREEN
+    // Nothing comes after today.
+    assert feed_at(s, 287, 35) == F_BACK && feed_at(s, 321, 35) == NONE && feed_at(s, 30, 150) == F_BAR && feed_at(s, 310, 150) == F_BAR + 6
+    s.feed.open = GITHUB
+    s.prefs.hub = " ada "
+    assert feed_at(s, 20, 120) == NONE
+    read_hub(mut s.feed, "200\tada\n2026-12-29\t1\t1\n")
+    let first = square_day(s, 0)
+    assert weekday(first) == 0 && first == s.home.today - 1 - 23 * 7
+    assert feed_at(s, 20, 120) == F_ITEM && feed_at(s, 17 + 23 * 15, 131) == F_ITEM + 162 && feed_at(s, 17 + 23 * 15, 146) == NONE
+    s.feed.open = WALLS
+    s.feed.walls = ["a", "b", "c", "d"]
+    assert feed_at(s, 20, 60) == F_ITEM && feed_at(s, 150, 60) == F_ITEM + 1 && feed_at(s, 20, 140) == F_ITEM + 3 && feed_at(s, 150, 140) == NONE && feed_at(s, 135, 60) == NONE
+}

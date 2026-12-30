@@ -1,0 +1,101 @@
+namespace smooth.bar
+
+fn entries(names: Vec<str>) -> Vec<Entry> {
+    let v: Vec<Entry> = []
+    for n in names { v.push(Entry { kind: .App, key: n.clone(), name: n.clone() }) }
+    move v
+}
+fn names(v: Vec<Entry>) -> str {
+    let all: Vec<str> = []
+    for e in v { all.push(e.name.clone()) }
+    std.text.join(all, "|")
+}
+fn is_sum(text: str, result: str) -> bool { (sum(text) ?? "none") == result }
+
+test "sums follow the usual order" {
+    assert is_sum("2+3*4", "14") && is_sum("(2+3)*4", "20") && is_sum("10-4-3", "3")
+    assert is_sum("2^3^2", "512") && is_sum("-2^2", "-4") && is_sum("100/8/5", "2.5")
+    assert is_sum("0.1+0.2", "0.3") && is_sum("1/3", "0.33333333") && is_sum("1,200 * 18%", "216")
+    assert is_sum("3-5", "-2") && is_sum("1.005*100", "100.5")
+}
+test "what is not a sum gives no result" {
+    for t in ["", "12", "word", "1/0", "2+", "(2+3", "2+3)", "4 apples", "7zip", "1..2+3", "-5", "2^-1", "999999999999*9999"] { assert is_sum(t, "none") }
+}
+test "names are found by beginning, word, initials and parts" {
+    let v = entries(["Notepad++", "Sticky Notes", "Visual Studio Code", "Microsoft Edge", "Notepad", "Keynote"])
+    assert smooth.plain(names(best(v, "note", 9))) == "Notepad++|Notepad|Sticky Notes|Keynote"
+    assert smooth.plain(names(best(v, "notepad", 9))) == "Notepad|Notepad++"
+    assert smooth.plain(names(best(v, "vsc", 9))) == "Visual Studio Code"
+    assert smooth.plain(names(best(v, "code visual", 9))) == "Visual Studio Code"
+    assert best(v, "zzz", 9).is_empty() && best(v, "", 9).is_empty()
+    assert best(v, "note", 2).len() == 2
+}
+test "settings are found by other words too" {
+    assert smooth.plain(find_settings(english(settings()), "wallpaper")[0].name) == "Background"
+    assert smooth.plain(find_settings(english(settings()), "bluetooth")[0].key) == "ms-settings:bluetooth"
+    assert find_settings(english(settings()), "qqq").is_empty()
+}
+test "words with a meaning of their own" {
+    if word("yt lo-fi beats") is .Some(e) { assert e.key == "https://www.youtube.com/results?search_query=lo-fi+beats" } else { assert false }
+    if word("GH rust") is .Some(e) { assert e.key == "https://github.com/search?q=rust" } else { assert false }
+    if word("timer 10") is .Some(e) { assert e.key == "10" && e.kind == .Timer } else { assert false }
+    assert word("timer x") is .None
+    assert word("yt") is .None
+    assert word("ytx abc") is .None
+}
+test "web addresses keep every character" {
+    assert smooth.plain(encode("a b&c=é")) == "a+b%26c%3D%C3%A9"
+    assert smooth.plain(char(0xE9)) == "é" && smooth.plain(char(0x20AC)) == "€" && smooth.plain(char(0x1F600)) == "😀" && smooth.plain(char(65)) == "A"
+}
+test "the keys walk through the tiles" {
+    let t = Start { apps: entries(["1", "2", "3", "4", "5", "6", "7", "8"]) }
+    fill_start(mut t, entries(["p", "q"]), [])
+    assert t.items.len() == 10 && t.picked == NONE
+    t.picked = step(t, 0, 1)
+    assert t.picked == 0
+    t.picked = step(t, 1, 0)
+    assert t.picked == 1 && step(t, 1, 0) == 1
+    t.picked = step(t, 0, 1)
+    assert smooth.plain(t.items[t.picked.to_u64()].entry.name) == "2"
+    t.picked = step(t, 0, 1)
+    assert smooth.plain(t.items[t.picked.to_u64()].entry.name) == "8"
+    assert step(t, 0, 1) == t.picked
+}
+test "a query lists the best answer first and the web last" {
+    let t = Start { apps: entries(["Calculator", "Calendar"]), query: " cal " }
+    fill_start(mut t, [], entries(["cal.txt"]))
+    assert t.picked == 0 && smooth.plain(t.items[0].entry.name) == "Calculator"
+    assert smooth.plain(t.items[t.items.len() - 1].entry.key) == "https://www.google.com/search?q=cal"
+}
+test "a point in the panel finds its item, scrolled or not" {
+    let t = Start { apps: entries(["1", "2", "3", "4", "5", "6", "7"]) }
+    fill_start(mut t, [], [])
+    assert item_at(t, 60, HEAD + 60, 500) == 0
+    assert item_at(t, 60, HEAD + 60 + TILE, 500) == 6
+    t.scroll = TILE
+    assert item_at(t, 60, HEAD + 60, 500) == 6
+    assert item_at(t, 60, 20, 500) == NONE && item_at(t, 60, HEAD + 500, 500) == NONE
+}
+test "Start takes the room of the islands that do not fit" {
+    let l = Layout {}
+    let wide = line_up(mut l, replaced([0, 1, 2, 3, 4, 5], 5, 4), [130, 130, 130, 230, 150, 200, 0, 0, 0, 0, 0, 0, 0, PANEL], 1240)
+    assert wide <= 1240 && l.disk.1 == 0 && l.memory.0 == 0 && l.cpu.0 == 138 && l.pill.1 == 0 && l.apps.1 == 0
+    assert l.panel == l.status.0 + l.status.1 + GAP && wide == l.panel + PANEL
+}
+test "pinned apps are called what their shortcuts are" {
+    assert smooth.plain(app_name(App { key: "C:\\x\\chrome.exe", start: "C:\\Pins\\Google Chrome.lnk" })) == "Google Chrome"
+    assert smooth.plain(app_name(App { key: "explorer", start: "explorer" })) == "File Explorer"
+}
+
+test "only programs have an administrator" {
+    assert is_program(Entry { kind: .App, key: "shell:AppsFolder\\x", name: "x" }) && !is_program(Entry { kind: .App, key: "explorer", name: "Files" })
+    assert is_program(Entry { kind: .File, key: "C:\\a\\setup.exe", name: "setup.exe" }) && !is_program(Entry { kind: .File, key: "C:\\a\\b.txt", name: "b.txt" })
+    assert is_program(Entry { kind: .Tool, key: "cmd.exe", name: "Command Prompt" }) && !is_program(Entry { kind: .Web, key: "https://x", name: "x" }) && !is_program(Entry { kind: .Setting, key: "ms-settings:sound", name: "Sound" })
+}
+
+/// The names as they are in an English Windows.
+fn english(all: Vec<(str, str, str)>) -> Vec<(str, str, str)> {
+    let v: Vec<(str, str, str)> = []
+    for t in all { v.push((smooth.plain(t.0), t.1.clone(), t.2.clone())) }
+    move v
+}

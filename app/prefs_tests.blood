@@ -1,0 +1,49 @@
+namespace smooth.prefs
+
+test "settings come back as they were kept" {
+    let p = Prefs {}
+    set(mut p, THEME, 1)
+    set(mut p, ICON, 30)
+    set(mut p, CLIPS, 0)
+    p.face = "Georgia"
+    p.name = "Ada = me"
+    p.sound = "C:\\Music\\a=b.mp3"
+    p.pins = ["c:\\x\\one.exe", "c:\\two.exe"]
+    p.cals = ["a.com/x?y=1", "b.com/z"]
+    let q = read(write(p))
+    assert q.cals == p.cals && q.all == p.all && smooth.plain(q.face) == "Georgia" && smooth.plain(q.name) == "Ada = me" && q.sound == p.sound && q.pins == p.pins
+}
+test "nonsense in the file changes nothing" {
+    let q = read("theme=7\nicon=-3\ntint=abc\n\nwhat=1\n=5\nweb=2\r\n")
+    let p = Prefs {}
+    set(mut p, WEB, 2)
+    assert q.all == p.all
+    assert read("").all == Prefs {}.all
+}
+test "each setting has its own place" {
+    let t = table()
+    assert t.len().to_i32() == UPDATES + 1
+    assert smooth.plain(t[LANGUAGE.to_u64()].0) == "language" && smooth.plain(t[UPDATES.to_u64()].0) == "updates" && smooth.plain(t[ICON.to_u64()].0) == "icon" && smooth.plain(t[FOCUS.to_u64()].0) == "focus" && smooth.plain(t[QUIET.to_u64()].0) == "quiet" && smooth.plain(t[ALT_TAB.to_u64()].0) == "alt_tab" && smooth.plain(t[CLIPS.to_u64()].0) == "clipboard" && smooth.plain(t[AT_TOP.to_u64()].0) == "at_top" && smooth.plain(t[HIDE.to_u64()].0) == "hide" && smooth.plain(t[OWN_CLOCK.to_u64()].0) == "clock_alone" && smooth.plain(t[TRAY.to_u64()].0) == "tray" && smooth.plain(t[TONE.to_u64()].0) == "tone"
+    for i in 0..t.len() { assert t[i].1 >= t[i].2 && t[i].1 <= t[i].3 }
+}
+test "deep colours can carry white text" {
+    for c in colours() {
+        let d = deep(c)
+        assert d >> 24 == 255
+        let r = d >> 16 & 255
+        let g = d >> 8 & 255
+        let b = d & 255
+        assert (r * r * 21 + g * g * 72 + b * b * 7) / 650 <= 1750
+    }
+    assert deep(0xFF102030) == 0xFF102030
+}
+test "the order of the islands comes back, whatever is in the file" {
+    let p = Prefs {}
+    p.order = [5, 4, 3, 0, 1, 2, 9, 8, 7, 6, 12, 10, 11]
+    assert read(write(p)).order == p.order
+    assert order_of("pill pill what disk") == [4, 5, 10, 11, 12, 7, 8, 6, 0, 1, 2, 9, 3]
+    // Files from before the last three islands keep both arrangements.
+    assert order_of("disk memory processor tray status pill apps network desktop clock") == usual()
+    assert order_of("disk memory processor network apps pill tray status desktop clock") == apps_between()
+    assert order_of("") == usual()
+}

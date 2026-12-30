@@ -1,0 +1,192 @@
+/// The menu of the desktop, for its empty places and for the files on it, and pasting there. It is off until it is
+/// switched on in the settings. What the desktop shows is asked and changed by `native/deskview.c`.
+namespace smooth.bar
+
+/// The place where the desktop was clicked, for `Layer.menu`.
+const AT_POINTER: i32 = -32768
+const DESK_CLICK: i32 = 130
+const DESK_PASTE: i32 = 131
+
+/// What the last click on the desktop found.
+pub struct Desk {
+    /// Whether Explorer could be asked. Without that the lines that change its view are grey.
+    view: bool = false
+    size: i32 = 0
+    /// 1 for icons that arrange themselves, 2 for a grid, 4 for no icons.
+    flags: i32 = 0
+    /// Name, size, type or date from 1, and whether from the end.
+    sort: i32 = 0
+    down: bool = false
+    files: Vec<DeskFile> = []
+}
+pub struct DeskFile { dir: bool, path: str }
+
+pub fn parse_desk(n: Vec<i32>, files: str) -> Desk {
+    let all: Vec<DeskFile> = []
+    for l in files.lines() {
+        let f = l.split("\t")
+        if f.len() == 2 { all.push(DeskFile { dir: f[0] == "d", path: f[1].clone() }) }
+    }
+    Desk { view: n[0] != 0, size: n[1], flags: n[2], sort: n[3], down: n[4] != 0, files: move all }
+}
+
+fn unless(on: bool) -> str { if on { "" } else { "!" } }
+fn ticked(on: bool) -> str { if on { "\u{2}" } else { "" } }
+
+/// The lines of the menu for an empty place, each with what it does.
+pub fn desk_lines(d: Desk, paste: bool, last: u32) -> Vec<(i32, str)> {
+    let some = d.view && d.flags & 4 == 0
+    let undo = if last == 0 { "!${smooth.t("Undo")}" } else { smooth.tr("Undo {0}", ["${smooth.folder.deed(last)}"]) }
+    [(0, "\u{3}${smooth.t("View")}")
+     (20, "${if some { ticked(d.size > 64) } else { "!" }}${smooth.t("Large icons")}")
+     (21, "${if some { ticked(d.size > 32 && d.size <= 64) } else { "!" }}${smooth.t("Medium icons")}")
+     (22, "${if some { ticked(d.size > 0 && d.size <= 32) } else { "!" }}${smooth.t("Small icons")}")
+     (0, "-")
+     (23, "${if some { ticked(d.flags & 1 != 0) } else { "!" }}${smooth.t("Auto arrange icons")}")
+     (24, "${if some { ticked(d.flags & 2 != 0) } else { "!" }}${smooth.t("Align icons to grid")}")
+     (0, "-")
+     (25, "${if d.view { ticked(d.flags & 4 == 0) } else { "!" }}${smooth.t("Show desktop icons")}")
+     (0, "\u{4}")
+     (0, "\u{3}${smooth.t("Sort by")}")
+     (31, "${if some { ticked(d.sort == 1) } else { "!" }}${smooth.t("Name")}")
+     (32, "${if some { ticked(d.sort == 2) } else { "!" }}${smooth.t("Size")}")
+     (33, "${if some { ticked(d.sort == 3) } else { "!" }}${smooth.t("Type")}")
+     (34, "${if some { ticked(d.sort == 4) } else { "!" }}${smooth.t("Date modified")}")
+     (0, "\u{4}")
+     (26, "${unless(d.view)}${smooth.t("Refresh")}")
+     (0, "-")
+     (4, "${unless(paste)}${smooth.t("Paste")}\t${smooth.keys("Ctrl+V")}")
+     (5, "${unless(paste)}${smooth.t("Paste shortcut")}")
+     (6, undo)
+     (0, "-")
+     (1, smooth.t("New folder"))
+     (2, smooth.t("New text document"))
+     (0, "-")
+     (7, smooth.t("Open in Terminal"))
+     (8, smooth.t("Open PowerShell as administrator"))
+     (0, "-")
+     (9, smooth.t("Display settings"))
+     (10, smooth.t("Personalise"))
+     (11, smooth.t("Bloody Smooth settings"))
+     (0, "-")
+     (12, "${smooth.t("Menu of Windows")}\t${smooth.keys("Shift+right click")}")]
+}
+
+/// The lines of the menu for the picked files.
+pub fn desk_file_lines(files: Vec<DeskFile>) -> Vec<(i32, str)> {
+    let one = files.len() == 1
+    let plain = one && !files[0].dir
+    let v: Vec<(i32, str)> = [(40, smooth.t("Open"))]
+    if plain {
+        if smooth.folder.may_admin(files[0].path) { v.push((41, smooth.t("Run as administrator"))) }
+        v.push((42, smooth.t("Open with")))
+    }
+    v.push((0, "-"))
+    v.push((43, smooth.t("Cut")))
+    v.push((44, smooth.t("Copy")))
+    v.push((45, smooth.t("Create shortcut")))
+    v.push((0, "-"))
+    v.push((46, "${unless(one)}${smooth.t("Rename")}"))
+    v.push((47, smooth.t("Delete")))
+    v.push((0, "-"))
+    v.push((48, smooth.t("Pack into a ZIP archive")))
+    if plain && smooth.folder.is_zip(files[0].path) { v.push((49, smooth.t("Unpack"))) }
+    v.push((0, "-"))
+    v.push((50, smooth.t("Copy as path")))
+    v.push((51, "${unless(one)}${smooth.t("Properties")}"))
+    v.push((0, "-"))
+    v.push((12, "${smooth.t("Menu of Windows")}\t${smooth.keys("Shift+right click")}"))
+    v
+}
+
+fn desk_folder() -> str needs { smooth.Shell } {
+    let buf = Vec.filled<u8>(1600, 0u8)
+    let n = smooth.Shell.desk_folder(mut buf.items.slice_mut(0, 1600))
+    text_of(buf, n)
+}
+
+/// Makes a folder (0) or a text document (1) where the click was, and lets a name be typed there.
+fn desk_new(dir: str, what: u32) needs { smooth.Shell, smooth.Files } {
+    let name = Vec.filled<u8>(800, 0u8)
+    let n = smooth.Files.create(std.bytes.of_str(dir), what, mut name.items.slice_mut(0, 800))
+    if n > 0 { smooth.Shell.desk_do(6, 0, name.view_of()[0..n]) }
+}
+
+fn desk_zip(mut s: State, what: u32, paths: str) needs { smooth.Shell, smooth.Files, smooth.Layer } {
+    if smooth.Files.zip_do(what, std.bytes.of_str(paths)) == 0 { tell(mut s, .Done, smooth.t("Something else is still under way"), 2) }
+    else { s.packing = true; tell(mut s, .Done, if what == 0 { smooth.t("Unpacking") } else { smooth.t("Packing") }, 2) }
+    arrange(mut s)
+}
+
+/// How far packing is, while it goes on.
+fn desk_goes(mut s: State) needs { smooth.Shell, smooth.Files } {
+    let far = if s.packing { smooth.Files.progress() } else { 0 }
+    if far > 0 { tell(mut s, .Done, smooth.tr("{0} % done", ["${far % 1000}"]), 2) }
+}
+
+/// Something that was done to files came to its end.
+fn desk_done(mut s: State) needs { smooth.Shell, smooth.Files, smooth.Layer } {
+    if !s.packing || smooth.Files.busy() == 1 { return }
+    s.packing = false
+    let said = smooth.folder.trouble(smooth.Files.zip_said())
+    tell(mut s, .Done, if said.is_empty() { smooth.t("Done") } else { said }, if said.is_empty() { 1 } else { 4 })
+    arrange(mut s)
+}
+
+fn desk_paste() needs { smooth.Shell, smooth.Files } {
+    let dir = desk_folder()
+    let _ = smooth.Files.paste(std.bytes.of_str(dir))
+}
+
+fn desk_menu(mut s: State) needs { smooth.Shell, smooth.Files, smooth.Layer, smooth.Win } {
+    if s.turn.on || s.pressed >= 0 || s.down != .Nothing { return }
+    close_all(mut s, false)
+    let about = Vec.filled<i32>(6, 0)
+    smooth.Shell.desk_about(mut about.items.slice_mut(0, 6))
+    let buf = Vec.filled<u8>(400000, 0u8)
+    let n = smooth.Shell.desk_files(mut buf.items.slice_mut(0, 400000))
+    let d = parse_desk(about, text_of(buf, n))
+    let lines = if d.files.is_empty() { desk_lines(d, smooth.Files.can_paste() == 1, smooth.Files.undo_kind(0)) } else { desk_file_lines(d.files) }
+    let text: Vec<str> = []
+    for l in lines { text.push(l.1.clone()) }
+    let choice = smooth.Layer.menu(std.bytes.of_str(std.text.join(text, "\n")), AT_POINTER, 0).to_u64()
+    if choice == 0 || choice > lines.len() { return }
+    let got = lines[choice - 1].0
+    let dir = desk_folder()
+    let to = std.bytes.of_str(dir)
+    let none = std.bytes.of_str("")
+    let names: Vec<str> = []
+    for f in d.files { names.push(f.path.clone()) }
+    let what = std.text.join(names, "\n")
+    let all = std.bytes.of_str(what)
+    if got == 1 { desk_new(dir, 0) }
+    else if got == 2 { desk_new(dir, 1) }
+    else if got == 4 { let _ = smooth.Files.paste(to) }
+    else if got == 5 { let _ = smooth.Files.links(none, to) }
+    else if got == 6 { if smooth.Files.busy() == 0 { let _ = smooth.Files.undo(0) } }
+    else if got == 7 { smooth.Files.terminal(to) }
+    else if got == 8 { smooth.Files.admin(1, to) }
+    else if got == 9 { smooth.Shell.launch(std.bytes.of_str("ms-settings:display")) }
+    else if got == 10 { smooth.Shell.launch(std.bytes.of_str("ms-settings:personalization")) }
+    else if got == 11 { open_sets(mut s, 0) }
+    else if got == 12 { smooth.Shell.desk_windows() }
+    else if got >= 20 && got <= 22 { smooth.Shell.desk_do(1, if got == 20 { 96 } else if got == 21 { 48 } else { 32 }, none) }
+    else if got >= 23 && got <= 25 { smooth.Shell.desk_do(2, if got == 23 { 1 } else if got == 24 { 2 } else { 4 }, none) }
+    else if got == 26 { smooth.Shell.desk_do(4, 0, none) }
+    else if got >= 31 && got <= 34 { smooth.Shell.desk_do(3, got - 30, none) }
+    else if got == 40 {
+        // Folders and archives open in the folder window from here, like everything else that is a folder.
+        for f in d.files { if f.dir || (smooth.prefs.on(s.prefs, smooth.prefs.ARCHIVES) && smooth.folder.is_zip(f.path)) { smooth.Win.files_in(std.bytes.of_str(f.path)) } else { smooth.Win.open(std.bytes.of_str(f.path)) } }
+    }
+    else if got == 41 { smooth.Files.admin(0, all) }
+    else if got == 42 { smooth.Files.open_with(all) }
+    else if got == 43 { let _ = smooth.Files.put(all, 1) }
+    else if got == 44 { let _ = smooth.Files.put(all, 0) }
+    else if got == 45 { let _ = smooth.Files.links(all, to) }
+    else if got == 46 { smooth.Shell.desk_do(5, 0, none) }
+    else if got == 47 { let _ = smooth.Files.trash(all) }
+    else if got == 48 { desk_zip(mut s, 3, what) }
+    else if got == 49 { desk_zip(mut s, 0, what) }
+    else if got == 50 { smooth.Files.put_text(std.bytes.of_str(what.replace("\n", "\r\n"))) }
+    else if got == 51 { smooth.Files.properties(all) }
+}

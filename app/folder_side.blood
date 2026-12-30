@@ -1,0 +1,172 @@
+/// The side pane of the folder window: the home folder, what is pinned to Quick access, the drives and the network.
+namespace smooth.folder
+
+@derive(Copy, Eq)
+pub enum Line { Place, File, FilesHead, Pc, Drive, Net, Map, Rule }
+
+/// `icon` is the number that `sb_icon` has for it.
+pub struct Place { name: str, path: str, icon: u32, pinned: bool = false, dir: bool = true }
+
+pub struct SideLine { kind: Line, y: i32, h: i32, name: str, path: str, icon: u32, pinned: bool = false, n: u64 = 0 }
+
+const SIDE_ROW: i32 = 32
+
+/// How wide the side pane is. The narrowest windows leave it out.
+pub fn left(s: State) -> i32 { if s.w >= 1100 { 264 } else if s.w >= 820 { SIDE } else if s.w >= 560 { 190 } else { 0 } }
+
+/// The places in the order in which Windows named them. One that is not there is left out.
+pub fn with_places(move all: Vec<Place>, text: str) -> Vec<Place> {
+    let names: [(str, u32); 7] = [(smooth.t("Desktop"), 9), (smooth.t("Downloads"), 10), (smooth.t("Pictures"), 11), (smooth.t("Documents"), 12), (smooth.t("Music"), 13), (smooth.t("Videos"), 14), ("OneDrive", 15)]
+    let i: u64 = 0
+    for line in text.lines() {
+        if i < 7 && !line.is_empty() { all.push(Place { name: names[i].0.clone(), path: line.clone(), icon: names[i].1 }) }
+        i += 1
+    }
+    move all
+}
+
+/// Reads the lines of `sb_pins_news`. A place that Windows has an icon for gets it, and its name in the language of all texts.
+pub fn read_pins(text: str, places: Vec<Place>) -> Vec<Place> {
+    let v: Vec<Place> = []
+    for line in text.lines() {
+        let f = line.split("\t")
+        if f.len() != 3 || f[2].is_empty() { continue }
+        let dir = f[0] == "D"
+        let p = Place { name: last(f[2]), path: f[2].clone(), icon: if dir { 1 } else { 0 }, pinned: f[1] == "1", dir }
+        for k in places { if k.path.lower() == f[2].lower() { p.name = k.name.clone(); p.icon = k.icon } }
+        v.push(move p)
+    }
+    move v
+}
+
+/// The icon of a folder, as the tabs show it.
+fn icon_of(s: State, path: str) -> u32 {
+    if path.is_empty() { return 4 }
+    if path == BIN { return 16 }
+    if path == NET { return 7 }
+    if is_computer(path) { return 4 }
+    for p in s.places { if p.path == path { return p.icon } }
+    if above(path).is_empty() { 2 } else { 1 }
+}
+
+/// The lines of the side pane, before scrolling.
+fn side(s: State) -> Vec<SideLine> {
+    let v: Vec<SideLine> = []
+    let y = TOP + 8
+    let h = SIDE_ROW
+    for p in s.places { if p.icon == 17 || p.icon == 15 { v.push(SideLine { kind: .Place, y, h, name: p.name.clone(), path: p.path.clone(), icon: p.icon }); y += h } }
+    v.push(SideLine { kind: .Rule, y, h: 17, name: "", path: "", icon: 0 })
+    y += 17
+    // Until Windows has told what is pinned, the places it usually has there.
+    if s.pins.is_empty() { for p in s.places { if p.icon != 17 && p.icon != 15 { v.push(SideLine { kind: .Place, y, h, name: p.name.clone(), path: p.path.clone(), icon: p.icon }); y += h } } }
+    let files: u64 = 0
+    for p in s.pins {
+        if !p.dir { files += 1; continue }
+        v.push(SideLine { kind: .Place, y, h, name: p.name.clone(), path: p.path.clone(), icon: p.icon, pinned: p.pinned })
+        y += h
+    }
+    v.push(SideLine { kind: .Place, y, h, name: smooth.t("Recycle Bin"), path: BIN.clone(), icon: 16 })
+    y += h
+    if files > 0 {
+        v.push(SideLine { kind: .FilesHead, y, h, name: smooth.t("Pinned files"), path: "", icon: 18 })
+        y += h
+        if s.files_open { for p in s.pins { if !p.dir { v.push(SideLine { kind: .File, y, h, name: p.name.clone(), path: p.path.clone(), icon: 0, pinned: true }); y += h } } }
+    }
+    v.push(SideLine { kind: .Rule, y, h: 17, name: "", path: "", icon: 0 })
+    y += 17
+    v.push(SideLine { kind: .Pc, y, h, name: smooth.t("This PC"), path: "", icon: 4 })
+    y += h
+    if s.drives_open { for i in 0..s.drives.len() {
+        let d = s.drives[i]
+        v.push(SideLine { kind: .Drive, y, h, name: d.name.clone(), path: d.path.clone(), icon: if d.windows { 3 } else if d.far { 6 } else { 2 }, n: i })
+        y += h
+    } }
+    v.push(SideLine { kind: .Net, y, h, name: smooth.t("Network"), path: NET.clone(), icon: 7 })
+    y += h
+    if s.net_open { v.push(SideLine { kind: .Map, y, h, name: smooth.t("Map network drive"), path: MAP.clone(), icon: 6 }) }
+    move v
+}
+
+/// Whether a line has others under it, and whether they are shown.
+fn folds(kind: Line) -> bool { kind == .FilesHead || kind == .Pc || kind == .Net }
+fn unfolded(s: State, kind: Line) -> bool { if kind == .FilesHead { s.files_open } else if kind == .Pc { s.drives_open } else { s.net_open } }
+
+fn fold(mut s: State, kind: Line) needs { smooth.Layer } {
+    if kind == .FilesHead { s.files_open = !s.files_open } else if kind == .Pc { s.drives_open = !s.drives_open } else { s.net_open = !s.net_open }
+    s.hot = .Nothing
+    scroll_side(mut s, 0)
+    all_of()
+}
+
+/// How far the side pane can be scrolled.
+fn side_end(s: State) -> i32 {
+    let v = side(s)
+    let last = v[v.len() - 1]
+    std.num.max<i32>(last.y + last.h + 8 - (s.h - STATUS), 0)
+}
+
+fn scroll_side(mut s: State, by: i32) needs { smooth.Layer } {
+    let top = std.num.clamp<i32>(s.side_top - by * 60 / 120, 0, side_end(s))
+    if top != s.side_top { s.side_top = top; s.hot = .Nothing; all_of() }
+}
+
+fn side_click(mut s: State, i: i32) needs { smooth.Win, smooth.Layer, smooth.Files } {
+    let line = side(s)[i.to_u64()].clone()
+    if line.kind == .FilesHead { fold(mut s, line.kind) }
+    else if line.kind == .Map { smooth.Files.far_map() }
+    else if line.kind == .File && !(s.archives && is_zip(line.path)) { smooth.Win.open(std.bytes.of_str(line.path)) }
+    else { go(mut s, line.path.clone()) }
+}
+
+/// Takes over a new list of what is pinned, and keeps it for the next window.
+fn on_pins(mut s: State) needs { smooth.Layer, smooth.Files, smooth.Shell } {
+    let buf = Vec.filled<u8>(65536, 0u8)
+    let n = smooth.Files.pins_news(mut buf.items.slice_mut(0, 65536))
+    if n == 0 { return }
+    let text: str = std.text.from_utf8_slice(buf.view_of()[0..n]) ?? ""
+    if text == s.pins_text { return }
+    smooth.Shell.remember(9, std.bytes.of_str(text))
+    set_pins(mut s, move text)
+    scroll_side(mut s, 0)
+    all_of()
+}
+
+/// Many files would push the drives out of sight, so they are folded in then.
+pub fn set_pins(mut s: State, move text: str) {
+    s.pins = read_pins(text, s.places)
+    s.pins_text = move text
+    s.hot = .Nothing
+    let files: u64 = 0
+    for p in s.pins { if !p.dir { files += 1 } }
+    s.files_open = files <= 6
+}
+
+fn draw_side(s: State) needs { smooth.Layer } {
+    let w = left(s)
+    if w == 0 { return }
+    fill(0, TOP, w, s.h - TOP, 0, PANE)
+    let v = side(s)
+    for i in 0..v.len() {
+        let l = v[i]
+        let y = l.y - s.side_top
+        if y + l.h <= TOP || y >= s.h - STATUS { continue }
+        if l.kind == .Rule { fill(10, y + 8, w - 28, 1, 0, LINE); continue }
+        if l.kind != .File && l.kind != .FilesHead && l.kind != .Map && l.path == path(s) { fill(8, y + 1, w - 22, l.h - 2, 5, PICKED) }
+        let hot = s.hot == (.Side { i: i.to_i32() }) || s.hot == (.Fold { i: i.to_i32() })
+        if hot { fill(8, y + 1, w - 22, l.h - 2, 5, HOVER) }
+        if s.aim == (.Side { i: i.to_i32() }) { target(8, y + 1, w - 22, l.h - 2) }
+        if folds(l.kind) { sign(24, y + 16, 10, if unfolded(s, l.kind) { "\u{E70D}" } else { "\u{E76C}" }, if s.hot == (.Fold { i: i.to_i32() }) { smooth.TEXT } else { GREY }) }
+        let x: i32 = if l.kind == .Drive || l.kind == .File || l.kind == .Map { 52 } else { 40 }
+        if l.icon == 18 { sign(x + 8, y + 16, 15, "\u{E718}", GREY) } else { smooth.Layer.icon(x, y + 8, 16, std.bytes.of_str(if l.kind == .File { l.name.clone() } else { "" }), l.icon) }
+        let pin: i32 = if l.pinned && l.kind == .Place { 24 } else { 0 }
+        write(x + 24, y + 7, w - x - 44 - pin, l.name, WHITE)
+        if pin > 0 { sign(w - 30, y + 16, 12, "\u{E840}", 0xFF9A9A9A) }
+    }
+    let end = side_end(s)
+    if end > 0 {
+        let room = s.h - STATUS - TOP - 8
+        let size = room * room / (room + end)
+        fill(w - 9, TOP + 4 + (room - size) * s.side_top / end, 3, size, 1, 0xFF8A8A8A)
+    }
+    fill(w - 1, TOP, 1, s.h - TOP, 0, LINE)
+}

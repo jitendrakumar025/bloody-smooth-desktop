@@ -1,0 +1,101 @@
+namespace smooth.tasks
+
+fn line(pid: i32, cpu: i32, kind: str, parent: i32, exe: str, path: str) -> str { "p\t${pid}\t${100 + pid}\t1\t${cpu}\t${pid * 1048576}\t0\t0\t3\t40\t${kind}\t0\t${parent}\tme\t${exe}\t\t${path}\n" }
+fn sample() -> State {
+    let s = State {}
+    let text = "s\t123\t2530\t4\t99\t1000\t90061\t8000000000\t16000000000\t1\t2\t3\t4\t5\ni\tFast One\t2400\t10\t12\nd\t0 C: D:\t150\t1048576\t0\nn\tWi-Fi\tCard\t125000\t1000\t1000000000\ng\tIris\t310\t5\t10\n${line(10, 5, "a", 1, "web.exe", "C:\\web.exe")}${line(11, 300, "b", 10, "web.exe", "C:\\web.exe")}${line(12, 80, "b", 11, "pad.exe", "C:\\pad.exe")}${line(4, 0, "w", 0, "System", "")}"
+    take(mut s, text)
+    fill(mut s)
+    s
+}
+test "figures are easy to read" {
+    assert smooth.plain(tenths(1234)) == "123.4%" && smooth.plain(megas(1572864)) == "1.5 MB" && smooth.plain(megas(16106127360)) == "15.0 GB"
+    assert smooth.plain(bits(125)) == "1.0 Kbps" && smooth.plain(bits(125000)) == "1.0 Mbps" && smooth.plain(bits(125000000)) == "1.0 Gbps" && smooth.plain(span(90061)) == "1:01:01:01"
+}
+test "processes of one program are one line" {
+    let s = sample()
+    assert s.procs.len() == 4 && s.rows.len() == 6
+    assert smooth.plain(s.rows[0].cells[0]) == "Apps (1)" && smooth.plain(s.rows[1].cells[0]) == "web.exe (2)" && smooth.plain(s.rows[1].cells[1]) == "30.5%" && s.rows[1].unfolded == 0
+    s.unfolded.push(s.rows[1].key.clone())
+    fill(mut s)
+    assert s.rows.len() == 8 && s.rows[2].look == .Child
+}
+test "searching and sorting" {
+    let s = sample()
+    s.query = "PAD"
+    fill(mut s)
+    assert s.rows.len() == 2 && smooth.plain(s.rows[1].cells[0]) == "pad.exe"
+    s.query = ""
+    s.page = DETAILS
+    s.by[DETAILS.to_u64()] = 5
+    fill(mut s)
+    assert smooth.plain(s.rows[0].cells[1]) == "12" && smooth.plain(s.rows[3].cells[1]) == "4"
+    s.turned[DETAILS.to_u64()] = true
+    fill(mut s)
+    assert smooth.plain(s.rows[0].cells[1]) == "4"
+}
+test "what a process started belongs to it" {
+    let s = sample()
+    assert family(s.procs, [0]).len() == 3 && family(s.procs, [2]).len() == 1
+    s.procs[2].created = "5"
+    assert family(s.procs, [0]).len() == 2
+}
+test "meters keep a minute" {
+    let s = sample()
+    assert s.meters.len() == 5 && smooth.plain(s.meters[2].name) == "Disk 0 (C: D:)" && s.meters[3].network && smooth.plain(s.meters[4].name) == "GPU 0" && smooth.plain(s.meters[0].about) == "Fast One"
+    for i in 0..80 { take(mut s, "s\t${i}\t2530\t4\t99\t1000\t90061\t8000000000\t16000000000\t1\t2\t3\t4\t5\n${line(10, 5, "a", 1, "web.exe", "C:\\web.exe")}") }
+    assert s.meters.len() == 2 && s.meters[0].points.len() == 61 && s.meters[0].points[60] == 79
+    let v = line_of(s.meters[0], 0, 0, 600, 100)
+    assert v.len() == 122 && v[0] == 0 && v[120] == 9600 && v[121] <= 1600
+}
+test "every point of the window is something" {
+    let s = sample()
+    assert at(s, 20, 20) == .Page { i: 0 } && at(s, 300, LIST + ROW + 5) == .Row { i: 1 } && at(s, RAIL + 20, LIST + ROW + 5) == .Fold { i: 1 } && at(s, 300, LIST + 5) == .Nothing
+    for p in 0i32..PAGES { s.page = p; let e = edges(s); if !e.is_empty() { assert e[0].1 > 100 } }
+}
+test "rules are written and read" {
+    let all = parse_rules("p 1 0\tpad.exe\nl 25 60\tweb.exe\nx 1 1\tno.exe\nt 5\tno.exe\ne 0 0\t\n")
+    assert all.len() == 2 && smooth.plain(rule_text(all[0])) == "Always below normal priority" && smooth.plain(rule_text(all[1])) == "Lower priority when over 25% CPU for 60 s"
+    put_rule(mut all, Rule { kind: "p", a: 4, b: 0, exe: "PAD.exe" })
+    assert all.len() == 2 && rule_at(all, "p", "pad.EXE") == 1 && all[1].a == 4 && rule_at(all, "e", "pad.exe") == NONE
+    assert smooth.plain(rules_text(all)) == "l 25 60\tweb.exe\np 4 0\tPAD.exe\n" && parse_rules(rules_text(all)).len() == 2
+}
+test "the menu of a process shows what is on" {
+    let rules = parse_rules("e 0 0\tpad.exe\n")
+    let v = proc_menu(rules, "pad.exe", 1 | 8, true, false)
+    let on: Vec<i32> = []
+    for l in v { if l.0.starts_with("\u{2}") { on.push(l.1) } }
+    assert on.len() == 3 && on[0] == 11 && on[1] == 22 && on[2] == 30
+    let w = proc_menu(rules, "System", 7, false, true)
+    for l in w { assert l.1 != 22 && l.1 != 15 && !l.0.starts_with("\u{2}") }
+}
+test "the history is a list with the most first" {
+    let s = sample()
+    s.page = HISTORY
+    s.history = parse_history("C:\\a.exe\tAda\t61000\t1048576\t2097152\nC:\\b.exe\tBo\t3723000\t0\t1048576\nbroken\n")
+    fill(mut s)
+    assert s.rows.len() == 2 && smooth.plain(s.rows[0].cells[0]) == "Bo" && smooth.plain(s.rows[0].cells[1]) == "1:02:03" && smooth.plain(s.rows[1].cells[1]) == "0:01:01" && smooth.plain(s.rows[1].cells[2]) == "1.0 MB"
+    assert smooth.plain(action(s)) == "Last 7 days"
+    s.page = RULES
+    s.rules = parse_rules("p 1 0\tWEB.exe\nt 25 60\tgone.exe\n")
+    fill(mut s)
+    assert s.rows.len() == 2 && smooth.plain(s.rows[1].cells[2]) == "2" && smooth.plain(s.rows[1].icon) == "C:\\web.exe" && smooth.plain(s.rows[0].cells[2]) == "0"
+}
+test "a screen reader hears every page" {
+    let s = sample()
+    for p in 0i32..PAGES {
+        s.page = p
+        fill(mut s)
+        let all = spoken(s)
+        for i in 0..all.len() {
+            assert !all[i].name.trim().is_empty()
+            for j in 0..i { assert all[i].id != all[j].id }
+        }
+    }
+    s.page = PROCESSES
+    fill(mut s)
+    s.picked = s.rows[1].key.clone()
+    let heard = ""
+    for t in spoken(s) { if t.state & smooth.IS_HERE != 0 { heard = t.name.clone() } }
+    assert smooth.plain(heard).starts_with("web.exe (2), CPU 30.5%")
+}

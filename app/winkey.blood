@@ -1,0 +1,116 @@
+/// What the Windows key and the volume keys do, and titles that are too long for their place.
+namespace smooth.bar
+
+/// The Windows key: 9 alone, 10 with A, 11 with N, 12 with B, 13 with S, 14 with Ctrl and V. 15 to 17 are the volume
+/// keys: silence, down and up. 18 is with E. From 100 on it was pressed with a digit, from 120 on also with Shift.
+fn win_keys(mut s: State, which: i32) needs { smooth.Shell, smooth.Win, smooth.Files, smooth.Layer } {
+    if which >= 15 && which <= 17 { turn_volume(mut s, which); return }
+    // While windows are switched, the keyboard belongs to that.
+    if s.turn.on || s.pressed >= 0 || s.down != .Nothing { return }
+    // The same key closes what it opened.
+    if which == 9 && s.start.open { close_start(mut s, true); return }
+    if which == 11 && s.home.open { close_home(mut s, true); return }
+    if which == 13 && s.seek.open { close_seek(mut s, true); return }
+    if s.quick.open && which == (if s.quick.page == 0 { 10 } else if s.quick.page == 5 { 12 } else if s.quick.page == 3 { 14 } else { NONE }) { close_quick(mut s, true); return }
+    close_all(mut s, which >= 100 || which == 18)
+    to_pointer(mut s)
+    if which >= 100 { app_key(mut s, which); return }
+    match which {
+        9 => open_start(mut s)
+        10 => open_quick(mut s, 0, false)
+        11 => open_home(mut s, true)
+        12 => open_quick(mut s, 5, true)
+        13 => open_seek(mut s)
+        14 => open_quick(mut s, 3, false)
+        // Only what has the keyboard may put a new window in front.
+        18 => { smooth.Layer.focus(1); smooth.Win.files(0) }
+        _ => {}
+    }
+}
+
+/// The app that a digit stands for, counted from the left, and whether it gets a new window.
+pub fn app_of(which: i32, apps: u64) -> Option<(u64, bool)> {
+    let more = which > 120
+    let n = if more { which - 121 } else { which - 101 }
+    if n < 0 || n >= apps.to_i32() { .None } else { .Some((n.to_u64(), more)) }
+}
+
+fn app_key(mut s: State, which: i32) needs { smooth.Shell, smooth.Win, smooth.Layer } {
+    if app_of(which, s.apps.len()) is .Some(a) {
+        // Only what has the keyboard may put a new program in front.
+        if a.1 || s.apps[a.0].windows.is_empty() { smooth.Layer.focus(1); start(s.apps[a.0]) } else { use_app(mut s, a.0) }
+    }
+}
+
+/// The volume after a key: up or down by two, like Windows does.
+pub fn louder(volume: u32, up: bool) -> i32 {
+    let v = (volume & 255).to_i32()
+    std.num.clamp<i32>(if up { v + 2 } else { v - 2 }, 0, 100)
+}
+
+fn turn_volume(mut s: State, which: i32) needs { smooth.Shell, smooth.Layer } {
+    let now = smooth.Shell.volume()
+    if now >= 512 { return }
+    if which == 15 { smooth.Shell.volume_mute() }
+    else {
+        smooth.Shell.volume_set(louder(now, which == 17))
+        if which == 17 && now & 256 != 0 { smooth.Shell.volume_unmute() }
+    }
+    // Windows tells about a change by itself. At either end there is none, and the pill shows that too.
+    if smooth.Shell.volume() == now { show_volume(mut s) }
+}
+
+fn show_volume(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    s.volume = smooth.Shell.volume()
+    // The slider shows it already.
+    if s.quick.open { show_quick(mut s); return }
+    s.say = .Volume
+    s.say_left = 2
+    arrange(mut s)
+    // A bar that has gone over the edge comes back for it.
+    if s.going { see_rest(mut s, false) }
+}
+
+// ---- Long titles ----
+
+/// Between the end of a title and its next beginning.
+const ROLL_GAP: i32 = 40
+/// How long a title rests at its place, and between two steps, in milliseconds.
+const ROLL_REST: u32 = 3000
+const ROLL_STEP: u32 = 30
+
+/// The room for the title: in the home panel, or in the pill.
+fn title_room(s: State) -> i32 { if s.home.open && !s.lay.float { 186 } else { s.lay.pill.1 - 93 } }
+
+/// Lets the title move while it is shown and does not fit. The pill gets the same as the home panel, one after the other.
+fn roll_or_not(mut s: State, shown: bool) needs { smooth.Layer } {
+    let long = shown && !s.still && smooth.prefs.on(s.prefs, smooth.prefs.ROLL) && wide(s.home.title, smooth.SEMIBOLD) + 1 >= title_room(s)
+    let now = if long { "${s.home.open && !s.lay.float}|${s.home.title}" } else { "" }
+    if now == s.rolling { return }
+    s.rolling = now.clone()
+    s.rolled = 0
+    smooth.Layer.roll(if long { ROLL_REST } else { 0 })
+}
+
+fn roll_on(mut s: State) needs { smooth.Layer } {
+    if s.rolling.is_empty() { smooth.Layer.roll(0); return }
+    s.rolled += 1
+    if s.rolled == 1 { smooth.Layer.roll(ROLL_STEP) }
+    if smooth.Layer.rolled(s.rolled, ROLL_GAP) == 1 { s.rolled = 0; smooth.Layer.roll(ROLL_REST) }
+    if s.home.open { smooth.Layer.repaint_box(s.lay.panel + 92, 98, 186, 19); if s.lay.float { title_again(s) }; return }
+    title_again(s)
+    for i in 0..s.sides.len() {
+        if i == s.side { continue }
+        let v = visit(mut s, i)
+        title_again(s)
+        leave(mut s, v)
+    }
+}
+
+fn title_again(s: State) needs { smooth.Layer } { if music_shown(s) { smooth.Layer.repaint_box(s.lay.pill.0 + 44, s.lay.off + 6, title_room(s), 27) } }
+
+fn draw_title(s: State, x: i32, y: i32, w: i32) needs { smooth.Layer } {
+    // Below a floating home panel the pill can be too narrow for a title that fits into the panel.
+    if s.rolling.is_empty() || (s.lay.float && wide(s.home.title, smooth.SEMIBOLD) + 1 < w) { smooth.Layer.text(x, y, w, std.bytes.of_str(s.home.title), 13, smooth.SEMIBOLD, 0, WHITE) }
+    else { smooth.Layer.text_roll(x, y, w, std.bytes.of_str(s.home.title), 13, smooth.SEMIBOLD, s.rolled, ROLL_GAP, WHITE) }
+}

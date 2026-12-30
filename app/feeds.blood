@@ -1,0 +1,380 @@
+/// The islands for screen time, GitHub and the wallpaper, and the panels that open above them.
+/// `feeds_draw.blood` puts them on the screen.
+namespace smooth.bar
+
+/// How long an app was in front on one day.
+pub struct Used { key: str, name: str, ms: i64 }
+/// A day with its apps, the most used first.
+pub struct DayUse { day: i32, apps: Vec<Used> = [] }
+/// Contributions on one day, and how strong their colour is, from 0 to 4.
+pub struct HubDay { day: i32, count: i32, level: i32 }
+
+/// Which panel is open.
+const SCREEN: i32 = 1
+const GITHUB: i32 = 2
+const WALLS: i32 = 3
+
+pub struct Feed {
+    open: i32 = 0
+    /// What the pointer is on; the numbers are below.
+    hot: i32 = -1
+    scroll: i32 = 0
+    /// Screen time, the newest day at the end, and the day that is shown.
+    days: Vec<DayUse> = []
+    day: i32 = 0
+    /// Something is not written down yet.
+    fresh: bool = false
+    /// The contributions, the answer of the server (0 for none), and whose they are.
+    hub: Vec<HubDay> = []
+    answer: i32 = 0
+    whose: str = ""
+    /// The user that was asked for last, and the tick from when on to ask again.
+    asked: str = ""
+    due: u64 = 0
+    /// The wallpaper with the time it was written, and the pictures to choose from.
+    wall: str = ""
+    walls: Vec<str> = []
+}
+
+const FEED_ROW: i32 = 38
+/// What the pointer can be on: arrows, a button, a bar of the week, a square of the year or a picture.
+const F_BACK: i32 = 1
+const F_NEXT: i32 = 2
+const F_BUTTON: i32 = 3
+const F_BAR: i32 = 100
+const F_ITEM: i32 = 1000
+
+const KEEP_DAYS: i32 = 92
+/// Weeks that are shown of GitHub.
+const WEEKS: i32 = 24
+
+fn feed_w(which: i32) -> i32 { if which == SCREEN { 349 } else { 399 } }
+fn feed_h(which: i32) -> i32 { if which == SCREEN { 488 } else if which == GITHUB { 262 } else if which == SKY { 370 } else { 392 } }
+/// Where the part that scrolls begins, and how high it is.
+fn feed_top(which: i32) -> i32 { if which == SCREEN { 242 } else { 56 } }
+fn feed_view(which: i32) -> i32 { if which == SCREEN { 232 } else { 296 } }
+
+/// The island that a panel belongs to.
+fn feed_island(which: i32) -> i32 { if which == SKY { 3 } else { 9 + which } }
+
+// ---- Screen time ----
+
+/// Adds time to an app on a day. An app with the same name is the same one, also after an update moved its file.
+pub fn add_time(mut days: Vec<DayUse>, day: i32, key: str, name: str, ms: i64) {
+    if days.is_empty() || days[days.len() - 1].day != day {
+        // When the clock was put back, the day is there already.
+        for d in days { if d.day >= day { return } }
+        days.push(DayUse { day: day })
+        while days[0].day < day - KEEP_DAYS { let _ = days.remove(0) ?? return }
+    }
+    let d = days.len() - 1
+    let i: u64 = 0
+    while i < days[d].apps.len() && days[d].apps[i].name != name { i += 1 }
+    if i == days[d].apps.len() { days[d].apps.push(Used { key: key.clone(), name: name.clone(), ms: 0 }) }
+    days[d].apps[i].ms += ms
+    days[d].apps[i].key = key.clone()
+    while i > 0 && days[d].apps[i].ms > days[d].apps[i - 1].ms { days[d].apps.swap(i, i - 1); i -= 1 }
+}
+
+fn apps_on(days: Vec<DayUse>, day: i32) -> Vec<Used> {
+    for d in days { if d.day == day { return d.apps.clone() } }
+    []
+}
+
+pub fn time_on(days: Vec<DayUse>, day: i32) -> i64 {
+    let all: i64 = 0
+    for d in days { if d.day == day { for a in d.apps { all += a.ms } } }
+    all
+}
+
+/// "53s", "7m", "2h 5m".
+pub fn span(ms: i64) -> str {
+    let s = ms / 1000
+    if s < 60 { smooth.tr("{0}s", ["${s}"]) } else if s < 3600 { smooth.tr("{0}m", ["${s / 60}"]) } else { smooth.tr("{0}h {1}m", ["${s / 3600}", "${s % 3600 / 60}"]) }
+}
+
+pub fn write_screen(days: Vec<DayUse>) -> str {
+    let out: Vec<str> = []
+    for d in days { for a in d.apps { out.push("${d.day}\t${a.ms / 1000}\t${a.key}\t${a.name}\n") } }
+    std.text.join(out, "")
+}
+
+pub fn read_screen(text: str) -> Vec<DayUse> {
+    let days: Vec<DayUse> = []
+    for l in text.lines() {
+        let f = l.split("\t")
+        if f.len() != 4 || f[3].is_empty() { continue }
+        let day = (std.num.parse_i64(f[0]) ?? continue).to_i32()
+        let s = std.num.parse_i64(f[1]) ?? continue
+        if s > 0 && s <= 86400 { add_time(mut days, day, f[2], f[3], s * 1000) }
+    }
+    move days
+}
+
+fn load_screen(mut s: State) needs { smooth.Shell } {
+    let buf = Vec.filled<u8>(600000, 0u8)
+    let n = smooth.Shell.recall(4, mut buf.items.slice_mut(0, 600000))
+    s.feed.days = read_screen(text_of(buf, n))
+}
+
+fn keep_screen(mut s: State) needs { smooth.Shell } {
+    if !s.feed.fresh { return }
+    s.feed.fresh = false
+    smooth.Shell.remember(4, std.bytes.of_str(write_screen(s.feed.days)))
+}
+
+/// Counts the time since the last look for the app in front. Without the island nothing is counted.
+fn count_time(mut s: State) needs { smooth.Shell } {
+    if !smooth.prefs.on(s.prefs, smooth.prefs.SCREEN) || s.home.today == 0 { return }
+    let buf = Vec.filled<u8>(4000, 0u8)
+    let n = smooth.Shell.front(if s.home.playing { 1 } else { 0 }, mut buf.items.slice_mut(0, 4000))
+    if n == 0 { return }
+    let f = text_of(buf, n).split("\t")
+    if f.len() != 3 { return }
+    add_time(mut s.feed.days, s.home.today, f[1], f[2], std.num.parse_i64(f[0]) ?? 0)
+    s.feed.fresh = true
+}
+
+/// What the island shows, to see whether it is different.
+fn feed_face(s: State) -> str {
+    if !smooth.prefs.on(s.prefs, smooth.prefs.SCREEN) { return "" }
+    let out = span(time_on(s.feed.days, s.home.today))
+    for a in top_apps(s) { out = "${out}|${a.name}" }
+    out
+}
+
+fn top_apps(s: State) -> Vec<Used> {
+    let v: Vec<Used> = []
+    for a in apps_on(s.feed.days, s.home.today) { if v.len() < 3 { v.push(a.clone()) } }
+    move v
+}
+
+/// The first day of the week that a day is in.
+fn week_start(s: State, day: i32) -> i32 { if s.home.sunday { day - (weekday(day) + 1) % 7 } else { day - weekday(day) } }
+
+pub fn day_title(day: i32, today: i32) -> str {
+    if day == today { return smooth.t("Today") }
+    if day == today - 1 { return smooth.t("Yesterday") }
+    long_date(day)
+}
+
+// ---- GitHub ----
+
+/// Reads the lines of `sb_hub_news`: the answer and the user, then date, contributions and colour of each day.
+pub fn read_hub(mut f: Feed, text: str) {
+    let all = text.lines()
+    if all.is_empty() { return }
+    let first = all[0].split("\t")
+    if first.len() != 2 { return }
+    f.answer = (std.num.parse_i64(first[0]) ?? 0).to_i32()
+    // Without a connection the last state stays.
+    if f.answer != 200 && f.answer != 404 && f.whose == first[1] && !f.hub.is_empty() { f.answer = 200; return }
+    f.whose = first[1].clone()
+    let days: Vec<HubDay> = []
+    for i in 1..all.len() {
+        let p = all[i].split("\t")
+        if p.len() != 3 { continue }
+        let d = p[0].split("-")
+        if d.len() != 3 { continue }
+        let day = day_of(number(d[0]), number(d[1]), number(d[2]))
+        days.push(HubDay { day: day, count: (std.num.parse_i64(p[1]) ?? 0).to_i32(), level: std.num.clamp<i32>((std.num.parse_i64(p[2]) ?? 0).to_i32(), 0, 4) })
+    }
+    days.sort_by({ a, b => if a.day < b.day { .Less } else if a.day > b.day { .Greater } else { .Equal } })
+    f.hub = move days
+}
+
+pub fn hub_on(f: Feed, day: i32) -> HubDay {
+    // The days follow each other without gaps, so the place is known.
+    if !f.hub.is_empty() {
+        let i = day - f.hub[0].day
+        if i >= 0 && i < f.hub.len().to_i32() && f.hub[i.to_u64()].day == day { return f.hub[i.to_u64()].clone() }
+    }
+    HubDay { day: day, count: 0, level: 0 }
+}
+
+/// All contributions from one day to another.
+pub fn hub_sum(f: Feed, from: i32, to: i32) -> i32 {
+    let n: i32 = 0
+    for d in f.hub { if d.day >= from && d.day <= to { n += d.count } }
+    n
+}
+
+/// How many days in a row there was something. Today may still be empty.
+pub fn streak(f: Feed, today: i32) -> i32 {
+    let day = if hub_on(f, today).count > 0 { today } else { today - 1 }
+    let n: i32 = 0
+    while hub_on(f, day).count > 0 { n += 1; day -= 1 }
+    n
+}
+
+/// Asks for the page when there is a new user or half an hour has gone by. Not while the name is still being typed.
+fn ask_hub(mut s: State) needs { smooth.Shell } {
+    let name: str = s.prefs.hub.trim().clone()
+    if !smooth.prefs.on(s.prefs, smooth.prefs.HUB) || name.is_empty() || s.sets.typing >= 0 { return }
+    if name == s.feed.asked && s.ticks < s.feed.due { return }
+    if smooth.Shell.hub_ask(std.bytes.of_str(name)) == 0 && name == s.feed.asked { return }
+    s.feed.asked = name
+    s.feed.due = s.ticks + 900
+}
+
+fn feed_news(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    update_news(mut s)
+    sky_news(mut s)
+    cal_news(mut s)
+    let buf = Vec.filled<u8>(20000, 0u8)
+    let n = smooth.Shell.hub_news(mut buf.items.slice_mut(0, 20000))
+    if n == 0 { return }
+    read_hub(mut s.feed, text_of(buf, n))
+    // After a failure it asks again sooner.
+    if s.feed.answer != 200 { s.feed.due = s.ticks + 150 }
+    arrange(mut s)
+}
+
+/// Whether there is something to show for the user in the settings.
+fn hub_there(s: State) -> bool { !s.feed.hub.is_empty() && s.feed.answer == 200 && s.feed.whose == s.prefs.hub.trim() }
+
+/// The day of a square: weeks are columns, this week the last one.
+fn square_day(s: State, i: i32) -> i32 { week_start(s, s.home.today) - (WEEKS - 1 - i / 7) * 7 + i % 7 }
+
+// ---- Wallpaper ----
+
+fn see_wall(mut s: State) needs { smooth.Shell } {
+    if !smooth.prefs.on(s.prefs, smooth.prefs.WALL) { return }
+    let buf = Vec.filled<u8>(1200, 0u8)
+    let n = smooth.Shell.wall_now(mut buf.items.slice_mut(0, 1200))
+    s.feed.wall = text_of(buf, n)
+}
+
+/// The file without the time after the star.
+pub fn wall_file(wall: str) -> str {
+    let i = wall.find("*") ?? return wall.clone()
+    wall[0..i].clone()
+}
+
+/// The pictures to choose from: the one on the desktop, the one before it, and all in the folders.
+pub fn wall_list(now: str, before: str, found: Vec<str>) -> Vec<str> {
+    let v: Vec<str> = []
+    for w in [now.clone(), before.clone()] {
+        let there = w.is_empty()
+        for f in found { if lower(f) == lower(w) { there = true } }
+        for f in v { if lower(f) == lower(w) { there = true } }
+        if !there { v.push(w.clone()) }
+    }
+    for f in found { v.push(f.clone()) }
+    move v
+}
+
+fn load_walls(mut s: State) needs { smooth.Shell } {
+    let buf = Vec.filled<u8>(200000, 0u8)
+    let n = smooth.Shell.walls(mut buf.items.slice_mut(0, 200000))
+    let found: Vec<str> = []
+    for l in text_of(buf, n).lines() { if !l.is_empty() { found.push(l.clone()) } }
+    s.feed.walls = wall_list(wall_file(s.feed.wall), s.prefs.before, found)
+}
+
+fn use_wall(mut s: State, i: u64) needs { smooth.Shell, smooth.Layer } {
+    let path = s.feed.walls[i].clone()
+    if lower(path) == lower(wall_file(s.feed.wall)) { return }
+    let buf = Vec.filled<u8>(1200, 0u8)
+    let n = smooth.Shell.wall_set(std.bytes.of_str(path), mut buf.items.slice_mut(0, 1200))
+    if n > 0 { s.prefs.before = text_of(buf, n); keep_prefs(s) }
+}
+
+// ---- Opening, closing and the mouse ----
+
+fn open_feed(mut s: State, which: i32) needs { smooth.Shell, smooth.Layer } {
+    s.feed.open = which
+    s.feed.hot = NONE
+    s.feed.scroll = 0
+    s.feed.day = s.home.today
+    if which == WALLS { see_wall(mut s); load_walls(mut s) }
+    s.hot = .Nothing
+    smooth.Shell.peek_hide(1)
+    smooth.Layer.focus(1)
+    arrange(mut s)
+}
+
+fn close_feed(mut s: State, back: bool) needs { smooth.Shell, smooth.Layer } {
+    if s.feed.open == 0 { return }
+    if s.feed.open == WALLS { s.feed.walls = []; smooth.Shell.walls_forget(std.bytes.of_str(s.feed.wall)) }
+    s.feed.open = 0
+    s.hot = .Nothing
+    if back { smooth.Layer.focus(0) }
+    arrange(mut s)
+}
+
+/// How high all is that scrolls.
+fn feed_all(s: State) -> i32 {
+    if s.feed.open == SCREEN { apps_on(s.feed.days, s.feed.day).len().to_i32() * FEED_ROW } else if s.feed.open == WALLS { (s.feed.walls.len().to_i32() + 2) / 3 * 82 - 10 } else { 0 }
+}
+
+/// Where a picture is in the part that scrolls.
+fn wall_place(i: i32) -> (i32, i32) { (17 + i % 3 * 125, i / 3 * 82) }
+
+pub fn feed_at(s: State, x: i32, y: i32) -> i32 {
+    let which = s.feed.open
+    if x < 0 || y < 0 || x >= feed_w(which) || y >= feed_h(which) { return NONE }
+    if which == SCREEN {
+        if y >= 18 && y < 52 && x >= 270 && x < 304 { return F_BACK }
+        if y >= 18 && y < 52 && x >= 304 && x < 338 { return if s.feed.day < s.home.today { F_NEXT } else { NONE } }
+        if y >= 117 && y < 236 && x >= 13 && x < 335 { return F_BAR + (x - 13) / 46 }
+    } else if which == GITHUB {
+        if y >= 224 && y < 254 && x >= 280 && x < 388 { return F_BUTTON }
+        let i = (x - 17) / 15 * 7 + (y - 115) / 15
+        if hub_there(s) && x >= 17 && x < 17 + WEEKS * 15 && y >= 115 && y < 220 && square_day(s, i) <= s.home.today { return F_ITEM + i }
+    } else if which == WALLS {
+        if y >= 14 && y < 46 && x >= 270 && x < 388 { return F_BUTTON }
+        let top = feed_top(which)
+        if y < top || y >= top + feed_view(which) || x < 17 { return NONE }
+        let at = y - top + s.feed.scroll
+        let i = at / 82 * 3 + (x - 17) / 125
+        if at % 82 < 72 && (x - 17) % 125 < 115 && x < 382 && i < s.feed.walls.len().to_i32() { return F_ITEM + i }
+    }
+    NONE
+}
+
+fn feed_day(mut s: State, day: i32) needs { smooth.Layer } {
+    if day > s.home.today || day < s.home.today - KEEP_DAYS { return }
+    s.feed.day = day
+    s.feed.scroll = 0
+    smooth.Layer.repaint(0, s.lay.panel_h)
+}
+
+fn feed_click(mut s: State, x: i32, y: i32) needs { smooth.Shell, smooth.Layer } {
+    let hit = feed_at(s, x, y)
+    let day = s.feed.day
+    if hit == F_BACK { feed_day(mut s, day - 1) }
+    else if hit == F_NEXT { feed_day(mut s, day + 1) }
+    else if hit == F_BUTTON {
+        let page = "ms-settings:personalization-background"
+        if s.feed.open == GITHUB {
+            let name: str = s.prefs.hub.trim().clone()
+            if name.is_empty() { close_feed(mut s, false); open_sets(mut s, 2); show_row(mut s, HUB_NAME); return }
+            page = "https://github.com/${name}"
+        }
+        close_feed(mut s, false)
+        smooth.Shell.launch(std.bytes.of_str(page))
+    }
+    else if hit >= F_ITEM { if s.feed.open == WALLS { use_wall(mut s, (hit - F_ITEM).to_u64()) } }
+    else if hit >= F_BAR { let from = week_start(s, day); feed_day(mut s, from + hit - F_BAR) }
+}
+
+fn feed_move(mut s: State, x: i32, y: i32) needs { smooth.Layer } {
+    let hot = feed_at(s, x, y)
+    if hot == s.feed.hot { return }
+    s.feed.hot = hot
+    smooth.Layer.repaint(0, s.lay.panel_h)
+}
+
+fn feed_scroll(mut s: State, by: i32) needs { smooth.Layer } {
+    s.feed.scroll = std.num.clamp<i32>(s.feed.scroll + by, 0, std.num.max<i32>(feed_all(s) - feed_view(s.feed.open), 0))
+    s.feed.hot = NONE
+    smooth.Layer.repaint(0, s.lay.panel_h)
+}
+
+fn feed_key(mut s: State, code: i32) needs { smooth.Shell, smooth.Layer } {
+    let day = s.feed.day
+    if code == 27 { close_feed(mut s, true) }
+    else if s.feed.open == SCREEN && (code == 37 || code == 39) { feed_day(mut s, if code == 37 { day - 1 } else { day + 1 }) }
+    else if code == 38 || code == 40 { feed_scroll(mut s, if code == 40 { 82 } else { -82 }) }
+}

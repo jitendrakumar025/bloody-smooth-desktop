@@ -1,0 +1,201 @@
+/// The look into one file with the space bar: a card over the list with the picture, the text, or the film that plays.
+/// `native/look.c` reads the file.
+namespace smooth.folder
+
+const PICTURE: u32 = 1
+const TEXT_FILE: u32 = 2
+const FILM: u32 = 3
+const SOUND: u32 = 4
+const FOLDER: u32 = 6
+/// How high the title and the line with the play button are, and how far the lines of a text are apart.
+const LOOK_HEAD: i32 = 44
+const LOOK_PLAY: i32 = 46
+const LOOK_LINE: i32 = 19
+
+pub struct Look {
+    /// What it is, as `native/look.c` says, or 0 when nothing is looked at.
+    kind: u32 = 0
+    name: str = ""
+    info: str = ""
+    lines: Vec<str> = []
+    top: i32 = 0
+    /// Where a film is and how long it is, in milliseconds.
+    playing: bool = false
+    now: i32 = 0
+    long: i32 = 0
+    /// It cannot be played.
+    bad: bool = false
+    /// The handle of the time line is held.
+    held: bool = false
+}
+
+@derive(Copy, Eq)
+pub enum LookHit { Outside, Card, Open, Close, Play, Line }
+
+pub struct Area { x: i32, y: i32, w: i32, h: i32 }
+
+fn plays(l: Look) -> bool { l.kind == FILM || l.kind == SOUND }
+
+fn card(s: State) -> Area { let side: i32 = if s.w >= 700 { 36 } else { 12 }; Area { x: side, y: HEAD + 6, w: s.w - 2 * side, h: s.h - HEAD - 30 } }
+
+/// Where the picture, the text or the film goes.
+pub fn inside(s: State) -> Area {
+    let c = card(s)
+    let less = if plays(s.look) { LOOK_PLAY } else { 12 }
+    Area { x: c.x + 12, y: c.y + LOOK_HEAD, w: c.w - 24, h: c.h - LOOK_HEAD - less }
+}
+
+/// The left end and the length of the time line.
+fn time_line(s: State) -> (i32, i32) { let c = card(s); (c.x + 54, c.w - 54 - 116) }
+
+pub fn look_hit(s: State, x: i32, y: i32) -> LookHit {
+    let c = card(s)
+    if x < c.x || y < c.y || x >= c.x + c.w || y >= c.y + c.h { return .Outside }
+    if y < c.y + LOOK_HEAD { return if x >= c.x + c.w - 44 { .Close } else if x >= c.x + c.w - 84 { .Open } else { .Card } }
+    if !plays(s.look) { return .Card }
+    let (left, long) = time_line(s)
+    if y >= c.y + c.h - LOOK_PLAY && x >= left - 8 { return if x < left + long + 8 { .Line } else { .Card } }
+    .Play
+}
+
+fn two(n: i32) -> str { if n < 10 { "0${n}" } else { "${n}" } }
+
+/// Minutes and seconds, with hours only where there are any.
+pub fn clock(ms: i32) -> str {
+    let all = ms / 1000
+    if all >= 3600 { "${all / 3600}:${two(all / 60 % 60)}:${two(all % 60)}" } else { "${all / 60}:${two(all % 60)}" }
+}
+
+/// The furthest a text can be scrolled, in lines.
+fn look_end(s: State) -> i32 { std.num.max<i32>(s.look.lines.len().to_i32() - inside(s).h / LOOK_LINE, 0) }
+
+fn look_close(mut s: State) needs { smooth.Layer, smooth.Files } {
+    if s.look.kind == 0 { return }
+    s.look = Look {}
+    smooth.Files.show_end()
+    if s.read { smooth.Layer.every(0) }
+    all_of()
+}
+
+/// Looks into the file that the keyboard is on.
+fn look(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files } {
+    if path(s).is_empty() || netted(s) || s.at < 0 || s.at >= rows(s) { look_close(mut s); return }
+    let e = s.entries[s.at.to_u64()].clone()
+    let full = real(s, e)
+    if s.inside {
+        if e.dir { look_close(mut s); return }
+        full = copies(mut s, full)
+        if full.is_empty() { look_close(mut s); return }
+    }
+    let kind = smooth.Files.show(std.bytes.of_str(full))
+    if kind == 0 { look_close(mut s); return }
+    let l = Look { kind, name: tail(e.name), info: "${e.type}   ${e.size}   ${e.date}" }
+    if kind == FOLDER {
+        let n = 0u64
+        for line in listing(full).lines() { if !line.is_empty() { n += 1 } }
+        l.info = if n == 1 { smooth.tr("File folder   1 item   {0}   {1}", ["${e.size}", "${e.date}"]) } else { smooth.tr("File folder   {0} items   {1}   {2}", ["${n}", "${e.size}", "${e.date}"]) }
+    }
+    if kind == TEXT_FILE {
+        let buf = Vec.filled<u8>(400000, 0u8)
+        let n = smooth.Files.show_text(mut buf.items.slice_mut(0, 400000))
+        for line in (std.text.from_utf8_slice(buf.view_of()[0..n]) ?? "").replace("\t", "    ").lines() { l.lines.push(line.clone()) }
+    }
+    s.look = move l
+    s.hot = .Nothing
+    if plays(s.look) {
+        let a = inside(s)
+        s.look.bad = smooth.Files.show_play(a.x, a.y, a.w, a.h) == 0
+        smooth.Layer.every(200)
+    } else if s.read { smooth.Layer.every(0) }
+    all_of()
+}
+
+fn look_time(mut s: State) needs { smooth.Layer, smooth.Files } {
+    let n: [i32; 5] = [0, 0, 0, 0, 0]
+    smooth.Files.show_state(mut n)
+    if n[0] < 0 && !s.look.bad { s.look.bad = true; s.look.playing = false; all_of(); return }
+    let playing = n[0] > 0
+    if playing == s.look.playing && n[1] == s.look.now && n[2] == s.look.long { return }
+    s.look.playing = playing
+    if !s.look.held { s.look.now = n[1] }
+    s.look.long = n[2]
+    let c = card(s)
+    smooth.Layer.repaint(c.y + c.h - LOOK_PLAY, LOOK_PLAY)
+}
+
+fn look_seek(mut s: State, x: i32) needs { smooth.Layer, smooth.Files } {
+    let (left, long) = time_line(s)
+    if long <= 0 { return }
+    let part = std.num.clamp<i32>((x - left) * 1000 / long, 0, 1000)
+    s.look.now = (s.look.long.to_i64() * part.to_i64() / 1000).to_i32()
+    smooth.Files.show_seek(part.to_u32())
+    let c = card(s)
+    smooth.Layer.repaint(c.y + c.h - LOOK_PLAY, LOOK_PLAY)
+}
+
+fn look_click(mut s: State, x: i32, y: i32, how: i32) needs { smooth.Win, smooth.Layer, smooth.Files } {
+    if how & smooth.RIGHT != 0 { return }
+    match look_hit(s, x, y) {
+        .Outside | .Close => look_close(mut s)
+        .Open => { look_close(mut s); open(mut s) }
+        .Play => { smooth.Files.show_toggle(); look_time(mut s) }
+        .Line => { s.look.held = true; look_seek(mut s, x) }
+        .Card => {}
+    }
+}
+
+fn look_scroll(mut s: State, by: i32) needs { smooth.Layer } {
+    let to = std.num.clamp<i32>(s.look.top + by, 0, look_end(s))
+    if to != s.look.top { s.look.top = to; all_of() }
+}
+
+fn look_key(mut s: State, code: i32, how: i32) needs { smooth.Win, smooth.Layer, smooth.Files } {
+    let page = std.num.max<i32>(inside(s).h / LOOK_LINE - 1, 1)
+    if code == 32 || code == 27 { look_close(mut s) }
+    else if code == 13 { look_close(mut s); open(mut s) }
+    else if code == 33 { look_scroll(mut s, 0 - page) }
+    else if code == 34 { look_scroll(mut s, page) }
+    else if code == 'P' { smooth.Files.show_toggle(); look_time(mut s) }
+    else if code >= 35 && code <= 40 && how == 0 {
+        let to = if code == 36 { 0 } else if code == 35 { rows(s) - 1 } else if code == 37 { s.at - 1 } else if code == 39 { s.at + 1 } else { beyond(s, s.at, code - 39) }
+        if to < 0 || to >= rows(s) || to == s.at { return }
+        step(mut s, to, 0)
+        look(mut s)
+    }
+}
+
+fn draw_look(s: State, real: (i32, i32)) needs { smooth.Layer } {
+    let l = s.look
+    let c = card(s)
+    let a = inside(s)
+    fill(0, 0, s.w, s.h, 0, 0xB0000000)
+    fill(c.x, c.y, c.w, c.h, 10, 0xFF1C1C1F)
+    smooth.Layer.edge_round(c.x, c.y, c.w, c.h, 10, 0x24FFFFFF)
+    let more = if real.0 > 0 { "${real.0} \u{D7} ${real.1}   ${l.info}" } else { l.info.clone() }
+    let room = std.num.min<i32>(360, c.w / 2)
+    smooth.Layer.text(c.x + 18, c.y + 12, c.w - room - 120, std.bytes.of_str(l.name), 14, smooth.SEMIBOLD, 0, smooth.TEXT)
+    smooth.Layer.text(c.x + c.w - 92 - room, c.y + 13, room, std.bytes.of_str(more), 13, smooth.REGULAR, 1, smooth.MUTED)
+    sign(c.x + c.w - 64, c.y + 22, 14, "\u{E8A7}", smooth.MUTED)
+    sign(c.x + c.w - 24, c.y + 22, 12, "\u{E711}", smooth.MUTED)
+    if l.kind == TEXT_FILE {
+        fill(a.x, a.y, a.w, a.h, 6, FIELD)
+        for i in 0..a.h / LOOK_LINE {
+            let n = (l.top + i).to_u64()
+            if n < l.lines.len() && !l.lines[n].is_empty() { write(a.x + 14, a.y + 4 + i * LOOK_LINE, a.w - 28, l.lines[n], 0xFFD0D0D4) }
+        }
+        if l.lines.is_empty() { write(a.x + 14, a.y + 12, a.w - 28, smooth.t("This file is empty"), smooth.MUTED) }
+        return
+    }
+    if l.kind == FILM && !l.bad { fill(a.x, a.y, a.w, a.h, 0, 0xFF000000) }
+    else { smooth.Layer.show_paint(a.x, a.y, a.w, a.h) }
+    if !plays(l) { return }
+    let y = c.y + c.h - LOOK_PLAY / 2
+    if l.bad { write(c.x + 18, y - 10, c.w - 36, smooth.t("Windows cannot play this file"), smooth.MUTED); return }
+    sign(c.x + 28, y, 16, if l.playing { "\u{E769}" } else { "\u{E768}" }, smooth.TEXT)
+    let (left, long) = time_line(s)
+    fill(left, y - 2, long, 4, 2, 0xFF3A3A3E)
+    let done = if l.long > 0 { std.num.clamp<i32>((l.now.to_i64() * long.to_i64() / l.long.to_i64()).to_i32(), 0, long) } else { 0 }
+    fill(left, y - 2, done, 4, 2, 0xFFD0D0D4)
+    fill(left + done - 6, y - 6, 12, 12, 6, 0xFFF2F2F2)
+    smooth.Layer.text(left + long + 12, y - 10, 92, std.bytes.of_str("${clock(l.now)} / ${clock(l.long)}"), 13, smooth.REGULAR, 1, smooth.MUTED)
+}

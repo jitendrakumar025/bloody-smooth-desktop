@@ -1,0 +1,6 @@
+/.tools/
+/out/
+/app-ui/
+*.exe
+*.obj
+*.pdb

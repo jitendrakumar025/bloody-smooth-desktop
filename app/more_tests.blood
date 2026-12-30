@@ -1,0 +1,43 @@
+namespace smooth.bar
+
+test "who listens or looks is told once" {
+    let a = parse_uses("m\tZoom\nm\tZoom\nc\tZoom\nx\n\nm\tCamera")
+    assert a.len() == 3 && a[1].camera && smooth.plain(a[2].name) == "Camera"
+    assert smooth.plain(new_use([], a)) == "Camera and mic: Zoom"
+    assert smooth.plain(new_use(a, a)) == ""
+    assert smooth.plain(new_use(parse_uses("m\tZoom"), parse_uses("m\tZoom\nc\tZoom"))) == "Camera: Zoom"
+    assert smooth.plain(new_use(a, [])) == ""
+}
+test "addresses of calendars" {
+    assert smooth.plain((cal_address(" https://calendar.google.com/a/b.ics ") ?? "")) == "calendar.google.com/a/b.ics"
+    assert smooth.plain((cal_address("webcal://p1.icloud.com/x") ?? "")) == "p1.icloud.com/x"
+    assert cal_address("lunch at 1") is .None
+    assert cal_address("https://example.com/") is .None
+    assert cal_address("file:///c:/a.ics") is .None
+    assert smooth.plain(cal_host("a.b.com/secret/x.ics")) == "a.b.com"
+}
+test "plans of calendars come, change and are not kept in the file" {
+    let h = Home { plans: [Plan { day: 5, at: 60, text: "mine" }] }
+    let cals: Vec<Cal> = [Cal {}, Cal {}]
+    read_cals(mut h, mut cals, "c\t0\t200\tWork\np\t5\t30\tearly\np\t6\t-1\tall day\nc\t1\t404\t\np\t7\t1\tnever\n")
+    assert h.plans.len() == 3 && smooth.plain(cals[0].name) == "Work" && cals[1].answer == 404
+    assert plans_of(h, 5).len() == 2 && smooth.plain(h.plans[plans_of(h, 5)[0].to_u64()].text) == "early"
+    assert smooth.plain(write_home(h)) == "p\t5\t60\tmine"
+    read_cals(mut h, mut cals, "c\t0\t0\t\nc\t1\t200\tHome\np\t9\t1\tb\n")
+    assert h.plans.len() == 4 && smooth.plain(cals[0].name) == "Work" && cals[0].answer == 2
+    read_cals(mut h, mut cals, "c\t0\t200\tWork\nc\t7\t200\tx\np\t1\t1\tx\n")
+    assert h.plans.len() == 2
+    let rows = cal_rows(["a.com/secret", "b.com/x"], cals)
+    assert rows.len() == 2 && smooth.plain(rows[0].title) == "Work" && smooth.plain(rows[0].more) == "a.com" && rows[1].id == CALS + 1
+}
+test "a plan of a calendar cannot be deleted" {
+    let h = Home { today: 5, day: 5, plans: [Plan { day: 5, at: 60, text: "a", from: 0 }] }
+    set_spots(mut h)
+    let drops: u64 = 0
+    let plans: u64 = 0
+    for t in h.spots { if t.what is .PlanDrop { .. } { drops += 1 }; if t.what is .Plan { .. } { plans += 1 } }
+    assert drops == 0 && plans == 1
+}
+test "what a rule did is told" {
+    assert smooth.plain(rule_said("t\t31\tpad.exe\n")) == "pad.exe uses 31% CPU" && smooth.plain(rule_said("t\t31\tpad.exe\nl\t40\tweb.exe\n")) == "Slowed down: web.exe" && smooth.plain(rule_said("")) == ""
+}

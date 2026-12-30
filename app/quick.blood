@@ -1,0 +1,412 @@
+/// Quick settings, which open from the status island: Wi-Fi, Bluetooth, sound, power, brightness, volume and small
+/// buttons. `quick_draw.blood` puts them on the screen.
+namespace smooth.bar
+
+pub struct Net { signal: u32, locked: bool, on: bool, name: str, profile: str }
+pub struct Gadget { on: bool, name: str }
+pub struct Output { on: bool, id: str, name: str }
+pub struct Mixer { pid: u32, percent: i32, path: str, name: str }
+
+@derive(Copy, Eq)
+pub enum Part {
+    Nothing, Wifi, WifiMore, Blue, BlueMore, Mute, SoundMore, Mode, ModeMore, Bright, Volume, Mixer,
+    Small { i: i32 }, Lock, Gear, Off, Return, Row { i: i32 }, Level { i: i32 }, Pin { i: i32 }, More
+}
+
+/// An icon that a program has beside the clock, and whether it is on the bar itself.
+pub struct TrayIcon { id: u32, path: str, name: str, on: bool }
+
+pub struct Bit { part: Part, x: i32, y: i32, w: i32, h: i32 }
+
+pub struct Quick {
+    open: bool = false
+    /// 0 everything, 1 Wi-Fi, 2 Bluetooth, 3 sound, 4 power mode, 5 the icons of programs.
+    page: i32 = 0
+    icons: Vec<TrayIcon> = []
+    /// The panel opened from the tray island and is in its place.
+    tray: bool = false
+    /// 0 for none, 1 for off, 2 for on.
+    wifi: u32 = 0
+    network: str = ""
+    blue: u32 = 0
+    nets: Vec<Net> = []
+    gadgets: Vec<Gadget> = []
+    outputs: Vec<Output> = []
+    mixers: Vec<Mixer> = []
+    /// The colour picker opens with the next empty news, when the panel is gone from the screen.
+    pick: bool = false
+    /// In percent, or NONE when no screen can do it.
+    bright: i32 = -1
+    mode: u32 = 1
+    dark: bool = true
+    /// No notifications in the pill.
+    quiet: bool = false
+    /// The Wi-Fi network that is being joined.
+    joining: str = ""
+    scroll: i32 = 0
+    bits: Vec<Bit> = []
+    hot: Part = .Nothing
+    /// The slider that the pointer holds.
+    held: Part = .Nothing
+}
+
+const QUICK: i32 = 383
+const QUICK_H: i32 = 459
+const LANE: i32 = 46
+const ROWS_TOP: i32 = 58
+const ROWS_H: i32 = 340
+
+fn rows(q: Quick) -> i32 {
+    if q.page == 1 { q.nets.len().to_i32() } else if q.page == 2 { q.gadgets.len().to_i32() } else if q.page == 3 { (q.outputs.len() + q.mixers.len()).to_i32() } else if q.page == 4 { 3 } else if q.page == 5 { q.icons.len().to_i32() } else { 0 }
+}
+
+/// Between outputs and apps there is room for a heading.
+fn row_y(q: Quick, i: i32) -> i32 {
+    ROWS_TOP + i * LANE - q.scroll + if q.page == 3 && i >= q.outputs.len().to_i32() { 30 } else { 0 }
+}
+
+fn rows_height(q: Quick) -> i32 { rows(q) * LANE + if q.page == 3 && !q.mixers.is_empty() { 30 } else { 0 } }
+
+/// Puts down where everything is. What is drawn and what is clicked both follow it.
+pub fn set_bits(mut q: Quick) {
+    let v: Vec<Bit> = []
+    if q.page == 0 {
+        // The round button of a tile turns it over, and the rest of the tile opens its page.
+        v.push(Bit { part: .Wifi, x: 22, y: 24, w: 44, h: 44 })
+        v.push(Bit { part: .WifiMore, x: 15, y: 15, w: 172, h: 62 })
+        v.push(Bit { part: .Blue, x: 202, y: 24, w: 44, h: 44 })
+        v.push(Bit { part: .BlueMore, x: 195, y: 15, w: 172, h: 62 })
+        v.push(Bit { part: .Mute, x: 22, y: 94, w: 44, h: 44 })
+        v.push(Bit { part: .SoundMore, x: 15, y: 85, w: 172, h: 62 })
+        v.push(Bit { part: .Mode, x: 202, y: 94, w: 44, h: 44 })
+        v.push(Bit { part: .ModeMore, x: 195, y: 85, w: 172, h: 62 })
+        v.push(Bit { part: .Bright, x: 15, y: 159, w: 352, h: 38 })
+        v.push(Bit { part: .Volume, x: 15, y: 207, w: 308, h: 38 })
+        v.push(Bit { part: .Mixer, x: 331, y: 207, w: 36, h: 38 })
+        for i in 0i32..8i32 { v.push(Bit { part: .Small { i: i }, x: 15 + i % 4 * 90, y: 255 + i / 4 * 74, w: 82, h: 66 }) }
+        v.push(Bit { part: .Lock, x: 261, y: 409, w: 34, h: 34 })
+        v.push(Bit { part: .Gear, x: 297, y: 409, w: 34, h: 34 })
+        v.push(Bit { part: .Off, x: 333, y: 409, w: 34, h: 34 })
+    } else {
+        v.push(Bit { part: .Return, x: 12, y: 13, w: 34, h: 34 })
+        let outputs = q.outputs.len().to_i32()
+        for i in 0..rows(q) {
+            let y = row_y(q, i)
+            if y + LANE <= ROWS_TOP || y >= ROWS_TOP + ROWS_H { continue }
+            if q.page == 3 && i >= outputs { v.push(Bit { part: .Level { i: i - outputs }, x: 175, y: y + 8, w: 184, h: 28 }) }
+            if q.page == 5 { v.push(Bit { part: .Pin { i: i }, x: 325, y: y + 4, w: 36, h: 36 }) }
+            v.push(Bit { part: .Row { i: i }, x: 12, y: y, w: 359, h: LANE - 3 })
+        }
+        v.push(Bit { part: .More, x: 15, y: 409, w: 352, h: 36 })
+    }
+    q.bits = move v
+}
+
+pub fn part_at(q: Quick, x: i32, y: i32) -> Part {
+    for b in q.bits {
+        if x < b.x || x >= b.x + b.w || y < b.y || y >= b.y + b.h { continue }
+        if (b.part is .Row { .. } | .Level { .. } | .Pin { .. }) && (y < ROWS_TOP || y >= ROWS_TOP + ROWS_H) { continue }
+        return b.part
+    }
+    .Nothing
+}
+
+/// The percent that a slider has where the pointer is.
+pub fn slid(x: i32, from: i32, width: i32) -> i32 { std.num.clamp<i32>((x - from) * 100 / width, 0, 100) }
+
+/// Reads the lines of `sb_quick_news`. What the pointer holds stays as it is.
+pub fn read_quick(mut q: Quick, text: str) {
+    let nets: Vec<Net> = []
+    let gadgets: Vec<Gadget> = []
+    let outputs: Vec<Output> = []
+    let mixers: Vec<Mixer> = []
+    let radios = false
+    for l in text.lines() {
+        let f = l.split("\t")
+        if f.len() < 2 { continue }
+        let n = (std.num.parse_i64(f[1]) ?? -1).to_i32()
+        if f[0] == "w" && f.len() >= 3 { radios = true; q.wifi = std.num.max<i32>(n, 0).to_u32(); q.network = f[2].clone() }
+        else if f[0] == "b" { q.blue = std.num.max<i32>(n, 0).to_u32() }
+        else if f[0] == "n" && f.len() >= 6 { nets.push(Net { signal: std.num.max<i32>(n, 0).to_u32(), locked: f[2] == "1", on: f[3] == "1", name: f[4].clone(), profile: f[5].clone() }) }
+        else if f[0] == "d" && f.len() >= 3 { gadgets.push(Gadget { on: n == 1, name: f[2].clone() }) }
+        else if f[0] == "o" && f.len() >= 4 { outputs.push(Output { on: n == 1, id: f[2].clone(), name: f[3].clone() }) }
+        else if f[0] == "a" && f.len() >= 5 { mixers.push(Mixer { pid: std.num.max<i32>(n, 0).to_u32(), percent: (std.num.parse_i64(f[2]) ?? 100).to_i32(), path: f[3].clone(), name: f[4].clone() }) }
+        else if f[0] == "l" && q.held != .Bright { q.bright = n }
+    }
+    if radios {
+        // What is connected comes first, and the rest by strength.
+        nets.sort_by({ a, b => if a.on != b.on { if a.on { .Less } else { .Greater } } else if a.signal > b.signal { .Less } else if a.signal < b.signal { .Greater } else { .Equal } })
+        gadgets.sort_by({ a, b => if a.on == b.on { .Equal } else if a.on { .Less } else { .Greater } })
+        q.nets = move nets
+        q.gadgets = move gadgets
+        q.joining = ""
+    }
+    q.outputs = move outputs
+    if !(q.held is .Level { .. }) { q.mixers = move mixers }
+}
+
+/// The name of the output without what Windows puts in brackets.
+pub fn output_name(q: Quick) -> str {
+    for o in q.outputs { if o.on { return o.name.clone() } }
+    smooth.t("No output")
+}
+
+pub fn mode_name(mode: u32) -> str { if mode == 0 { smooth.t("Power saving") } else if mode == 1 { smooth.t("Balanced") } else if mode == 2 { smooth.t("Performance") } else { smooth.t("Custom") } }
+
+fn blue_text(q: Quick) -> str {
+    if q.blue < 2 { return if q.blue == 1 { smooth.t("Off") } else { smooth.t("Not there") } }
+    let n: u32 = 0
+    let name = ""
+    for g in q.gadgets { if g.on { n += 1; name = g.name.clone() } }
+    if n == 0 { smooth.t("On") } else if n == 1 { name } else { smooth.tr("{0} connected", ["${n}"]) }
+}
+
+fn wifi_text(q: Quick) -> str {
+    if q.wifi < 2 { if q.wifi == 1 { smooth.t("Off") } else { smooth.t("Not there") } } else if !q.joining.is_empty() { smooth.t("Connecting") } else if q.network.is_empty() { smooth.t("Not connected") } else { q.network.clone() }
+}
+
+// ---- Opening and closing ----
+
+fn ask(what: u32, arg: str) needs { smooth.Shell } { smooth.Shell.quick_ask(what, std.bytes.of_str(arg)) }
+
+fn show_quick(mut s: State) needs { smooth.Layer } {
+    s.quick.scroll = std.num.clamp<i32>(s.quick.scroll, 0, std.num.max<i32>(rows_height(s.quick) - ROWS_H, 0))
+    set_bits(mut s.quick)
+    smooth.Layer.repaint(0, s.lay.panel_h)
+}
+
+fn open_quick(mut s: State, page: i32, tray: bool) needs { smooth.Shell, smooth.Layer } {
+    s.quick.open = true
+    s.quick.page = page
+    s.quick.tray = tray
+    // Programs may have come or gone since the last look.
+    if page == 5 { smooth.Shell.tray(2) }
+    s.quick.scroll = 0
+    s.quick.hot = .Nothing
+    s.quick.held = .Nothing
+    s.quick.mode = smooth.Shell.power_mode()
+    s.quick.dark = smooth.Shell.dark() == 1
+    s.hot = .Nothing
+    smooth.Shell.peek_hide(1)
+    smooth.Layer.focus(1)
+    set_bits(mut s.quick)
+    arrange(mut s)
+    ask(0, "")
+    if page == 1 { ask(4, "") }
+}
+
+fn close_quick(mut s: State, back: bool) needs { smooth.Shell, smooth.Layer } {
+    if !s.quick.open { return }
+    s.quick.open = false
+    s.quick.bits = []
+    s.hot = .Nothing
+    if back { smooth.Layer.focus(0) }
+    arrange(mut s)
+}
+
+fn quick_news(mut s: State) needs { smooth.Shell, smooth.Files, smooth.Layer } {
+    let buf = Vec.filled<u8>(60000, 0u8)
+    let n = smooth.Shell.quick_news(mut buf.items.slice_mut(0, 60000))
+    if n == 0 && s.quick.pick {
+        s.quick.pick = false
+        let c = smooth.Shell.pick_colour()
+        if c >= 0 { smooth.Files.put_text(std.bytes.of_str(hex(c))); tell(mut s, .Done, smooth.tr("Copied {0}", ["${hex(c)}"]), 2); arrange(mut s) }
+        return
+    }
+    if n == 0 || !s.quick.open { return }
+    read_quick(mut s.quick, text_of(buf, n))
+    show_quick(mut s)
+}
+
+fn turn_to(mut s: State, page: i32) needs { smooth.Shell, smooth.Layer } {
+    s.quick.page = page
+    s.quick.scroll = 0
+    s.quick.hot = .Nothing
+    if page == 1 { ask(4, "") }
+    show_quick(mut s)
+}
+
+fn go_settings(mut s: State, page: str) needs { smooth.Shell, smooth.Layer } {
+    smooth.Shell.launch(std.bytes.of_str("ms-settings:${page}"))
+    close_quick(mut s, false)
+}
+
+/// Moves the slider that the pointer holds.
+fn slide(mut s: State, x: i32) needs { smooth.Shell, smooth.Layer } {
+    if s.quick.held == .Bright {
+        let v = slid(x, 15, 352)
+        if v == s.quick.bright { return }
+        s.quick.bright = v
+        smooth.Shell.bright_set(v)
+    } else if s.quick.held == .Volume {
+        let v = slid(x, 15, 308)
+        if v.to_u32() == s.volume & 255 { return }
+        smooth.Shell.volume_set(v)
+        s.volume = smooth.Shell.volume()
+    } else if s.quick.held is .Level { i } {
+        let v = slid(x, 175, 184)
+        if v == s.quick.mixers[i.to_u64()].percent { return }
+        s.quick.mixers[i.to_u64()].percent = v
+        smooth.Shell.app_volume(s.quick.mixers[i.to_u64()].pid, v)
+    } else { return }
+    smooth.Layer.repaint(0, s.lay.panel_h)
+}
+
+fn quick_move(mut s: State, x: i32, y: i32, held: bool) needs { smooth.Shell, smooth.Layer } {
+    if held && s.quick.held != .Nothing { slide(mut s, x); return }
+    let hot = part_at(s.quick, x, y)
+    if hot == s.quick.hot { return }
+    s.quick.hot = hot
+    smooth.Layer.repaint(0, s.lay.panel_h)
+}
+
+fn hex(v: i32) -> str {
+    let digits = "0123456789ABCDEF"
+    let out = "#"
+    for shift in [20u32, 16, 12, 8, 4, 0] {
+        let k = (v.to_u32() >> shift & 15).to_u64()
+        let d: str = digits[k..k + 1].clone()
+        out = "${out}${d}"
+    }
+    out
+}
+
+fn small(mut s: State, i: i32) needs { smooth.Shell, smooth.Files, smooth.Layer } {
+    if i == 0 { s.quick.quiet = !s.quick.quiet; smooth.prefs.set(mut s.prefs, smooth.prefs.QUIET, if s.quick.quiet { 1 } else { 0 }); keep_prefs(s) }
+    else if i == 1 { if s.home.ends > 0 && s.home.focus { s.home.ends = 0; s.home.focus = false } else { let m = s.home.length; start_timer(mut s, m, true) } }
+    else if i == 2 { s.quick.dark = !s.quick.dark; smooth.Shell.dark_set(if s.quick.dark { 1 } else { 0 }) }
+    else if i == 3 { close_quick(mut s, true); smooth.Shell.launch(std.bytes.of_str("ms-screenclip:")); return }
+    else if i == 4 {
+        close_quick(mut s, true)
+        s.quick.pick = true
+        ask(6, "")
+        return
+    }
+    else if i == 5 { go_settings(mut s, "nightlight"); return }
+    else if i == 6 { close_quick(mut s, true); smooth.Shell.win_key('K'); return }
+    else { go_settings(mut s, "easeofaccess"); return }
+    arrange(mut s)
+}
+
+fn quick_click(mut s: State, x: i32, y: i32) needs { smooth.Shell, smooth.Files, smooth.Layer } {
+    let part = part_at(s.quick, x, y)
+    match part {
+        .Nothing => return
+        .Wifi => { if s.quick.wifi > 0 { s.quick.wifi = 3 - s.quick.wifi; s.quick.network = ""; ask(1, "") } }
+        .Blue => { if s.quick.blue > 0 { s.quick.blue = 3 - s.quick.blue; ask(2, "") } }
+        .WifiMore => { turn_to(mut s, 1); return }
+        .BlueMore => { turn_to(mut s, 2); return }
+        .Mute => { smooth.Shell.volume_mute(); s.volume = smooth.Shell.volume() }
+        .SoundMore | .Mixer => { turn_to(mut s, 3); return }
+        .Mode => {
+            smooth.Shell.power_mode_set(if s.quick.mode >= 2 { 0 } else { s.quick.mode + 1 })
+            s.quick.mode = smooth.Shell.power_mode()
+        }
+        .ModeMore => { turn_to(mut s, 4); return }
+        .Bright => { if s.quick.bright < 0 { return }; s.quick.held = part; slide(mut s, x); return }
+        .Volume | .Level { .. } => { s.quick.held = part; slide(mut s, x); return }
+        .Small { i } => { small(mut s, i); if !s.quick.open { return } }
+        .Lock => { close_quick(mut s, true); smooth.Shell.power(1); return }
+        .Gear => { go_settings(mut s, ""); return }
+        .Off => {
+            let got = smooth.Layer.menu(std.bytes.of_str("${smooth.t("Sleep")}\n${smooth.t("Restart")}\n${smooth.t("Shut down")}"), s.lay.panel + 350, 404)
+            if got > 0 { close_quick(mut s, true); smooth.Shell.power(got + 1) }
+            return
+        }
+        .Return => { turn_to(mut s, 0); return }
+        .More => { go_settings(mut s, if s.quick.page == 1 { "network-wifi" } else if s.quick.page == 2 { "bluetooth" } else if s.quick.page == 3 { "sound" } else if s.quick.page == 5 { "taskbar" } else { "powersleep" }); return }
+        .Pin { i } => { pin_icon(mut s, i.to_u64()); return }
+        .Row { i } => {
+            let k = i.to_u64()
+            if s.quick.page == 5 { use_tray(mut s, k, 0); return }
+            if s.quick.page == 1 {
+                let net = s.quick.nets[k].clone()
+                if net.on { return }
+                // A network that Windows does not know yet may want a password, which its own page asks for.
+                if net.profile.is_empty() { go_settings(mut s, "network-wifi"); return }
+                s.quick.joining = net.name.clone()
+                ask(3, net.profile)
+            } else if s.quick.page == 2 { go_settings(mut s, "bluetooth"); return }
+            else if s.quick.page == 3 {
+                if k >= s.quick.outputs.len() || s.quick.outputs[k].on { return }
+                let id = s.quick.outputs[k].id.clone()
+                for j in 0..s.quick.outputs.len() { s.quick.outputs[j].on = j == k }
+                ask(5, id)
+            } else {
+                smooth.Shell.power_mode_set(i.to_u32())
+                s.quick.mode = smooth.Shell.power_mode()
+            }
+        }
+    }
+    show_quick(mut s)
+}
+
+fn quick_scroll(mut s: State, by: i32) needs { smooth.Shell, smooth.Layer } {
+    if s.quick.page == 0 {
+        if s.volume < 512 { smooth.Shell.volume_set((s.volume & 255).to_i32() - by / 20); s.volume = smooth.Shell.volume() }
+    } else { s.quick.scroll += by }
+    show_quick(mut s)
+}
+
+fn quick_key(mut s: State, code: i32) needs { smooth.Shell, smooth.Layer } {
+    if code == 27 || code == 8 { if s.quick.page > 0 && !s.quick.tray { turn_to(mut s, 0) } else if code == 27 { close_quick(mut s, true) } }
+}
+
+// ---- The icons of programs ----
+
+/// Reads the lines of `sb_tray_news`. They are sorted by program, so that they are at the same place every day.
+pub fn read_tray(text: str, pins: Vec<str>) -> Vec<TrayIcon> {
+    let all: Vec<TrayIcon> = []
+    for l in text.lines() {
+        let f = l.split("\t")
+        if f.len() < 3 { continue }
+        let path = lower(f[1])
+        all.push(TrayIcon { id: (std.num.parse_u64(f[0]) ?? 0).to_u32(), name: f[2].clone(), on: pins.contains(path), path: path })
+    }
+    all.sort_by({ a, b => if a.path != b.path { if a.path < b.path { .Less } else { .Greater } } else if a.id < b.id { .Less } else if a.id > b.id { .Greater } else { .Equal } })
+    move all
+}
+
+/// The icons on the bar itself, as places in `icons`. More than eight would leave no room for the rest.
+pub fn pinned(q: Quick) -> Vec<u64> {
+    let v: Vec<u64> = []
+    for i in 0..q.icons.len() { if q.icons[i].on && v.len() < 8 { v.push(i) } }
+    move v
+}
+
+fn pin_place(q: Quick, icon: u64) -> i32 {
+    let v = pinned(q)
+    for i in 0..v.len() { if v[i] == icon { return i.to_i32() } }
+    NONE
+}
+
+fn tray_news(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    let buf = Vec.filled<u8>(60000, 0u8)
+    let n = smooth.Shell.tray_news(mut buf.items.slice_mut(0, 60000))
+    s.quick.icons = read_tray(text_of(buf, n), s.prefs.pins)
+    if s.hot is .Tray { .. } { s.hot = .Nothing }
+    // While an island is dragged, nothing may get wider.
+    if s.carry != NONE { return }
+    if s.quick.open && s.quick.page == 5 { show_quick(mut s) }
+    arrange(mut s)
+}
+
+/// Puts the icons of a program on the bar, or takes them off it.
+fn pin_icon(mut s: State, i: u64) needs { smooth.Shell, smooth.Layer } {
+    if i >= s.quick.icons.len() { return }
+    let path = s.quick.icons[i].path.clone()
+    let to = !s.quick.icons[i].on
+    for k in 0..s.quick.icons.len() { if s.quick.icons[k].path == path { s.quick.icons[k].on = to } }
+    s.prefs.pins.retain({ p => p != path })
+    if to { s.prefs.pins.push(path) }
+    keep_prefs(s)
+    show_quick(mut s)
+}
+
+/// Clicks on the icon of a program: 0 left, 1 right, 2 twice, 3 middle.
+fn use_tray(mut s: State, i: u64, how: u32) needs { smooth.Shell, smooth.Layer } {
+    if i >= s.quick.icons.len() { return }
+    let id = s.quick.icons[i].id
+    close_quick(mut s, true)
+    smooth.Shell.tray_use(id, how)
+}

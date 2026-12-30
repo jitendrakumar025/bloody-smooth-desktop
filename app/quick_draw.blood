@@ -1,0 +1,140 @@
+/// The quick settings and the sound wave on the screen.
+namespace smooth.bar
+
+/// Five bars for the sound of the last moments, the newest at the right.
+fn draw_wave(wave: Vec<i32>, x: i32, mid: i32, color: u32) needs { smooth.Layer } {
+    for i in 0..wave.len() {
+        let h = bar_height(wave[i])
+        let at = (x + 2 + i.to_i32() * 5) * 16
+        let bar: Vec<i32> = [at, mid * 16 - h, at, mid * 16 + h]
+        smooth.Layer.path(bar.view_of(), 48, color)
+    }
+}
+
+/// Half the height of a bar for a loudness in thousandths, in sixteenths of a point. Quiet sound shows too.
+pub fn bar_height(loud: i32) -> i32 {
+    let v = std.num.clamp<i32>(loud, 0, 1000)
+    let up = if v < 250 { v * 2 } else { 500 + (v - 250) * 2 / 3 }
+    up * 9 * 16 / 1000
+}
+
+fn tile(s: State, x: i32, y: i32, on: bool, g: str, title: str, what: str, round: Part, rest: Part) needs { smooth.Layer } {
+    let q = s.quick.hot
+    block(s, x, y, 172, 62, 16, if on { s.accent & 0xFFFFFF | 0x50000000 } else { 0x16FFFFFF })
+    if q == rest || q == round { block(s, x, y, 172, 62, 16, 0x10FFFFFF) }
+    block(s, x + 11, y + 13, 36, 36, 18, if on { if q == round { pale(s) } else { s.accent } } else if q == round { 0x40FFFFFF } else { 0x28FFFFFF })
+    glyph(s, x + 29, y + 31, g, 16, if on { INK } else { WHITE })
+    put(s, x + 57, y + 23, 88, title, 13, smooth.SEMIBOLD, WHITE)
+    put(s, x + 57, y + 41, 84, what, 11, smooth.REGULAR, SOFT)
+    glyph(s, x + 150, y + 31, "\u{E76C}", 10, SOFT)
+}
+
+fn slider(s: State, x: i32, y: i32, w: i32, h: i32, percent: i32, hot: bool) needs { smooth.Layer } {
+    block(s, x, y, w, h, h / 2, if hot { 0x30FFFFFF } else { 0x22FFFFFF })
+    // The round end is always there, also at nothing.
+    let to = std.num.max<i32>(w * percent / 100, h)
+    block(s, x, y, to, h, h / 2, if hot { pale(s) } else { s.accent })
+}
+
+fn wifi_sign(signal: u32) -> str { if signal > 75 { "\u{E701}" } else if signal > 50 { "\u{E874}" } else if signal > 25 { "\u{E873}" } else { "\u{E872}" } }
+
+fn draw_quick(s: State) needs { smooth.Layer } {
+    let q = s.quick
+    let muted = s.volume >= 256
+    block(s, 0, 0, QUICK, QUICK_H, 28, pane(s))
+    if q.page == 0 {
+        tile(s, 15, 15, q.wifi == 2, "\u{E701}", "Wi-Fi", wifi_text(q), .Wifi, .WifiMore)
+        tile(s, 195, 15, q.blue == 2, "\u{E702}", "Bluetooth", blue_text(q), .Blue, .BlueMore)
+        tile(s, 15, 85, !muted, if muted { "\u{E74F}" } else { "\u{E767}" }, smooth.t("Sound"), if muted { smooth.t("Muted") } else { output_name(q) }, .Mute, .SoundMore)
+        tile(s, 195, 85, q.mode == 0 || q.mode == 2, "\u{EC4A}", smooth.t("Power"), mode_name(q.mode), .Mode, .ModeMore)
+        slider(s, 15, 159, 352, 38, std.num.max<i32>(q.bright, 0), q.hot == .Bright || q.held == .Bright)
+        glyph(s, 34, 178, "\u{E706}", 16, INK)
+        slider(s, 15, 207, 308, 38, if s.volume < 512 { (s.volume & 255).to_i32() } else { 0 }, q.hot == .Volume || q.held == .Volume)
+        glyph(s, 34, 226, sound_sign(s.volume), 16, INK)
+        glyph(s, 349, 226, "\u{E70D}", 12, if q.hot == .Mixer { WHITE } else { SOFT })
+        let names = [smooth.t("Quiet"), smooth.t("Focus"), smooth.t("Dark"), smooth.t("Screenshot"), smooth.t("Colour picker"), smooth.t("Night light"), smooth.t("Cast"), smooth.t("Accessibility")]
+        let signs = ["\u{EA8F}", "\u{F272}", "\u{E771}", "\u{F7ED}", "\u{EF3C}", "\u{F08C}", "\u{EC15}", "\u{E776}"]
+        for b in q.bits {
+            if b.part is .Small { i } {
+                let on = (i == 0 && q.quiet) || (i == 1 && s.home.focus) || (i == 2 && q.dark)
+                block(s, b.x, b.y, b.w, b.h, 14, if on { s.accent } else { 0x16FFFFFF })
+                if q.hot == b.part { block(s, b.x, b.y, b.w, b.h, 14, 0x18FFFFFF) }
+                glyph(s, b.x + 41, b.y + 21, signs[i.to_u64()], 17, if on { INK } else { WHITE })
+                center(s, b.x + 41, b.y + 49, names[i.to_u64()], 11, smooth.REGULAR, if on { INK } else { SOFT })
+            }
+        }
+        if s.battery < 512 {
+            glyph(s, 27, 426, battery_sign(s.battery), 16, WHITE)
+            put(s, 45, 426, 60, smooth.pct("${s.battery & 255}"), 12, smooth.REGULAR, SOFT)
+        }
+        glyph(s, 278, 426, "\u{E72E}", 15, if q.hot == .Lock { WHITE } else { SOFT })
+        glyph(s, 314, 426, "\u{E713}", 15, if q.hot == .Gear { WHITE } else { SOFT })
+        glyph(s, 350, 426, "\u{E7E8}", 15, if q.hot == .Off { WHITE } else { SOFT })
+    } else {
+        glyph(s, 29, 30, "\u{E72B}", 13, if q.hot == .Return { WHITE } else { SOFT })
+        put(s, 50, 30, 250, if q.page == 1 { "Wi-Fi" } else if q.page == 2 { "Bluetooth" } else if q.page == 3 { smooth.t("Sound") } else if q.page == 5 { smooth.t("Tray icons") } else { smooth.t("Power mode") }, 15, smooth.SEMIBOLD, WHITE)
+        if rows(q) == 0 {
+            let t = if q.page == 1 { if q.wifi == 2 { smooth.t("Looking for networks") } else { smooth.t("Wi-Fi is off") } } else if q.page == 2 { if q.blue == 2 { smooth.t("No paired devices") } else { smooth.t("Bluetooth is off") } } else if q.page == 5 { smooth.t("No tray icons") } else { smooth.t("No sound output") }
+            center(s, 191, 210, t, 13, smooth.REGULAR, SOFT)
+        }
+        block(s, 15, 409, 352, 36, 12, if q.hot == .More { 0x28FFFFFF } else { 0x18FFFFFF })
+        center(s, 191, 427, smooth.t("More in Windows settings"), 12, smooth.REGULAR, WHITE)
+    }
+    smooth.Layer.edge_round(s.lay.panel, 0, QUICK, QUICK_H, 28, 0x24FFFFFF)
+}
+
+/// Paints the rows of a page. The view must already be cut to them.
+fn draw_rows(s: State) needs { smooth.Layer } {
+    let q = s.quick
+    if q.page == 3 && !q.mixers.is_empty() { put(s, 20, row_y(q, q.outputs.len().to_i32()) - 13, 200, smooth.t("Volume of apps"), 12, smooth.SEMIBOLD, SOFT) }
+    for b in q.bits {
+        let i: i32 = if b.part is .Row { i: k } { k } else { continue }
+        let k = i.to_u64()
+        let mid = b.y + b.h / 2
+        if q.page == 3 && k >= q.outputs.len() {
+            let m = q.mixers[k - q.outputs.len()]
+            smooth.Layer.app((s.lay.panel + 34) * 16, mid * 16, 22 * 16, std.bytes.of_str(m.path), 0)
+            put(s, 54, mid, 114, m.name, 13, smooth.REGULAR, WHITE)
+            let part: Part = .Level { i: (k - q.outputs.len()).to_i32() }
+            slider(s, 175, b.y + 8, 184, 28, m.percent, q.hot == part || q.held == part)
+            put(s, 184, mid, 40, "${m.percent}", 11, smooth.SEMIBOLD, INK)
+            continue
+        }
+        if q.page == 5 {
+            let c = q.icons[k]
+            let pin: Part = .Pin { i: i }
+            if q.hot == b.part || q.hot == pin { block(s, b.x, b.y, b.w, b.h, 12, 0x18FFFFFF) }
+            smooth.Layer.app((s.lay.panel + 34) * 16, mid * 16, 18 * 16, std.bytes.of_str("tray:${c.id}"), 0)
+            put(s, 54, mid, 262, c.name, 13, smooth.REGULAR, WHITE)
+            if q.hot == pin { block(s, 325, b.y + 4, 36, 36, 11, 0x20FFFFFF) }
+            glyph(s, 343, mid, if c.on { "\u{E841}" } else { "\u{E718}" }, 14, if c.on { pale(s) } else { SOFT })
+            continue
+        }
+        if q.hot == b.part { block(s, b.x, b.y, b.w, b.h, 12, 0x18FFFFFF) }
+        let on = false
+        let name = ""
+        let what = ""
+        let g = ""
+        if q.page == 1 {
+            let n = q.nets[k]
+            on = n.on
+            name = n.name.clone()
+            g = wifi_sign(n.signal)
+            what = if n.on { smooth.t("Connected") } else if q.joining == n.name { smooth.t("Connecting") } else if !n.profile.is_empty() { smooth.t("Saved") } else if n.locked { smooth.t("Secured") } else { smooth.t("Open@network") }
+        } else if q.page == 2 {
+            on = q.gadgets[k].on
+            name = q.gadgets[k].name.clone()
+            g = "\u{E702}"
+            what = if on { smooth.t("Connected") } else { smooth.t("Paired") }
+        } else if q.page == 3 { on = q.outputs[k].on; name = q.outputs[k].name.clone(); g = "\u{E767}" }
+        else {
+            on = q.mode == i.to_u32()
+            name = mode_name(i.to_u32())
+            g = if i == 0 { "\u{EC48}" } else if i == 1 { "\u{EC49}" } else { "\u{EC4A}" }
+        }
+        glyph(s, 34, mid, g, 15, if on { pale(s) } else { WHITE })
+        put(s, 54, mid, if what.is_empty() { 278 } else { 206 }, name, 13, if on { smooth.SEMIBOLD } else { smooth.REGULAR }, WHITE)
+        if !what.is_empty() { smooth.Layer.text(s.lay.panel + 262, mid - 8, 98, std.bytes.of_str(what), 11, smooth.REGULAR, 1, SOFT) }
+        else if on { glyph(s, 350, mid, "\u{E73E}", 13, pale(s)) }
+    }
+}

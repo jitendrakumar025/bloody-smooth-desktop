@@ -1,0 +1,58 @@
+namespace smooth.bar
+
+fn sample() -> str {
+    "200\t59.91,10.75\nnow\t2026-12-29T09:15\t26\t-13\t79\t12\t3\t0\nhour\t2026-12-29T09:00\t26\t3\t0\t0\nhour\t2026-12-29T10:00\t31\t61\t40\t1\nhour\tshort\t1\t1\t1\t1\nday\t2026-12-29\t61\t-24\t35\nday\t2026-12-30\t71\t-80\t-15\nday\t2026-12-31\t1\t-9999\t4\n"
+}
+
+test "a forecast is read, and only for the chosen place" {
+    let k = Sky {}
+    assert !read_sky(mut k, sample(), "1,2", 100) && !k.there
+    assert read_sky(mut k, sample(), "59.91,10.75", 100)
+    assert k.there && k.temp == 26 && k.feels == -13 && k.humid == 79 && k.wind == 12 && k.code == 3 && !k.day
+    assert k.hours.len() == 2 && k.hours[1].hour == 10 && k.hours[1].chance == 40 && k.hours[1].day && !k.hours[0].day
+    assert k.days.len() == 2 && k.days[1].day == day_of(2026, 12, 30) && k.days[1].low == -80
+    assert k.due == 130 && k.read == 100
+    // After a failure the last one stays, and it is tried again sooner.
+    assert !read_sky(mut k, "0\t59.91,10.75\n", "59.91,10.75", 130)
+    assert k.there && k.temp == 26 && k.due == 133 && k.read == 100
+    assert !read_sky(mut k, "", "59.91,10.75", 130)
+}
+test "degrees are rounded once" {
+    assert smooth.plain(degrees(26, false)) == "3°" && smooth.plain(degrees(-4, false)) == "0°" && smooth.plain(degrees(-13, false)) == "-1°" && smooth.plain(degrees(-15, false)) == "-2°" && smooth.plain(degrees(4, false)) == "0°"
+    assert smooth.plain(degrees(0, true)) == "32°" && smooth.plain(degrees(-400, true)) == "-40°" && smooth.plain(degrees(172, true)) == "63°"
+}
+test "codes have a picture and a name" {
+    assert sky_kind(0, true) == 0 && sky_kind(1, false) == 1 && sky_kind(2, false) == 3 && sky_kind(45, true) == 5 && sky_kind(80, true) == 6
+    assert smooth.plain(sky_name(3)) == "Cloudy" && smooth.plain(sky_name(66)) == "Rain" && smooth.plain(sky_name(77)) == "Snow" && smooth.plain(sky_name(86)) == "Snow" && smooth.plain(sky_name(99)) == "Storm" && smooth.plain(sky_name(2)) == "Partly cloudy"
+}
+test "hours follow the clock" {
+    assert smooth.plain(hour_name(16, false)) == "16:00" && smooth.plain(hour_name(0, true)) == "12 AM" && smooth.plain(hour_name(12, true)) == "12 PM" && smooth.plain(hour_name(17, true)) == "5 PM"
+}
+test "towns are for what is typed" {
+    let k = Sky { query: " Oslo " }
+    read_towns(mut k, "200\tOsl\nOsl\tX\t1.00\t2.00\n")
+    assert k.towns.is_empty() && k.answer == NONE
+    read_towns(mut k, "200\tOslo\nOslo\tNorway\t59.91\t10.75\nbad\tline\n")
+    assert k.towns.len() == 1 && smooth.plain(k.towns[0].at) == "59.91,10.75" && k.answer == 200
+    let rows = sky_rows("", k)
+    assert rows[1].kind == .Type && rows[2].id == TOWNS && smooth.plain(rows[2].title) == "Oslo" && smooth.plain(rows[2].more) == "Norway"
+    read_towns(mut k, "0\tOslo\n")
+    assert k.answer == 0 && sky_rows("", k)[2].kind == .Words
+    assert sky_rows("Oslo\tNorway\t59.91,10.75", k)[1].id == TOWN_OFF
+}
+test "the town comes back from the settings" {
+    let p = smooth.prefs.Prefs { town: "Oslo\tNorway\t59.91,10.75" }
+    let back = smooth.prefs.read(smooth.prefs.write(p))
+    assert back.town == p.town && (town_of(back.town) is .Some { value: _ })
+    assert town_of("") is .None
+    assert town_of("Oslo\t\t") is .None
+    assert town_of("Nowhere\t\t1.00,2.00") is .Some { value: _ }
+}
+test "the line of a day stays on its track" {
+    let d = SkyDay { day: 1, code: 0, low: 0, high: 0 }
+    let (from, to) = sky_line(d, -100, 100)
+    assert from == 126 && to == 134
+    let e = SkyDay { day: 1, code: 0, low: -100, high: 100 }
+    assert sky_line(e, -100, 200) == (0, 134)
+    assert between(0xFF000000, 0xFF0A64C8, 500) == 0xFF053264 && between(0xFF000000, 0xFF0A64C8, 9000) == 0xFF0A64C8
+}

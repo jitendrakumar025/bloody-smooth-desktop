@@ -1,0 +1,129 @@
+/// The list of what was copied on the screen.
+namespace smooth.bar
+
+/// A field to type in, with the end of a long text in view.
+fn field(s: State, x: i32, mid: i32, w: i32, text: str, empty: str, size: i32) needs { smooth.Layer } {
+    let left = s.lay.panel + x
+    if text.is_empty() {
+        block(s, x, mid - 11, 2, 22, 1, s.accent)
+        put(s, x + 4, mid, w, empty, size, smooth.REGULAR, SOFT)
+        return
+    }
+    let from: str = tail_of(text, w - 6, size)
+    let end = smooth.Layer.measure(std.bytes.of_str(from), size, smooth.REGULAR).to_i32()
+    put(s, x, mid, w, from, size, smooth.REGULAR, WHITE)
+    smooth.Layer.fill(left + end + 1, mid - 11, 2, 22, 1, s.accent)
+}
+
+fn sort_sign(c: Clip) -> str { match c.sort { .Link => "\u{E71B}", .Files => "\u{E8A5}", .Picture => "\u{E91B}", _ => "\u{E8D2}" } }
+
+/// The picture in front of a clip, or large in the preview.
+fn clip_face(s: State, c: Clip, x: i32, y: i32, size: i32) needs { smooth.Layer } {
+    if c.sort == .Picture { smooth.Layer.picture(s.lay.panel + x, y, size, size, size / 5, std.bytes.of_str(c.text), 1); return }
+    if c.sort == .Colour { block(s, x, y, size, size, size / 5, colour_of(c.text)); return }
+    if c.sort == .Files {
+        let path: str = c.text.trim().lines()[0].clone()
+        smooth.Layer.app((s.lay.panel + x + size / 2) * 16, (y + size / 2) * 16, size * 12, std.bytes.of_str(path), 0)
+        return
+    }
+    block(s, x, y, size, size, size / 5, 0x1EFFFFFF)
+    glyph(s, x + size / 2, y + size / 2, sort_sign(c), size * 2 / 5, SOFT)
+}
+
+fn small_knob(s: State, mid_x: i32, mid_y: i32, k: Knob, g: str, color: u32) needs { smooth.Layer } {
+    if s.clips.hot == k { block(s, mid_x - 17, mid_y - 17, 34, 34, 10, 0x24FFFFFF) }
+    glyph(s, mid_x, mid_y, g, 15, if s.clips.hot == k { WHITE } else { color })
+}
+
+fn draw_clips(s: State) needs { smooth.Layer } {
+    let c = s.clips
+    let h = s.lay.panel_h
+    block(s, 0, 0, CLIPS, h, 28, pane(s))
+    block(s, 20, 19, 48, 48, 14, if c.sure { 0xFFC8423C } else if c.hot == .Clear { 0x2CFFFFFF } else { 0x1AFFFFFF })
+    glyph(s, 44, 43, "\u{E74D}", 16, WHITE)
+    block(s, 79, 19, 458, 48, 14, 0x22FFFFFF)
+    if c.sure { put(s, 98, 43, 430, smooth.t("Press again to empty the list. Kept ones stay."), 14, smooth.REGULAR, WHITE) } else {
+        glyph(s, 104, 43, "\u{E721}", 15, SOFT)
+        field(s, 124, 43, 404, c.query, smooth.t("Search what you copied"), 15)
+    }
+    block(s, 548, 19, 312, 48, 14, 0x14FFFFFF)
+    let names = [smooth.t("All"), smooth.t("Pictures"), smooth.t("Texts"), smooth.t("Files")]
+    for i in 0i32..4i32 {
+        if c.tab == i { block(s, 550 + i * 77, 22, 77, 42, 12, 0x2CFFFFFF) } else if c.hot == (.Tab { i: i }) { block(s, 550 + i * 77, 22, 77, 42, 12, 0x12FFFFFF) }
+        center(s, 588 + i * 77, 43, names[i.to_u64()], 13, if c.tab == i { smooth.SEMIBOLD } else { smooth.REGULAR }, if c.tab == i { WHITE } else { SOFT })
+    }
+    // The preview.
+    block(s, 507, LTOP - 1, 353, h - LTOP - 55, 18, 0x12FFFFFF)
+    if picked_clip(c) is .Some(p) { draw_preview(s, p) }
+    else { center(s, 255, LTOP + 150, if c.all.is_empty() { smooth.t("What you copy shows up here") } else { smooth.t("Nothing like that") }, 14, smooth.REGULAR, SOFT) }
+    // What the keys do.
+    let x: i32 = 20
+    for k in [(smooth.keys("Enter"), smooth.t("Paste")), (smooth.keys("Ctrl + Enter"), smooth.t("Only copy")), (smooth.keys("Ctrl + P"), smooth.t("Keep")), (smooth.keys("Del"), smooth.t("Delete")), (smooth.keys("Esc"), smooth.t("Close"))] {
+        let w = smooth.Layer.measure(std.bytes.of_str(k.0), 12, smooth.SEMIBOLD).to_i32()
+        block(s, x, h - 41, w + 14, 22, 7, 0x20FFFFFF)
+        put(s, x + 7, h - 30, w + 4, k.0, 12, smooth.SEMIBOLD, WHITE)
+        put(s, x + w + 22, h - 30, 90, k.1, 12, smooth.REGULAR, SOFT)
+        x += w + 38 + smooth.Layer.measure(std.bytes.of_str(k.1), 12, smooth.REGULAR).to_i32()
+    }
+    let count = smooth.tr("{0} item¦{0} items", ["${c.lines.len()}"])
+    smooth.Layer.text(s.lay.panel + 760, h - 38, 100, std.bytes.of_str(count), 12, smooth.REGULAR, 1, SOFT)
+    smooth.Layer.edge_round(s.lay.panel, 0, CLIPS, h, 28, 0x24FFFFFF)
+}
+
+fn draw_preview(s: State, c: Clip) needs { smooth.Layer } {
+    let h = s.lay.panel_h
+    let bottom = h - 136
+    let mid = (LTOP + bottom) / 2
+    if c.sort == .Picture { smooth.Layer.picture(s.lay.panel + 520, LTOP + 12, 327, bottom - LTOP - 22, 12, std.bytes.of_str(c.text), 0) }
+    else if c.sort == .Link || c.sort == .Colour {
+        clip_face(s, c, 644, mid - 90, 80)
+        center(s, 684, mid + 22, if c.sort == .Link { host(c.text) } else { c.text.trim().clone() }, 17, smooth.SEMIBOLD, WHITE)
+        if c.sort == .Link { center(s, 684, mid + 48, if c.text.len() > 52 { "${c.text[0..c.text.floor_char_boundary(50)]}…" } else { c.text.trim().clone() }, 12, smooth.REGULAR, pale(s)) }
+    } else {
+        let most = ((bottom - LTOP - 24) / 19).to_u64()
+        for i in 0..std.num.min<u64>(c_lines(s), most) {
+            put(s, 526, LTOP + 24 + i.to_i32() * 19, 324, if i + 1 == most && c_lines(s) > most { "…" } else { s.clips.shown[i].clone() }, 13, smooth.REGULAR, WHITE)
+        }
+    }
+    center(s, 684, h - 122, clip_note(c, s.clips.now), 12, smooth.REGULAR, SOFT)
+    block(s, 520, h - 108, 162, 40, 14, if s.clips.hot == .Paste { pale(s) } else { s.accent })
+    center(s, 601, h - 88, smooth.t("Paste"), 13, smooth.SEMIBOLD, INK)
+    small_knob(s, 710, h - 88, .Copy2, "\u{E8C8}", SOFT)
+    if c.sort == .Link || c.sort == .Files || c.sort == .Picture { small_knob(s, 750, h - 88, .Open, if c.sort == .Link { "\u{E774}" } else if c.sort == .Files { "\u{E838}" } else { "\u{E8A7}" }, SOFT) }
+    small_knob(s, 790, h - 88, .Keep2, if c.kept { "\u{E77A}" } else { "\u{E718}" }, if c.kept { pale(s) } else { SOFT })
+    small_knob(s, 830, h - 88, .Delete2, "\u{E74D}", SOFT)
+}
+
+fn c_lines(s: State) -> u64 { s.clips.shown.len() }
+
+/// Paints the lines. The view must already be shifted to them and cut off.
+fn draw_clip_lines(s: State) needs { smooth.Layer } {
+    let c = s.clips
+    let from = c.scroll
+    let to = c.scroll + list_h(s)
+    for h in c.heads { if h.0 > from - 20 && h.0 < to + 20 { put(s, 26, h.0, 200, h.1, 12, smooth.SEMIBOLD, SOFT) } }
+    for i in 0..c.lines.len() {
+        let y = c.lines[i].y
+        if y + LINE_H <= from || y >= to { continue }
+        let k = c.all[c.lines[i].clip]
+        let picked = c.picked == i.to_i32()
+        if picked {
+            block(s, 22, y + 2, 466, 57, 14, 0x16FFFFFF)
+            smooth.Layer.edge_round(s.lay.panel + 22, y + 2, 466, 57, 14, s.accent)
+        }
+        clip_face(s, k, 28, y + 7, 47)
+        let w: i32 = if picked { 282 } else if k.kept { 356 } else { 390 }
+        put(s, 88, y + 22, w, clip_name(k), 13, if k.sort == .Text || k.sort == .Link { smooth.REGULAR } else { smooth.SEMIBOLD }, WHITE)
+        put(s, 88, y + 42, w, clip_note(k, c.now), 12, smooth.REGULAR, SOFT)
+        if picked {
+            small_knob(s, 392, y + 30, .Copy, "\u{E8C8}", SOFT)
+            small_knob(s, 428, y + 30, .Keep, if k.kept { "\u{E77A}" } else { "\u{E718}" }, if k.kept { pale(s) } else { SOFT })
+            small_knob(s, 464, y + 30, .Delete, "\u{E74D}", SOFT)
+        } else if k.kept { glyph(s, 464, y + 30, "\u{E718}", 13, pale(s)) }
+    }
+    if c.tall > list_h(s) {
+        let v = list_h(s)
+        let size = std.num.max<i32>(v * v / c.tall, 30)
+        block(s, 494, c.scroll + c.scroll * (v - size) / (c.tall - v), 3, size, 2, 0x40FFFFFF)
+    }
+}

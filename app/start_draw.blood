@@ -1,0 +1,80 @@
+/// Start on the screen.
+namespace smooth.bar
+
+fn hint(e: Entry) -> str {
+    if e.kind == .App && e.key.starts_with("steam:") { return smooth.t("Game") }
+    match e.kind { .App => smooth.t("App"), .File => smooth.t("File"), .Setting => smooth.t("Setting"), .Tool => smooth.t("Windows tool"), .Sum => smooth.t("Enter copies it"), .Web => smooth.t("Web"), .Timer => smooth.t("Timer") }
+}
+
+fn draw_item(s: State, i: u64) needs { smooth.Layer } {
+    let t = s.start.items[i]
+    let e = t.entry
+    let x = s.lay.panel + t.x
+    let picked = s.start.picked == i.to_i32()
+    if picked { smooth.Layer.fill(x, t.y, t.w, t.h, 12, 0x20FFFFFF) }
+    if t.tile {
+        smooth.Layer.app((x + 50) * 16, (t.y + 34) * 16, 40 * 16, std.bytes.of_str(e.key), 0)
+        let w = std.num.min<i32>(smooth.Layer.measure(std.bytes.of_str(e.name), 12, smooth.REGULAR).to_i32() + 2, 84)
+        smooth.Layer.text(x + 50 - w / 2, t.y + 62, w, std.bytes.of_str(e.name), 12, smooth.REGULAR, 0, WHITE)
+        return
+    }
+    let mid = t.y + ROW / 2
+    let left = if s.start.query.is_empty() { x + 43 } else { x + 28 }
+    if e.kind == .App || e.kind == .File { smooth.Layer.app(left * 16, mid * 16, 24 * 16, std.bytes.of_str(e.key), 0) }
+    else {
+        let glyph = if e.kind == .Setting { "\u{E713}" } else if e.kind == .Tool { "\u{E90F}" } else if e.kind == .Sum { "\u{E8EF}" } else if e.kind == .Timer { "\u{E916}" } else { "\u{E774}" }
+        smooth.Layer.text(left - 9, mid - 9, 26, std.bytes.of_str(glyph), 18, smooth.ICONS, 0, pale(s))
+    }
+    let right: i32 = if s.start.query.is_empty() { 6 } else { 116 }
+    smooth.Layer.text(left + 24, mid - 9, x + t.w - left - 24 - right, std.bytes.of_str(e.name), 13, if i == 0 && right > 6 { smooth.SEMIBOLD } else { smooth.REGULAR }, 0, WHITE)
+    if right > 6 { smooth.Layer.text(x + t.w - 112, mid - 8, 100, std.bytes.of_str(hint(e)), 12, smooth.REGULAR, 1, SOFT) }
+}
+
+/// Paints the part of the panel that is in this strip. The panel's top is the top of the window.
+fn draw_start(s: State, first: str) needs { smooth.Layer } {
+    let x = s.lay.panel
+    let h = s.lay.panel_h
+    smooth.Layer.fill(x, 0, PANEL, h, 28, pane(s))
+    smooth.Layer.fill(x + 17, 17, 606, 48, 16, 0x1EFFFFFF)
+    smooth.Layer.text(x + 33, 33, 24, std.bytes.of_str("\u{E721}"), 15, smooth.ICONS, 0, SOFT)
+    if s.start.query.is_empty() {
+        smooth.Layer.fill(x + 57, 31, 2, 20, 1, s.accent)
+        smooth.Layer.text(x + 60, 31, 540, std.bytes.of_str(smooth.t("Search apps, files and the web")), 15, smooth.REGULAR, 0, SOFT)
+    } else {
+        // The end of a long query matters more than its beginning.
+        let from: str = tail_of(s.start.query, 536, 15)
+        let w = smooth.Layer.measure(std.bytes.of_str(from), 15, smooth.REGULAR).to_i32()
+        smooth.Layer.text(x + 57, 31, 546, std.bytes.of_str(from), 15, smooth.REGULAR, 0, WHITE)
+        smooth.Layer.fill(x + 58 + w, 31, 2, 20, 1, s.accent)
+    }
+    let b = h - 37
+    smooth.Layer.fill(x + 17, b - 15, 30, 30, 15, s.accent)
+    let half_w = smooth.Layer.measure(std.bytes.of_str(first), 13, smooth.SEMIBOLD).to_i32() / 2
+    smooth.Layer.text(x + 32 - half_w, b - 9, 24, std.bytes.of_str(first), 13, smooth.SEMIBOLD, 0, 0xFF201020)
+    smooth.Layer.text(x + 57, b - 9, 300, std.bytes.of_str(s.user), 13, smooth.SEMIBOLD, 0, WHITE)
+    let i: i32 = 0
+    for g in ["\u{E713}", "\u{E72E}", "\u{E7E8}"] {
+        if s.start.button == i + 1 { smooth.Layer.fill(x + 505 + i * 40, b - 18, 36, 36, 10, 0x20FFFFFF) }
+        smooth.Layer.text(x + 515 + i * 40, b - 8, 26, std.bytes.of_str(g), 16, smooth.ICONS, 0, SOFT)
+        i += 1
+    }
+    smooth.Layer.edge_round(x, 0, PANEL, h, 28, 0x24FFFFFF)
+}
+
+/// Paints the items, which are cut off above and below. The view must already be shifted to them.
+fn draw_items(s: State) needs { smooth.Layer } {
+    let from = s.start.scroll - 4
+    let to = s.start.scroll + view_height(s) + 4
+    for h in s.start.headers {
+        if h.0 > from - 20 && h.0 < to + 20 { smooth.Layer.text(s.lay.panel + 23, h.0 - 9, 300, std.bytes.of_str(h.1), 13, smooth.SEMIBOLD, 0, SOFT) }
+    }
+    for i in 0..s.start.items.len() {
+        let t = s.start.items[i]
+        if t.y + t.h > from && t.y < to { draw_item(s, i) }
+    }
+    if s.start.tall > view_height(s) {
+        let v = view_height(s)
+        let size = std.num.max<i32>(v * v / s.start.tall, 30)
+        smooth.Layer.fill(s.lay.panel + 631, s.start.scroll + s.start.scroll * (v - size) / (s.start.tall - v), 3, size, 2, 0x40FFFFFF)
+    }
+}

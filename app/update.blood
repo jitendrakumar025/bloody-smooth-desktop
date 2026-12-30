@@ -1,0 +1,103 @@
+/// New versions: when to look for one, what the settings say about it, and when it takes over.
+/// `native/update.c` loads it, checks it and changes the files.
+namespace smooth.bar
+
+/// The version of this program. `package.blood` has it too.
+pub const VERSION: str = "0.31.0"
+
+/// What is known, as `update.c` says it.
+pub const U_NOTHING: i32 = 0
+pub const U_LOOKING: i32 = 1
+pub const U_NEWEST: i32 = 2
+pub const U_READY: i32 = 3
+pub const U_NO_ANSWER: i32 = 4
+pub const U_WRONG: i32 = 5
+pub const U_NO_ROOM: i32 = 6
+pub const U_FAILED: i32 = 7
+
+pub struct Update {
+    is: i32 = 0
+    /// The version it is about.
+    name: str = ""
+    /// The tick from when on to look again.
+    due: u64 = 30
+}
+
+const ABOUT_PAGE: i32 = 9
+const UPDATE: i32 = 111
+
+/// Six hours of ticks, and half an hour after a failure.
+const LATER: u64 = 10800
+const SOON: u64 = 900
+
+/// 30001 is "0.30.1".
+pub fn version_name(n: u32) -> str { "${n / 1000000}.${n / 1000 % 1000}.${n % 1000}" }
+
+pub fn update_text(u: Update) -> str {
+    if u.is == U_LOOKING { smooth.t("Looking for a new version\u{2026}") }
+    else if u.is == U_NEWEST { smooth.t("You have the newest version") }
+    else if u.is == U_READY { smooth.tr("Version {0} is ready", [u.name.clone()]) }
+    else if u.is == U_NO_ANSWER { smooth.t("GitHub cannot be reached") }
+    else if u.is == U_WRONG { smooth.t("The new version came damaged and was thrown away") }
+    else if u.is == U_NO_ROOM { smooth.t("Cannot write to the folder of the program") }
+    else if u.is == U_FAILED { smooth.tr("Version {0} did not start, so the old one stayed", [u.name.clone()]) }
+    else { smooth.t("New version") }
+}
+
+pub fn update_button(u: Update) -> str { if u.is == U_READY { smooth.t("Install now") } else { smooth.t("Check now") } }
+
+/// Puts what is known into the row of the settings.
+fn name_update(mut s: State) {
+    for i in 0..s.sets.rows.len() {
+        if s.sets.rows[i].id != UPDATE { continue }
+        s.sets.rows[i].title = update_text(s.update)
+        s.sets.rows[i].names = [update_button(s.update)]
+    }
+}
+
+fn show_update(mut s: State) needs { smooth.Layer } {
+    if !s.sets.open || s.sets.page != ABOUT_PAGE { return }
+    name_update(mut s)
+    fit_rows(mut s.sets.rows)
+    s.sets.tall = place_rows(mut s.sets.rows)
+    smooth.Layer.repaint(0, s.lay.panel_h)
+}
+
+fn look_for_update(mut s: State) needs { smooth.Shell } {
+    if smooth.Shell.update_ask(std.bytes.of_str(VERSION)) == 0 { return }
+    s.update.is = U_LOOKING
+    s.update.due = s.ticks + LATER
+}
+
+/// Comes with every tick.
+fn ask_update(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    // By now the copy that changed the files has ended, and its own file can go.
+    if s.ticks == 12 { smooth.Shell.update_tidy() }
+    if !smooth.prefs.on(s.prefs, smooth.prefs.UPDATES) || s.update.is == U_LOOKING { return }
+    if s.ticks >= s.update.due { look_for_update(mut s); show_update(mut s); return }
+    // It takes over when nobody would notice.
+    if s.update.is == U_READY && s.ticks % 5 == 0 && s.home.ends == 0 && !panel_open(s) && smooth.Shell.update_quiet() == 1 { take_update(mut s) }
+}
+
+fn update_news(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    let which: u32 = 0
+    let is = smooth.Shell.update_news(mut which).to_i32()
+    if is == 0 { return }
+    s.update.is = is
+    s.update.name = version_name(which)
+    if is == U_NO_ANSWER { s.update.due = s.ticks + SOON }
+    show_update(mut s)
+}
+
+fn take_update(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    if smooth.Shell.update_take() == 0 { s.update.is = U_NOTHING; show_update(mut s); return }
+    smooth.Layer.close()
+}
+
+/// The button in the settings.
+fn press_update(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    if s.update.is == U_LOOKING { return }
+    if s.update.is == U_READY { take_update(mut s); return }
+    look_for_update(mut s)
+    show_update(mut s)
+}

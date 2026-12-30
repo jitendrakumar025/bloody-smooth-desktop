@@ -1,0 +1,178 @@
+/// The task manager on the screen.
+namespace smooth.tasks
+
+const SHEET: u32 = 0xFF161618
+const PANE: u32 = 0xFF1C1C1F
+const LINE: u32 = 0xFF2B2B2F
+const HOVER: u32 = 0x12FFFFFF
+const PICKED: u32 = 0x24FFFFFF
+const BLUE: u32 = 0xFF3B8EEA
+
+fn fill_box(x: i32, y: i32, w: i32, h: i32, radius: i32, color: u32) needs { smooth.Layer } { smooth.Layer.fill(x, y, w, h, radius, color) }
+fn write(x: i32, mid: i32, w: i32, t: str, size: i32, weight: i32, color: u32) needs { smooth.Layer } { smooth.Layer.text(x, mid - (size * 4 / 3 + 1) / 2, w, std.bytes.of_str(t), size, weight, 0, color) }
+fn sign(x: i32, y: i32, g: str, size: i32, color: u32) needs { smooth.Layer } { smooth.Layer.text(x - size / 2, y - size / 2, size + 6, std.bytes.of_str(g), size, smooth.ICONS, 0, color) }
+
+fn frame(x: i32, y: i32, w: i32, h: i32, color: u32) needs { smooth.Layer } {
+    fill_box(x, y, w, 1, 0, color); fill_box(x, y + h - 1, w, 1, 0, color); fill_box(x, y, 1, h, 0, color); fill_box(x + w - 1, y, 1, h, 0, color)
+}
+
+fn page_name(i: i32) -> str { [smooth.t("Processes"), smooth.t("Performance"), smooth.t("App history"), smooth.t("Startup apps@title"), smooth.t("Users"), smooth.t("Details"), smooth.t("Services"), smooth.t("Rules")][i.to_u64()].clone() }
+
+/// The highest value of a graph: all of it for shares, and a round figure above the peak for networks.
+pub fn ceiling(m: Meter) -> i32 {
+    if !m.network { return 1000 }
+    let peak: i32 = 0
+    for p in m.points { peak = std.num.max<i32>(peak, p) }
+    let top: i32 = 12
+    while top < peak { top *= 2 }
+    top
+}
+
+/// The points of a graph in sixteenths of a point, the newest at the right.
+pub fn line_of(m: Meter, x: i32, y: i32, w: i32, h: i32) -> Vec<i32> {
+    let out: Vec<i32> = []
+    let n = m.points.len().to_i32()
+    let top = ceiling(m)
+    for i in 0..n {
+        out.push((x + w) * 16 - (n - 1 - i) * w * 16 / 60)
+        out.push((y + h) * 16 - (std.num.min<i32>(m.points[i.to_u64()], top).to_i64() * (h * 16).to_i64() / top.to_i64()).to_i32())
+    }
+    move out
+}
+
+fn draw_graph(m: Meter, x: i32, y: i32, w: i32, h: i32, grid: bool) needs { smooth.Layer } {
+    if grid {
+        for i in 1i32..10i32 { fill_box(x, y + h * i / 10, w, 1, 0, 0xFF26262A) }
+        for i in 1i32..20i32 { fill_box(x + w * i / 20, y, 1, h, 0, 0xFF26262A) }
+    }
+    let v = line_of(m, x + 1, y + 1, w - 2, h - 2)
+    if v.len() >= 4 {
+        smooth.Layer.area(v.view_of(), (y + h - 1) * 16, m.color & 0xFFFFFF | 0x48000000)
+        smooth.Layer.path(v.view_of(), if grid { 26 } else { 18 }, m.color)
+    }
+    frame(x, y, w, h, m.color & 0xFFFFFF | 0xB0000000)
+}
+
+fn draw_performance(s: State) needs { smooth.Layer } {
+    let area = s.h - TITLE
+    smooth.Layer.view(TITLE + 6 - s.side_top, TITLE, area)
+    for i in 0..s.meters.len() {
+        let m = s.meters[i]
+        let y = i.to_i32() * METER
+        if s.meter == i.to_i32() { fill_box(RAIL + 8, y + 2, METERS - 16, METER - 4, 8, PICKED) } else if s.hot == (.Meter { i: i.to_i32() }) { fill_box(RAIL + 8, y + 2, METERS - 16, METER - 4, 8, HOVER) }
+        draw_graph(m, RAIL + 16, y + 10, 70, 52, false)
+        write(RAIL + 98, y + 20, METERS - 114, m.name, 13, smooth.REGULAR, smooth.TEXT)
+        write(RAIL + 98, y + 38, METERS - 114, m.line, 12, smooth.REGULAR, smooth.MUTED)
+        write(RAIL + 98, y + 53, METERS - 114, m.second, 12, smooth.REGULAR, smooth.MUTED)
+    }
+    smooth.Layer.view(0, 0, 0)
+    fill_box(RAIL + METERS, TITLE, 1, area, 0, LINE)
+    if s.meters.is_empty() { return }
+    let m = s.meters[s.meter.to_u64()]
+    let x = RAIL + METERS + 24
+    let w = s.w - x - 24
+    write(x, TITLE + 30, w / 2, m.name, 24, smooth.REGULAR, smooth.TEXT)
+    smooth.Layer.text(x + w / 2, TITLE + 24, w / 2, std.bytes.of_str(m.about), 13, smooth.REGULAR, 1, smooth.MUTED)
+    let rows = (m.facts.len().to_i32() + 2) / 3
+    let h = std.num.max<i32>(s.h - TITLE - 104 - rows * 52, 80)
+    let top = TITLE + 76
+    write(x, top - 13, w / 2, if m.network { smooth.t("Throughput") } else if m.key == "mem" { smooth.t("Memory in use") } else if m.key.starts_with("d") { smooth.t("Active time") } else { smooth.t("Utilization") }, 12, smooth.REGULAR, smooth.MUTED)
+    smooth.Layer.text(x + w / 2, top - 21, w / 2, std.bytes.of_str(if m.network { bits(ceiling(m).to_u64() * 1024) } else { smooth.pct("100") }), 12, smooth.REGULAR, 1, smooth.MUTED)
+    draw_graph(m, x, top, w, h, true)
+    write(x, top + h + 12, 200, smooth.t("60 seconds"), 12, smooth.REGULAR, smooth.MUTED)
+    smooth.Layer.text(x + w - 80, top + h + 4, 80, std.bytes.of_str(smooth.t("now")), 12, smooth.REGULAR, 1, smooth.MUTED)
+    for i in 0..m.facts.len() {
+        let k = i.to_i32()
+        let fx = x + k % 3 * (w / 3)
+        let fy = top + h + 40 + k / 3 * 50
+        write(fx, fy, w / 3 - 8, m.facts[i].0, 12, smooth.REGULAR, smooth.MUTED)
+        write(fx, fy + 20, w / 3 - 8, m.facts[i].1, 16, smooth.REGULAR, smooth.TEXT)
+    }
+}
+
+fn draw_rows(s: State, e: Vec<(i32, i32)>, c: Vec<(str, i32, bool)>) needs { smooth.Layer } {
+    let first = s.top / ROW
+    let end = std.num.min<i32>((s.top + list_height(s)) / ROW + 1, s.rows.len().to_i32())
+    for i in first..end {
+        let r = s.rows[i.to_u64()]
+        let y = i * ROW
+        let mid = y + ROW / 2
+        if r.look == .Head { write(RAIL + 20, mid + 2, 400, r.cells[0], 13, smooth.SEMIBOLD, BLUE); continue }
+        for k in 1..r.heat.len() { if r.heat[k] > 0 { fill_box(e[k].0, y, e[k].1, ROW, 0, 0x3B8EEA | (12 + r.heat[k] * 110 / 100).to_u32() << 24) } }
+        if s.picked == r.key { fill_box(RAIL + 8, y + 1, s.w - RAIL - 26, ROW - 2, 6, PICKED) } else if s.hot == (.Row { i: i }) || s.hot == (.Fold { i: i }) { fill_box(RAIL + 8, y + 1, s.w - RAIL - 26, ROW - 2, 6, HOVER) }
+        if r.unfolded >= 0 { sign(RAIL + 26, mid, if r.unfolded == 1 { "\u{E70D}" } else { "\u{E76C}" }, 9, smooth.MUTED) }
+        let x: i32 = if s.page == PROCESSES { 42 } else { 20 }
+        if r.look == .Child { x = 72 }
+        else if s.page != USERS && s.page != SERVICES {
+            if r.icon.is_empty() { sign(RAIL + x + 8, mid, "\u{E9F5}", 14, smooth.MUTED) } else { smooth.Layer.app((RAIL + x + 8) * 16, mid * 16, 18 * 16, std.bytes.of_str(r.icon), 0) }
+            x += 26
+        }
+        write(RAIL + x, mid, e[0].0 + e[0].1 - RAIL - x - 8, r.cells[0], 13, smooth.REGULAR, if r.look == .Child { smooth.MUTED } else { smooth.TEXT })
+        for k in 1..r.cells.len() {
+            let color = if s.page == PROCESSES { 0xFFD8D8DC } else { smooth.MUTED }
+            if c[k].2 { smooth.Layer.text(e[k].0 + 4, mid - 9, e[k].1 - 14, std.bytes.of_str(r.cells[k]), 13, smooth.REGULAR, 1, color) }
+            else { write(e[k].0 + 10, mid, e[k].1 - 16, r.cells[k], 13, smooth.REGULAR, color) }
+        }
+    }
+    if s.rows.is_empty() { write(RAIL + 20, 24, 400, nothing(s), 13, smooth.REGULAR, smooth.MUTED) }
+}
+
+/// What stands in a list without lines.
+fn nothing(s: State) -> str {
+    if s.procs.is_empty() { return smooth.t("One moment…") }
+    if s.query.is_empty() && s.page == RULES { return smooth.t("No rules yet. A right click on a process offers them.") }
+    if s.query.is_empty() && s.page == HISTORY { return if s.kept { smooth.t("Nothing yet. It fills while Bloody Smooth runs.") } else { smooth.t("The app history is off. Settings, Privacy turns it on.") } }
+    smooth.t("Nothing has that in its name")
+}
+
+pub fn draw(s: State) needs { smooth.Layer } {
+    let e = edges(s)
+    let c = columns(s.page)
+    let what = action(s)
+    let can = s.page == HISTORY || (s.page != USERS && picked_row(s) >= 0)
+    while smooth.Layer.strip(SHEET) == 1 {
+        if s.page == PERFORMANCE { draw_performance(s) } else {
+            smooth.Layer.view(LIST - s.top, LIST, list_height(s))
+            draw_rows(s, e, c)
+            smooth.Layer.view(0, 0, 0)
+            let p = s.page.to_u64()
+            for i in 0..c.len() {
+                let (x, w) = e[i]
+                if s.hot == (.Head { i: i.to_i32() }) { fill_box(x, TITLE + 2, w, HEADS - 4, 6, HOVER) }
+                // The whole load stands above its column.
+                let whole: str = if s.page != PROCESSES { "" } else if i == 1 { smooth.pct("${s.cpu / 10}") } else if i == 2 { smooth.pct("${s.mem.0 / 1024 * 100 / (s.mem.1 / 1024 + 1)}") } else { "" }
+                let color = if s.by[p] == i.to_i32() { smooth.TEXT } else { smooth.MUTED }
+                let y = if whole.is_empty() { TITLE + 20 } else { TITLE + 28 }
+                if c[i].2 {
+                    smooth.Layer.text(x + 4, y - 8, w - 14, std.bytes.of_str(c[i].0), 12, smooth.REGULAR, 1, color)
+                    if !whole.is_empty() { smooth.Layer.text(x + 4, TITLE + 1, w - 14, std.bytes.of_str(whole), 14, smooth.SEMIBOLD, 1, smooth.TEXT) }
+                } else { write(x + if i == 0 { 8 } else { 10 }, y, w - 14, c[i].0, 12, smooth.REGULAR, color) }
+                if s.by[p] == i.to_i32() { sign(x + w / 2, TITLE + 5, if s.turned[p] { "\u{E70E}" } else { "\u{E70D}" }, 7, smooth.MUTED) }
+            }
+            fill_box(RAIL, LIST - 1, s.w - RAIL, 1, 0, LINE)
+            let (t, h) = thumb(s)
+            if h > 0 { fill_box(s.w - 9, t + 2, 4, h - 4, 2, if s.hot == .Thumb || s.held >= 0 { 0xFFC8C8CC } else { 0xFF77777C }) }
+            fill_box(RAIL, s.h - FOOT, s.w - RAIL, 1, 0, LINE)
+            write(RAIL + 20, s.h - FOOT / 2, s.w - RAIL - 40, if !s.note.is_empty() { s.note.clone() } else if s.page == PROCESSES || s.page == DETAILS { smooth.tr("{0} processes", ["${s.count}"]) } else { smooth.tr(if s.page == STARTUP { "{0} app¦{0} apps" } else if s.page == USERS { "{0} user¦{0} users" } else if s.page == HISTORY { "{0} program¦{0} programs" } else if s.page == RULES { "{0} rule¦{0} rules" } else { "{0} service¦{0} services" }, ["${s.rows.len()}"]) }, 12, smooth.REGULAR, if s.note.is_empty() { smooth.MUTED } else { smooth.TEXT })
+            // Typing searches at any time, so the field needs no click.
+            let left = std.num.max<i32>(RAIL + 190, s.w - 420)
+            fill_box(left, 14, s.w - 148 - left, 32, 8, 0xFF242428)
+            sign(left + 18, 30, "\u{E721}", 13, smooth.MUTED)
+            write(left + 34, 30, s.w - 160 - left - 34, if s.query.is_empty() { smooth.t("Type to search") } else { s.query.clone() }, 13, smooth.REGULAR, if s.query.is_empty() { smooth.MUTED } else { smooth.TEXT })
+            if s.page != USERS {
+                fill_box(s.w - 132, 14, 116, 32, 8, if !can { 0xFF222225 } else if s.hot == .Action { 0xFF4C4C52 } else { 0xFF38383D })
+                let w = smooth.Layer.measure(std.bytes.of_str(what), 13, smooth.REGULAR).to_i32()
+                write(s.w - 74 - w / 2, 30, w + 4, what, 13, smooth.REGULAR, if can { smooth.TEXT } else { 0xFF6A6A70 })
+            }
+        }
+        write(RAIL + 20, 30, 170, page_name(s.page), 18, smooth.REGULAR, smooth.TEXT)
+        fill_box(RAIL, TITLE - 1, s.w - RAIL, 1, 0, LINE)
+        fill_box(0, 0, RAIL, s.h, 0, PANE)
+        let signs = ["\u{ECAA}", "\u{E9D9}", "\u{E81C}", "\u{EC4A}", "\u{E716}", "\u{E8FD}", "\u{E912}", "\u{E9D5}"]
+        for i in 0i32..PAGES {
+            let y = 12 + i * 44
+            if s.page == i { fill_box(8, y + 2, RAIL - 16, 40, 8, PICKED); fill_box(8, y + 13, 3, 18, 2, BLUE) } else if s.hot == (.Page { i: i }) { fill_box(8, y + 2, RAIL - 16, 40, 8, HOVER) }
+            sign(RAIL / 2, y + 22, signs[i.to_u64()], 17, if s.page == i { BLUE } else { 0xFFD0D0D4 })
+        }
+    }
+}

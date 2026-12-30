@@ -1,0 +1,282 @@
+/// The weather: the town that was chosen, what Open-Meteo says about it, the part of the status island that shows it, and
+/// the panel above. `native/weather.c` asks and has the pictures.
+namespace smooth.bar
+
+/// The panel, beside those in `feeds.blood`.
+const SKY: i32 = 4
+
+/// Temperatures are in tenths of a degree Celsius everywhere, until they are shown.
+pub struct SkyHour { hour: i32, temp: i32, code: i32, chance: i32, day: bool }
+pub struct SkyDay { day: i32, code: i32, low: i32, high: i32 }
+pub struct Town { name: str, place: str, at: str }
+
+pub struct Sky {
+    /// Whether there is something to show, and for which place.
+    there: bool = false
+    whose: str = ""
+    temp: i32 = 0
+    feels: i32 = 0
+    humid: i32 = 0
+    wind: i32 = 0
+    code: i32 = 0
+    day: bool = true
+    hours: Vec<SkyHour> = []
+    days: Vec<SkyDay> = []
+    /// The place that was asked for last, and the minute from when on to ask again.
+    asked: str = ""
+    due: i32 = 0
+    /// The minute of the last good answer.
+    read: i32 = 0
+    /// What is typed to find a town, what was found for which words, and the answer of the service, NONE before there is one.
+    query: str = ""
+    towns: Vec<Town> = []
+    answer: i32 = -1
+}
+
+/// A value that the service did not say.
+const UNSAID: i32 = -9999
+/// How often to ask, in minutes, how soon again after a failure, and how old a forecast may get.
+const SKY_EVERY: i32 = 30
+const SKY_AGAIN: i32 = 3
+const SKY_OLD: i32 = 360
+
+/// The chosen town from its line in the settings, or None.
+pub fn town_of(line: str) -> Option<Town> {
+    let f = line.split("\t")
+    if f.len() != 3 || f[0].is_empty() || f[2].is_empty() { return .None }
+    .Some(Town { name: f[0].clone(), place: f[1].clone(), at: f[2].clone() })
+}
+
+fn minutes(s: State) -> i32 { s.home.today * 1440 + s.home.minute }
+
+/// "17°". Fahrenheit is made from the tenths, so that it is not rounded twice.
+pub fn degrees(tenths: i32, fahrenheit: bool) -> str {
+    let v = if fahrenheit { tenths * 9 / 5 + 320 } else { tenths }
+    "${if v < 0 { 0 - (5 - v) / 10 } else { (v + 5) / 10 }}°"
+}
+
+fn warm(s: State, tenths: i32) -> str { degrees(tenths, smooth.prefs.on(s.prefs, smooth.prefs.FAHRENHEIT)) }
+
+/// The picture for a weather code of the WMO, as in `sky_art`.
+pub fn sky_kind(code: i32, day: bool) -> i32 {
+    if code <= 1 { if day { 0 } else { 1 } } else if code == 2 { if day { 2 } else { 3 } } else if code == 3 { 4 } else if code <= 48 { 5 }
+    else if code >= 95 { 8 } else if (code >= 71 && code <= 77) || code == 85 || code == 86 { 7 } else { 6 }
+}
+
+pub fn sky_name(code: i32) -> str { [smooth.t("Clear@sky"), smooth.t("Clear@sky"), smooth.t("Partly cloudy"), smooth.t("Partly cloudy"), smooth.t("Cloudy"), smooth.t("Fog"), smooth.t("Rain"), smooth.t("Snow"), smooth.t("Storm")][sky_kind(code, true).to_u64()].clone() }
+
+/// "16:00", or "4 PM" where the clock is that way.
+pub fn hour_name(h: i32, twelve: bool) -> str {
+    if !twelve { return "${h}:00" }
+    let n = if h % 12 == 0 { 12 } else { h % 12 }
+    "${n} ${if h < 12 { "AM" } else { "PM" }}"
+}
+
+fn whole(text: str) -> i32 { (std.num.parse_i64(text) ?? -9999).to_i32() }
+
+fn day_in(text: str) -> i32 {
+    if text.len() < 10 { return NONE }
+    day_of(number(text[0..4].clone()), number(text[5..7].clone()), number(text[8..10].clone()))
+}
+
+/// Reads the lines of `sb_sky_news` about the forecast. Returns whether it is one for this place.
+pub fn read_sky(mut k: Sky, text: str, place: str, now: i32) -> bool {
+    let all = text.lines()
+    if all.is_empty() { return false }
+    let first = all[0].split("\t")
+    if first.len() != 2 || first[1] != place { return false }
+    let hours: Vec<SkyHour> = []
+    let days: Vec<SkyDay> = []
+    let good = false
+    for i in 1..all.len() {
+        let f = all[i].split("\t")
+        if f[0] == "now" && f.len() == 8 && whole(f[2]) != UNSAID && whole(f[6]) != UNSAID {
+            k.temp = whole(f[2]); k.feels = whole(f[3]); k.humid = whole(f[4]); k.wind = whole(f[5]); k.code = whole(f[6]); k.day = f[7] != "0"
+            good = true
+        }
+        else if f[0] == "hour" && f.len() == 6 && f[1].len() == 16 && whole(f[2]) != UNSAID { hours.push(SkyHour { hour: number(f[1][11..13].clone()), temp: whole(f[2]), code: whole(f[3]), chance: whole(f[4]), day: f[5] != "0" }) }
+        else if f[0] == "day" && f.len() == 5 && whole(f[3]) != UNSAID && whole(f[4]) != UNSAID { days.push(SkyDay { day: day_in(f[1]), code: whole(f[2]), low: whole(f[3]), high: whole(f[4]) }) }
+    }
+    k.due = now + if good { SKY_EVERY } else { SKY_AGAIN }
+    if !good { return false }
+    k.hours = move hours
+    k.days = move days
+    k.whose = place.clone()
+    k.there = true
+    k.read = now
+    true
+}
+
+/// Reads the lines of `sb_sky_news` about towns, when they are for what is typed now.
+pub fn read_towns(mut k: Sky, text: str) {
+    let all = text.lines()
+    if all.is_empty() { return }
+    let first = all[0].split("\t")
+    if first.len() != 2 || first[1] != k.query.trim() { return }
+    k.answer = (std.num.parse_i64(first[0]) ?? 0).to_i32()
+    k.towns = []
+    for i in 1..all.len() {
+        let f = all[i].split("\t")
+        if f.len() == 4 && !f[0].is_empty() { k.towns.push(Town { name: f[0].clone(), place: f[1].clone(), at: "${f[2]},${f[3]}" }) }
+    }
+}
+
+/// Asks for the forecast when there is a new town or half an hour has gone by. An old one goes, so that nobody trusts it.
+fn ask_sky(mut s: State) needs { smooth.Shell } {
+    let t = town_of(s.prefs.town) ?? return
+    if s.home.today == 0 { return }
+    let now = minutes(s)
+    if s.sky.there && (now - s.sky.read > SKY_OLD || now < s.sky.read) { s.sky.there = false; s.sky.due = now }
+    // A clock that was put back must not keep it waiting.
+    if t.at == s.sky.asked && now < s.sky.due && s.sky.due - now <= SKY_EVERY { return }
+    if smooth.Shell.sky_ask(std.bytes.of_str(t.at)) == 0 { return }
+    s.sky.asked = t.at.clone()
+    s.sky.due = now + SKY_AGAIN
+}
+
+fn sky_news(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    let buf = Vec.filled<u8>(9000, 0u8)
+    let n = smooth.Shell.sky_news(0, mut buf.items.slice_mut(0, 9000))
+    if n > 0 { if town_of(s.prefs.town) is .Some { value } { if read_sky(mut s.sky, text_of(buf, n), value.at, minutes(s)) { arrange(mut s) } } }
+    let m = smooth.Shell.sky_news(1, mut buf.items.slice_mut(0, 9000))
+    if m > 0 { read_towns(mut s.sky, text_of(buf, m)); show_towns(mut s) }
+}
+
+fn sky_face(s: State) -> str { if s.sky.there { "${s.sky.temp}|${s.sky.code}|${s.sky.day}" } else { "" } }
+
+/// How wide the weather is in the status island.
+fn sky_w(s: State) -> i32 needs { smooth.Layer } { if s.sky.there { 44 + wide(warm(s, s.sky.temp), smooth.SEMIBOLD) } else { 0 } }
+
+// ---- The town in the settings ----
+
+/// The page for the weather. It depends on the town and on what was found.
+pub fn sky_rows(town: str, k: Sky) -> Vec<SetRow> {
+    let v: Vec<SetRow> = [head(smooth.t("Weather"))]
+    if town_of(town) is .Some { value } { v.push(button(TOWN_OFF, value.name, value.place, smooth.t("Remove"))) }
+    else {
+        v.push(SetRow { id: TOWN, kind: .Type, title: smooth.t("Town"), more: smooth.t("Weather comes from Open-Meteo once you choose one") })
+        for i in 0..k.towns.len() { v.push(button(TOWNS + i.to_i32(), k.towns[i].name, k.towns[i].place, smooth.t("Use"))) }
+        if k.towns.is_empty() && k.answer >= 0 { v.push(words(if k.answer == 200 { smooth.t("No town with this name was found.") } else { smooth.t("Open-Meteo cannot be reached now.") })) }
+    }
+    v.push(choice(smooth.prefs.FAHRENHEIT, smooth.t("Temperature"), "", ["°C", "°F"]))
+    v.push(words(smooth.t("Weather by Open-Meteo.com (CC BY 4.0). It gets what you type to find your town, and the place of that town.")))
+    move v
+}
+
+/// Puts new rows on the page. What is typed goes on.
+fn show_towns(mut s: State) needs { smooth.Layer } {
+    if !s.sets.open || s.sets.page != SKY_PAGE { return }
+    s.sets.rows = sky_rows(s.prefs.town, s.sky)
+    fit_rows(mut s.sets.rows)
+    s.sets.tall = place_rows(mut s.sets.rows)
+    s.sets.hot = NONE
+    if town_of(s.prefs.town) is .Some { value: _ } { s.sets.typing = NONE }
+    smooth.Layer.repaint(0, s.lay.panel_h)
+}
+
+fn find_town(mut s: State, text: str) needs { smooth.Shell, smooth.Layer } {
+    s.sky.query = text.clone()
+    let words: str = text.trim().clone()
+    if smooth.Shell.town_ask(std.bytes.of_str(words)) == 0 { s.sky.towns = []; s.sky.answer = NONE }
+    show_towns(mut s)
+}
+
+fn choose_town(mut s: State, i: u64) needs { smooth.Shell, smooth.Layer } {
+    if i >= s.sky.towns.len() { return }
+    let t = s.sky.towns[i].clone()
+    s.prefs.town = "${t.name}\t${t.place}\t${t.at}"
+    town_changed(mut s)
+}
+
+fn town_changed(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    let _ = smooth.Shell.town_ask([])
+    s.sky = Sky {}
+    keep_prefs(s)
+    ask_sky(mut s)
+    show_towns(mut s)
+    arrange(mut s)
+}
+
+// ---- On the screen ----
+
+fn sky_picture(x: i32, y: i32, size: i32, code: i32, day: bool) needs { smooth.Layer } {
+    smooth.Layer.app(x * 16, y * 16, size * 16, std.bytes.of_str("sky:${sky_kind(code, day)}"), 0)
+}
+
+/// The part at the left of the status island.
+fn draw_sky_part(s: State) needs { smooth.Layer } {
+    if s.lay.sky == 0 { return }
+    let x = s.lay.status.0
+    if s.hot == .Sky { smooth.Layer.fill(x + 3, TOP + 3, s.lay.sky, TALL - 6, 17, 0x14FFFFFF) }
+    sky_picture(x + 22, 23, 24, s.sky.code, s.sky.day)
+    write(x + 39, warm(s, s.sky.temp), smooth.SEMIBOLD, WHITE)
+}
+
+/// Text that ends at a point.
+fn put_end(s: State, end: i32, mid: i32, w: i32, t: str, size: i32, weight: i32, color: u32) needs { smooth.Layer } {
+    smooth.Layer.text(s.lay.panel + end - w, mid - (size * 4 / 3 + 1) / 2, w, std.bytes.of_str(t), size, weight, 1, color)
+}
+
+/// A colour between two, from 0 to 1000.
+pub fn between(a: u32, b: u32, t: i32) -> u32 {
+    let n = std.num.clamp<i32>(t, 0, 1000).to_u32()
+    let out: u32 = 0xFF000000
+    for i in [0u32, 8, 16] { out |= ((a >> i & 255) * (1000 - n) + (b >> i & 255) * n) / 1000 << i }
+    out
+}
+
+fn draw_sky(s: State) needs { smooth.Layer } {
+    let k = s.sky
+    let name = ""
+    if town_of(s.prefs.town) is .Some { value } { name = value.name.clone() }
+    sky_picture(s.lay.panel + 46, 52, 50, k.code, k.day)
+    put(s, 84, 52, 110, warm(s, k.temp), 32, smooth.SEMIBOLD, WHITE)
+    put_end(s, 382, 41, 185, name, 15, smooth.SEMIBOLD, WHITE)
+    put_end(s, 382, 61, 185, sky_name(k.code), 12, smooth.REGULAR, SOFT)
+    let facts = [(smooth.t("Feels like"), if k.feels == UNSAID { "" } else { warm(s, k.feels) }), (smooth.t("Wind"), if k.wind == UNSAID { "" } else { smooth.tr("{0} km/h", ["${k.wind}"]) }), (smooth.t("Humidity"), if k.humid == UNSAID { "" } else { smooth.pct("${k.humid}") })]
+    let at = [17i32, 150, 279]
+    for i in 0u64..3u64 {
+        if facts[i].1.is_empty() { continue }
+        put(s, at[i], 103, 80, facts[i].0, 12, smooth.REGULAR, SOFT)
+        put(s, at[i] + 5 + smooth.Layer.measure(std.bytes.of_str(facts[i].0), 12, smooth.REGULAR).to_i32(), 103, 80, facts[i].1, 12, smooth.SEMIBOLD, WHITE)
+    }
+    block(s, 17, 124, 365, 94, 16, 0x14FFFFFF)
+    let twelve = s.time.ends_with("M")
+    for i in 0u64..7u64 {
+        if i * 2 >= k.hours.len() { break }
+        let h = k.hours[i * 2]
+        let x = 51 + i.to_i32() * 50
+        center(s, x, 141, hour_name(h.hour, twelve), 11, smooth.REGULAR, SOFT)
+        sky_picture(s.lay.panel + x, 163, 24, h.code, h.day)
+        center(s, x, 186, warm(s, h.temp), 13, smooth.SEMIBOLD, WHITE)
+        if h.chance > 0 { center(s, x, 203, smooth.pct("${h.chance}"), 11, smooth.REGULAR, pale(s)) }
+    }
+    draw_sky_days(s)
+}
+
+/// The next days, each with a line from its lowest to its highest temperature between those of all.
+fn draw_sky_days(s: State) needs { smooth.Layer } {
+    let d = s.sky.days
+    let shown = std.num.min<u64>(d.len(), 5)
+    if shown == 0 { return }
+    let low = d[0].low
+    let high = d[0].high
+    for i in 0..shown { low = std.num.min<i32>(low, d[i].low); high = std.num.max<i32>(high, d[i].high) }
+    let all = std.num.max<i32>(high - low, 10)
+    for i in 0..shown {
+        let y = 241 + i.to_i32() * 27
+        put(s, 17, y, 110, if i == 0 { smooth.t("Today") } else { day_name(d[i].day) }, 13, smooth.REGULAR, WHITE)
+        sky_picture(s.lay.panel + 143, y, 22, d[i].code, true)
+        put_end(s, 200, y, 40, warm(s, d[i].low), 13, smooth.REGULAR, SOFT)
+        put_end(s, 382, y, 40, warm(s, d[i].high), 13, smooth.SEMIBOLD, WHITE)
+        block(s, 208, y - 2, 134, 5, 2, 0x24FFFFFF)
+        let (from, to) = sky_line(d[i], low, all)
+        block(s, 208 + from, y - 2, to - from, 5, 2, between(s.accent, 0xFFF59E0B, (from + to) * 1000 / 268))
+    }
+}
+
+/// Where the line of a day begins and ends, on a track of 134 points.
+pub fn sky_line(d: SkyDay, low: i32, all: i32) -> (i32, i32) {
+    let from = std.num.clamp<i32>((d.low - low) * 134 / all, 0, 126)
+    (from, std.num.clamp<i32>((d.high - low) * 134 / all, from + 8, 134))
+}

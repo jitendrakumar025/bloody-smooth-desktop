@@ -1,0 +1,935 @@
+/// The task manager: what it knows, and what clicks and keys do. `tasks_draw.blood` puts it on the screen.
+namespace smooth.tasks
+
+const NONE: i32 = -1
+
+pub struct Proc {
+    pid: str, created: str, session: str
+    /// Processor and graphics card in tenths of a percent, memory in bytes, disk in bytes a second.
+    cpu: u64, mem: u64, disk: u64, gpu: u64
+    threads: u64, handles: u64
+    /// a with a window, b in the background, w a part of Windows.
+    kind: str
+    asleep: bool
+    parent: str, user: str, exe: str, about: str, path: str
+}
+
+/// A thing with a graph: the processor, the memory, a disk, a network or a graphics card.
+pub struct Meter {
+    key: str, name: str, line: str, second: str = "", about: str = "", color: u32
+    /// The last minute, the newest at the end: tenths of a percent, or KB a second for a network.
+    points: Vec<i32> = []
+    network: bool = false
+    facts: Vec<(str, str)> = []
+}
+
+@derive(Copy, Eq)
+pub enum Look { Head, Item, Child }
+
+/// A line of a list, whatever the page is.
+pub struct Row {
+    look: Look
+    /// What the line stands for, so that it stays marked when the list is sorted anew.
+    key: str
+    icon: str = ""
+    cells: Vec<str>
+    /// How strongly each cell is coloured, from 0 to 100.
+    heat: Vec<i32> = []
+    /// Whether what is inside is shown (1) or not (0), or NONE when there is nothing inside.
+    unfolded: i32 = -1
+    procs: Vec<u64> = []
+}
+
+pub struct Start { place: str, name: str, on: bool, about: str, maker: str, file: str }
+pub struct Service { name: str, about: str, state: str, pid: str, how: str }
+pub struct User { session: str, name: str, state: str }
+/// What a program used over some days: milliseconds of the processor, bytes on disks, and the most memory at one time.
+pub struct Used { path: str, name: str, cpu: u64, disk: u64, most: u64 }
+/// What a program keeps after a restart. The bar applies it. The kinds: p priority a, e efficiency mode, c half of the
+/// cores, l a lower priority and t a note when it uses more than a percent of the processor for b seconds.
+pub struct Rule { kind: str, a: u64, b: u64, exe: str }
+
+@derive(Copy, Eq)
+pub enum Hit { Nothing, Page { i: i32 }, Search, Action, Head { i: i32 }, Row { i: i32 }, Fold { i: i32 }, Meter { i: i32 }, Thumb }
+
+pub struct State {
+    w: i32 = 960
+    h: i32 = 620
+    page: i32 = 0
+    query: str = ""
+    procs: Vec<Proc> = []
+    meters: Vec<Meter> = []
+    users: Vec<User> = []
+    starts: Vec<Start> = []
+    services: Vec<Service> = []
+    history: Vec<Used> = []
+    rules: Vec<Rule> = []
+    /// How many days of the history are shown, whether it is kept at all, and whether it is read again at the next tick.
+    days: i32 = 7
+    kept: bool = true
+    soon: bool = false
+    /// Key and name of the installed apps, asked for when the startup page first needs them.
+    apps: Vec<(str, str)> = []
+    asked: bool = false
+    rows: Vec<Row> = []
+    /// The column each page is sorted by, and whether the other way round.
+    by: Vec<i32> = [1, 0, 1, 0, 0, 0, 0, 0]
+    turned: Vec<bool> = [false, false, false, false, false, false, false, false]
+    unfolded: Vec<str> = []
+    picked: str = ""
+    meter: i32 = 0
+    top: i32 = 0
+    side_top: i32 = 0
+    hot: Hit = .Nothing
+    held: i32 = -1
+    note: str = ""
+    note_left: u32 = 0
+    ticks: u64 = 0
+    cpu: u64 = 0
+    mem: (u64, u64) = no_memory()
+    count: str = ""
+}
+fn no_memory() -> (u64, u64) { (0, 1) }
+
+pub const PROCESSES: i32 = 0
+pub const PERFORMANCE: i32 = 1
+pub const HISTORY: i32 = 2
+pub const STARTUP: i32 = 3
+pub const USERS: i32 = 4
+pub const DETAILS: i32 = 5
+pub const SERVICES: i32 = 6
+pub const RULES: i32 = 7
+pub const PAGES: i32 = 8
+
+pub const RAIL: i32 = 56
+pub const TITLE: i32 = 60
+pub const HEADS: i32 = 40
+pub const LIST: i32 = 100
+pub const ROW: i32 = 30
+pub const FOOT: i32 = 28
+pub const METERS: i32 = 264
+pub const METER: i32 = 72
+
+/// The columns of a page: title, width, and whether figures stand at the right. The first takes the room that is left.
+pub fn columns(page: i32) -> Vec<(str, i32, bool)> {
+    let all: Vec<(str, i32, bool)> = match page {
+        PROCESSES => [(smooth.t("Name"), 0, false), ("CPU", 84, true), (smooth.t("Memory"), 104, true), (smooth.t("Disk"), 104, true), ("GPU", 84, true)]
+        HISTORY => [(smooth.t("Name"), 0, false), (smooth.t("CPU time"), 110, true), (smooth.t("Disk"), 110, true), (smooth.t("Most memory"), 124, true)]
+        RULES => [(smooth.t("Program"), 0, false), (smooth.t("Rule"), 380, false), (smooth.t("Running now"), 110, true)]
+        STARTUP => [(smooth.t("Name"), 0, false), (smooth.t("Publisher"), 230, false), (smooth.t("Starts with"), 130, false), (smooth.t("State"), 100, false)]
+        USERS => [(smooth.t("User"), 0, false), (smooth.t("State"), 130, false), (smooth.t("Processes"), 104, true), ("CPU", 84, true), (smooth.t("Memory"), 110, true)]
+        DETAILS => [(smooth.t("Name"), 0, false), ("PID", 70, true), (smooth.t("State"), 92, false), (smooth.t("User"), 110, false), ("CPU", 66, true), (smooth.t("Memory"), 92, true), (smooth.t("Threads"), 72, true), (smooth.t("Handles"), 76, true)]
+        SERVICES => [(smooth.t("Name"), 0, false), (smooth.t("Description"), 300, false), ("PID", 70, true), (smooth.t("State"), 92, false), (smooth.t("Starts"), 104, false)]
+        _ => []
+    }
+    move all
+}
+
+fn figure(s: str) -> u64 { std.num.parse_u64(s) ?? 0 }
+fn lower(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() { let b = s.byte(i); out.push_byte(if b >= 'A' && b <= 'Z' { b + 32 } else { b }) }
+    out.to_str() ?? s.clone()
+}
+
+/// "3.4%" of tenths.
+pub fn tenths(v: u64) -> str { smooth.tr("{0}.{1}%", ["${v / 10}", "${v % 10}"]) }
+/// "123.4 MB", and GB from 10 on.
+pub fn megas(bytes: u64) -> str {
+    let t = bytes / 1024 * 10 / 1024
+    if t >= 102400 { let g = t / 1024; return smooth.tr("{0}.{1} GB", ["${g / 10}", "${g % 10}"]) }
+    smooth.tr("{0}.{1} MB", ["${t / 10}", "${t % 10}"])
+}
+/// Bytes a second as bits a second, as networks are measured.
+pub fn bits(bytes: u64) -> str {
+    let k = bytes * 8 / 100
+    if k >= 10000000 { return smooth.tr("{0}.{1} Gbps", ["${k / 10000000}", "${k % 10000000 / 1000000}"]) }
+    if k >= 10000 { return smooth.tr("{0}.{1} Mbps", ["${k / 10000}", "${k % 10000 / 1000}"]) }
+    smooth.tr("{0}.{1} Kbps", ["${k / 10}", "${k % 10}"])
+}
+fn two(n: u64) -> str { if n < 10 { "0${n}" } else { "${n}" } }
+pub fn span(seconds: u64) -> str {
+    "${seconds / 86400}:${two(seconds / 3600 % 24)}:${two(seconds / 60 % 60)}:${two(seconds % 60)}"
+}
+
+/// "1:02:03" of milliseconds.
+pub fn hours(ms: u64) -> str { let s = ms / 1000; "${s / 3600}:${two(s / 60 % 60)}:${two(s % 60)}" }
+
+pub fn parse_proc(f: Vec<str>) -> Proc {
+    Proc { pid: f[1].clone(), created: f[2].clone(), session: f[3].clone(), cpu: figure(f[4]), mem: figure(f[5]), disk: figure(f[6]), gpu: figure(f[7]), threads: figure(f[8]), handles: figure(f[9]),
+        kind: f[10].clone(), asleep: f[11] == "1", parent: f[12].clone(), user: f[13].clone(), exe: f[14].clone(), about: f[15].clone(), path: f[16].clone() }
+}
+
+/// Puts a value at the end of a meter's minute, and makes the meter when there is none yet.
+fn measure(mut old: Vec<Meter>, m: Meter, value: i32) -> Meter {
+    let points: Vec<i32> = []
+    for o in old { if o.key == m.key { for p in o.points { points.push(p) } } }
+    points.push(value)
+    while points.len() > 61 { let _ = points.remove(0) ?? 0 }
+    Meter { key: m.key.clone(), name: m.name.clone(), line: m.line.clone(), second: m.second.clone(), about: m.about.clone(), color: m.color, points: points, network: m.network, facts: m.facts.clone() }
+}
+
+/// Takes in the lines of `sb_tasks_news`.
+pub fn take(mut s: State, text: str) {
+    let procs: Vec<Proc> = []
+    let users: Vec<User> = []
+    let meters: Vec<Meter> = []
+    let about: Vec<str> = ["i", "", "0", "0", "0"]
+    for l in text.lines() { let f = l.split("\t"); if f[0] == "i" && f.len() == 5 { about = []; for x in f { about.push(x.clone()) } } }
+    let card: u64 = 0
+    for l in text.lines() {
+        let f = l.split("\t")
+        let kind: str = f[0].clone()
+        if kind == "p" && f.len() == 17 {
+            let g: Vec<str> = []
+            for x in f { g.push(x.clone()) }
+            procs.push(parse_proc(g))
+        }
+        else if kind == "u" && f.len() == 4 { users.push(User { session: f[1].clone(), name: f[2].clone(), state: f[3].clone() }) }
+        else if kind == "s" && f.len() == 14 {
+            s.cpu = figure(f[1])
+            s.mem = (figure(f[7]), std.num.max<u64>(figure(f[8]), 1))
+            s.count = f[3].clone()
+            let mhz = figure(f[2])
+            let speed = smooth.tr("{0}.{1}{2} GHz", ["${mhz / 1000}", "${mhz % 1000 / 100}", "${mhz % 100 / 10}"])
+            let base = figure(about[2])
+            let facts: Vec<(str, str)> = [(smooth.t("Utilization"), tenths(s.cpu)), (smooth.t("Speed"), speed.clone()), (smooth.t("Processes"), f[3].clone()), (smooth.t("Threads"), f[4].clone()), (smooth.t("Handles"), f[5].clone()), (smooth.t("Up time"), span(figure(f[6]))),
+                (smooth.t("Base speed"), smooth.tr("{0}.{1}{2} GHz", ["${base / 1000}", "${base % 1000 / 100}", "${base % 100 / 10}"])), (smooth.t("Cores"), about[3].clone()), (smooth.t("Logical processors"), about[4].clone())]
+            meters.push(measure(mut s.meters, Meter { key: "cpu", name: "CPU", line: "${smooth.pct("${s.cpu / 10}")}  ${speed}", about: about[1].clone(), color: 0xFF2E8BF0, facts: facts }, s.cpu.to_i32()))
+            let share = s.mem.0 / 1024 * 1000 / (s.mem.1 / 1024 + 1)
+            let more: Vec<(str, str)> = [(smooth.t("In use"), megas(s.mem.0)), (smooth.t("Available"), megas(s.mem.1 - std.num.min<u64>(s.mem.0, s.mem.1))), (smooth.t("Committed"), smooth.tr("{0} of {1}", ["${megas(figure(f[9]))}", "${megas(figure(f[10]))}"])), (smooth.t("Cached"), megas(figure(f[11]))), (smooth.t("Paged pool"), megas(figure(f[12]))), (smooth.t("Non-paged pool"), megas(figure(f[13])))]
+            meters.push(measure(mut s.meters, Meter { key: "mem", name: smooth.t("Memory"), line: smooth.tr("{0} of {1} ({2})", ["${megas(s.mem.0)}", "${megas(s.mem.1)}", smooth.pct("${share / 10}")]), about: megas(s.mem.1), color: 0xFF7A6FE0, facts: more }, share.to_i32()))
+        }
+        else if kind == "d" && f.len() == 5 {
+            // "0 C: D:" is disk 0 with these drives.
+            let gap = f[1].find(" ") ?? f[1].len()
+            let name = if gap < f[1].len() { smooth.tr("Disk {0} ({1})", ["${f[1][0..gap].clone()}", "${f[1][gap + 1..f[1].len()].clone()}"]) } else { smooth.tr("Disk {0}", ["${f[1]}"]) }
+            let v = figure(f[2])
+            let facts: Vec<(str, str)> = [(smooth.t("Active time"), tenths(v)), (smooth.t("Read"), smooth.tr("{0}/s", [megas(figure(f[3]))])), (smooth.t("Write"), smooth.tr("{0}/s", [megas(figure(f[4]))]))]
+            meters.push(measure(mut s.meters, Meter { key: "d${f[1]}", name: name, line: smooth.pct("${v / 10}"), color: 0xFF35B95A, facts: facts }, v.to_i32()))
+        }
+        else if kind == "n" && f.len() == 6 {
+            let (down, up) = (figure(f[3]), figure(f[4]))
+            let facts: Vec<(str, str)> = [(smooth.t("Receive"), bits(down)), (smooth.t("Send"), bits(up)), (smooth.t("Link speed"), bits(figure(f[5]) / 8))]
+            meters.push(measure(mut s.meters, Meter { key: "n${f[1]}", name: f[1].clone(), line: "S: ${bits(up)}", second: "R: ${bits(down)}", about: f[2].clone(), color: 0xFFE79A2B, network: true, facts: facts }, std.num.min<u64>((down + up) / 1024, 100000000).to_i32()))
+        }
+        else if kind == "g" && f.len() == 5 {
+            let v = figure(f[2])
+            let facts: Vec<(str, str)> = [(smooth.t("Utilization"), tenths(v)), (smooth.t("Memory"), smooth.tr("{0} of {1}", ["${megas(figure(f[3]))}", "${megas(figure(f[4]))}"]))]
+            meters.push(measure(mut s.meters, Meter { key: "g${f[1]}${card}", name: smooth.tr("GPU {0}", ["${card}"]), line: smooth.pct("${v / 10}"), about: f[1].clone(), color: 0xFFB565E0, facts: facts }, v.to_i32()))
+            card += 1
+        }
+    }
+    if procs.is_empty() { return }
+    s.procs = move procs
+    s.users = move users
+    s.meters = move meters
+    s.meter = std.num.clamp<i32>(s.meter, 0, std.num.max<i32>(s.meters.len().to_i32() - 1, 0))
+}
+
+fn name_of(p: Proc) -> str { if p.about.is_empty() { p.exe.clone() } else { p.about.clone() } }
+
+fn warm(v: u64, full: u64) -> i32 {
+    if v == 0 { return 0 }
+    std.num.min<u64>(8 + v * 92 / std.num.max<u64>(full, 1), 100).to_i32()
+}
+
+fn proc_cells(name: str, cpu: u64, mem: u64, disk: u64, gpu: u64) -> Vec<str> {
+    [name.clone(), tenths(cpu), megas(mem), if disk < 52429 { smooth.t("0 MB/s") } else { smooth.tr("{0}/s", [megas(disk)]) }, tenths(gpu)]
+}
+fn proc_heat(cpu: u64, mem: u64, disk: u64, gpu: u64) -> Vec<i32> { [0, warm(cpu, 500), warm(mem, 2147483648), if disk < 52429 { 0 } else { warm(disk, 52428800) }, warm(gpu, 500)] }
+
+fn less(a: str, b: str) -> std.Ordering { let (x, y) = (lower(a), lower(b)); if x < y { .Less } else if x > y { .Greater } else { .Equal } }
+fn more_first(a: u64, b: u64) -> std.Ordering { if a > b { .Less } else if a < b { .Greater } else { .Equal } }
+fn swap(o: std.Ordering, turned: bool) -> std.Ordering { if !turned { return o }; match o { .Less => .Greater, .Greater => .Less, .Equal => .Equal } }
+
+struct Group { key: str, name: str, icon: str, kind: str, cpu: u64, mem: u64, disk: u64, gpu: u64, procs: Vec<u64> }
+
+/// Processes of one program are one group. A program with a window takes its background processes along.
+fn groups(s: State) -> Vec<Group> {
+    let out: Vec<Group> = []
+    let apps: Vec<str> = []
+    for p in s.procs { if p.kind == "a" && !p.path.is_empty() { apps.push(p.path.clone()) } }
+    for i in 0..s.procs.len() {
+        let p = s.procs[i]
+        let kind: str = if p.kind != "a" && !p.path.is_empty() && apps.contains(p.path) { "a" } else { p.kind.clone() }
+        let key = "${kind}${if p.path.is_empty() { p.exe } else { p.path }}"
+        let at: i32 = -1
+        for g in 0..out.len() { if out[g].key == key { at = g.to_i32(); break } }
+        if at < 0 {
+            at = out.len().to_i32()
+            out.push(Group { key: key, name: name_of(p), icon: p.path.clone(), kind: kind, cpu: 0, mem: 0, disk: 0, gpu: 0, procs: [] })
+        }
+        let g = at.to_u64()
+        out[g].cpu += p.cpu
+        out[g].mem += p.mem
+        out[g].disk += p.disk
+        out[g].gpu = std.num.max<u64>(out[g].gpu, p.gpu)
+        out[g].procs.push(i)
+    }
+    move out
+}
+
+fn fits(q: str, all: Vec<str>) -> bool {
+    if q.is_empty() { return true }
+    for a in all { if lower(a).contains(q) { return true } }
+    false
+}
+
+/// Fills the list of the page that is shown.
+pub fn fill(mut s: State) {
+    let q = lower(s.query.trim().clone())
+    let by = s.by[s.page.to_u64()]
+    let turned = s.turned[s.page.to_u64()]
+    let rows: Vec<Row> = []
+    if s.page == PROCESSES {
+        let all = groups(s)
+        all.sort_by({ a, b => {
+            let o = if by == 1 { more_first(a.cpu, b.cpu) } else if by == 2 { more_first(a.mem, b.mem) } else if by == 3 { more_first(a.disk, b.disk) } else if by == 4 { more_first(a.gpu, b.gpu) } else { less(a.name, b.name) }
+            let first = swap(o, turned)
+            if first == .Equal { less(a.name, b.name) } else { first }
+        } })
+        for part in [("a", smooth.t("Apps")), ("b", smooth.t("Background processes")), ("w", smooth.t("Windows processes"))] {
+            let inside: Vec<Row> = []
+            let n: u64 = 0
+            for g in all {
+                if g.kind != part.0 { continue }
+                let p = s.procs[g.procs[0]]
+                if !fits(q, [g.name.clone(), p.exe.clone(), if g.procs.len() == 1 { p.pid.clone() } else { "" }]) { continue }
+                n += 1
+                let many = g.procs.len() > 1
+                let open = many && s.unfolded.contains(g.key)
+                inside.push(Row { look: .Item, key: g.key.clone(), icon: g.icon.clone(), cells: proc_cells(if many { "${g.name} (${g.procs.len()})" } else { g.name.clone() }, g.cpu, g.mem, g.disk, g.gpu), heat: proc_heat(g.cpu, g.mem, g.disk, g.gpu), unfolded: if !many { NONE } else if open { 1 } else { 0 }, procs: g.procs.clone() })
+                if !open { continue }
+                for i in g.procs {
+                    let c = s.procs[i]
+                    inside.push(Row { look: .Child, key: "p${c.pid} ${c.created}", cells: proc_cells("${c.exe}  ·  ${c.pid}", c.cpu, c.mem, c.disk, c.gpu), heat: proc_heat(c.cpu, c.mem, c.disk, c.gpu), procs: [i] })
+                }
+            }
+            if n == 0 { continue }
+            rows.push(Row { look: .Head, key: "", cells: ["${part.1} (${n})"] })
+            for r in inside { rows.push(r.clone()) }
+        }
+    }
+    if s.page == DETAILS {
+        let order: Vec<u64> = []
+        for i in 0..s.procs.len() { let p = s.procs[i]; if fits(q, [p.exe.clone(), p.about.clone(), p.pid.clone(), p.user.clone()]) { order.push(i) } }
+        let v = s.procs
+        order.sort_by({ a, b => {
+            let x = v[a]
+            let y = v[b]
+            let o = if by == 1 { more_first(figure(y.pid), figure(x.pid)) } else if by == 2 { more_first(if x.asleep { 1 } else { 0 }, if y.asleep { 1 } else { 0 }) } else if by == 3 { less(x.user, y.user) } else if by == 4 { more_first(x.cpu, y.cpu) } else if by == 5 { more_first(x.mem, y.mem) } else if by == 6 { more_first(x.threads, y.threads) } else if by == 7 { more_first(x.handles, y.handles) } else { less(x.exe, y.exe) }
+            let first = swap(o, turned)
+            if first == .Equal { more_first(figure(y.pid), figure(x.pid)) } else { first }
+        } })
+        for i in order {
+            let p = s.procs[i]
+            rows.push(Row { look: .Item, key: "p${p.pid} ${p.created}", icon: p.path.clone(), cells: [p.exe.clone(), p.pid.clone(), if p.asleep { smooth.t("Suspended") } else { smooth.t("Running") }, p.user.clone(), tenths(p.cpu), megas(p.mem), "${p.threads}", "${p.handles}"], procs: [i] })
+        }
+    }
+    if s.page == USERS {
+        for u in s.users {
+            let (n, cpu, mem) = (0u64, 0u64, 0u64)
+            for p in s.procs { if p.session == u.session { n += 1; cpu += p.cpu; mem += p.mem } }
+            if fits(q, [u.name.clone()]) { rows.push(Row { look: .Item, key: "u${u.session}", cells: [u.name.clone(), u.state.clone(), "${n}", tenths(cpu), megas(mem)] }) }
+        }
+    }
+    if s.page == STARTUP {
+        for i in 0..s.starts.len() {
+            let a = s.starts[i]
+            let title: str = a.about.clone()
+            let icon: str = a.file.clone()
+            if a.place == "x" {
+                // The name is that of the package and of its task. The app is known by the package, too.
+                let start = "shell:AppsFolder\\${a.name[0..a.name.find("\\") ?? a.name.len()].clone()}!"
+                for p in s.apps { if p.0.starts_with(start) { icon = p.0.clone(); title = p.1.clone(); break } }
+            }
+            if !fits(q, [title.clone(), a.name.clone(), a.maker.clone()]) { continue }
+            let from = if a.place == "f" || a.place == "c" { smooth.t("Startup folder") } else if a.place == "x" { smooth.t("Store app") } else { smooth.t("Registry") }
+            rows.push(Row { look: .Item, key: "${a.place} ${a.name}", icon: icon, cells: [title, a.maker.clone(), from.clone(), if a.on { smooth.t("Enabled") } else { smooth.t("Disabled") }], procs: [i] })
+        }
+        sort_text(mut rows, by, turned)
+    }
+    if s.page == SERVICES {
+        for i in 0..s.services.len() {
+            let a = s.services[i]
+            if !fits(q, [a.name.clone(), a.about.clone(), a.pid.clone()]) { continue }
+            rows.push(Row { look: .Item, key: "s${a.name}", cells: [a.name.clone(), a.about.clone(), if a.pid == "0" { "" } else { a.pid.clone() }, if a.state == "1" { smooth.t("Running") } else if a.state == "0" { smooth.t("Stopped@service") } else { smooth.t("Changing") }, a.how.clone()], procs: [i] })
+        }
+        sort_text(mut rows, by, turned)
+    }
+    if s.page == HISTORY {
+        let order: Vec<u64> = []
+        let (cpu, disk, most) = (1u64, 1u64, 1u64)
+        for i in 0..s.history.len() {
+            let u = s.history[i]
+            cpu = std.num.max<u64>(cpu, u.cpu); disk = std.num.max<u64>(disk, u.disk); most = std.num.max<u64>(most, u.most)
+            if fits(q, [u.name.clone(), u.path.clone()]) { order.push(i) }
+        }
+        let v = s.history
+        order.sort_by({ a, b => {
+            let x = v[a]
+            let y = v[b]
+            let o = if by == 1 { more_first(x.cpu, y.cpu) } else if by == 2 { more_first(x.disk, y.disk) } else if by == 3 { more_first(x.most, y.most) } else { less(x.name, y.name) }
+            let first = swap(o, turned)
+            if first == .Equal { less(x.path, y.path) } else { first }
+        } })
+        for i in order {
+            let u = s.history[i]
+            rows.push(Row { look: .Item, key: "h${u.path}", icon: u.path.clone(), cells: [u.name.clone(), hours(u.cpu), megas(u.disk), megas(u.most)], heat: [0, warm(u.cpu, cpu), warm(u.disk, disk), warm(u.most, most)], procs: [i] })
+        }
+    }
+    if s.page == RULES {
+        for i in 0..s.rules.len() {
+            let r = s.rules[i]
+            let n: u64 = 0
+            let icon: str = ""
+            for p in s.procs { if lower(p.exe) == lower(r.exe) { n += 1; if icon.is_empty() { icon = p.path.clone() } } }
+            if fits(q, [r.exe.clone(), rule_text(r)]) { rows.push(Row { look: .Item, key: "r${r.kind}${lower(r.exe)}", icon: icon, cells: [r.exe.clone(), rule_text(r), "${n}"], procs: [i] }) }
+        }
+        sort_text(mut rows, by, turned)
+    }
+    s.rows = move rows
+    s.top = std.num.clamp<i32>(s.top, 0, furthest(s))
+}
+
+// ---- Rules ----
+
+fn level_name(a: u64) -> str { [smooth.t("low"), smooth.t("below normal"), smooth.t("normal"), smooth.t("above normal"), smooth.t("high")][std.num.min<u64>(a, 4)].clone() }
+
+pub fn rule_text(r: Rule) -> str {
+    if r.kind == "p" { return smooth.tr("Always {0} priority", ["${level_name(r.a)}"]) }
+    if r.kind == "e" { return smooth.t("Always in efficiency mode") }
+    if r.kind == "c" { return smooth.t("Only half of the cores") }
+    smooth.tr("{0} when over {1} CPU for {2} s", ["${if r.kind == "l" { smooth.t("Lower priority") } else { smooth.t("Tell me") }}", smooth.pct("${r.a}"), "${r.b}"])
+}
+
+/// Reads and writes the file with the rules: "kind a b", a tab, and the name of the program file.
+pub fn parse_rules(text: str) -> Vec<Rule> {
+    let out: Vec<Rule> = []
+    let kinds: Vec<str> = ["p", "e", "c", "l", "t"]
+    for l in text.lines() {
+        let f = l.split("\t")
+        if f.len() != 2 || f[1].is_empty() { continue }
+        let w = f[0].split(" ")
+        if w.len() == 3 && kinds.contains(w[0]) { out.push(Rule { kind: w[0].clone(), a: figure(w[1]), b: figure(w[2]), exe: f[1].clone() }) }
+    }
+    move out
+}
+pub fn rules_text(all: Vec<Rule>) -> str {
+    let out: Vec<str> = []
+    for r in all { out.push("${r.kind} ${r.a} ${r.b}\t${r.exe}\n") }
+    std.text.join(out, "")
+}
+
+/// The place of a program's rule of one kind, or NONE.
+pub fn rule_at(all: Vec<Rule>, kind: str, exe: str) -> i32 {
+    for i in 0..all.len() { if all[i].kind == kind && lower(all[i].exe) == lower(exe) { return i.to_i32() } }
+    NONE
+}
+
+/// A program has one rule of each kind, so a new one takes the place of the old one.
+pub fn put_rule(mut all: Vec<Rule>, r: Rule) {
+    let i = rule_at(all, r.kind, r.exe)
+    if i >= 0 { let _ = all.remove(i.to_u64()) ?? return }
+    all.push(Rule { kind: r.kind.clone(), a: r.a, b: r.b, exe: r.exe.clone() })
+}
+
+pub fn parse_history(text: str) -> Vec<Used> {
+    let out: Vec<Used> = []
+    for l in text.lines() {
+        let f = l.split("\t")
+        if f.len() == 5 { out.push(Used { path: f[0].clone(), name: f[1].clone(), cpu: figure(f[2]), disk: figure(f[3]), most: figure(f[4]) }) }
+    }
+    move out
+}
+
+fn sort_text(mut rows: Vec<Row>, by: i32, turned: bool) {
+    let c = by.to_u64()
+    rows.sort_by({ a, b => {
+        let figures = std.num.parse_u64(a.cells[c]) ?? 0
+        let others = std.num.parse_u64(b.cells[c]) ?? 0
+        let o = if figures != others { more_first(others, figures) } else { less(a.cells[c], b.cells[c]) }
+        let first = swap(o, turned)
+        if first == .Equal { less(a.cells[0], b.cells[0]) } else { first }
+    } })
+}
+
+// ---- Places ----
+
+pub fn list_height(s: State) -> i32 { s.h - LIST - FOOT }
+pub fn furthest(s: State) -> i32 { std.num.max<i32>(s.rows.len().to_i32() * ROW + 8 - list_height(s), 0) }
+
+/// Where the columns begin and end.
+pub fn edges(s: State) -> Vec<(i32, i32)> {
+    let all = columns(s.page)
+    let rest: i32 = s.w - RAIL - 32
+    for c in all { rest -= c.1 }
+    let out: Vec<(i32, i32)> = []
+    let x = RAIL + 12
+    for i in 0..all.len() { let w = if i == 0 { rest } else { all[i].1 }; out.push((x, w)); x += w }
+    move out
+}
+
+/// Where the thumb of the scroll bar is, and how high. Nothing when all has room.
+pub fn thumb(s: State) -> (i32, i32) {
+    let (v, way) = (list_height(s), furthest(s))
+    if way == 0 { return (0, 0) }
+    let h = std.num.max<i32>(v * v / (v + way), 32)
+    (LIST + s.top * (v - h) / way, h)
+}
+
+pub fn at(s: State, x: i32, y: i32) -> Hit {
+    if x < 0 { return .Nothing }
+    if x < RAIL { let i = (y - 12) / 44; return if y >= 12 && i < PAGES { .Page { i: i } } else { .Nothing } }
+    if y < TITLE {
+        if s.page == PERFORMANCE { return .Nothing }
+        if x >= s.w - 132 && x < s.w - 16 && y >= 14 && y < 46 { return .Action }
+        return .Nothing
+    }
+    if s.page == PERFORMANCE {
+        let i = (y - TITLE - 6 + s.side_top) / METER
+        return if x < RAIL + METERS && i < s.meters.len().to_i32() { .Meter { i: i } } else { .Nothing }
+    }
+    if y < LIST {
+        let e = edges(s)
+        for i in 0..e.len() { if x >= e[i].0 && x < e[i].0 + e[i].1 { return .Head { i: i.to_i32() } } }
+        return .Nothing
+    }
+    if y >= s.h - FOOT { return .Nothing }
+    if x >= s.w - 14 && furthest(s) > 0 { return .Thumb }
+    let i = (y - LIST + s.top) / ROW
+    if i >= s.rows.len().to_i32() { return .Nothing }
+    let r = s.rows[i.to_u64()]
+    if r.look == .Head { return .Nothing }
+    if r.unfolded >= 0 && x < RAIL + 40 { .Fold { i: i } } else { .Row { i: i } }
+}
+
+fn picked_row(s: State) -> i32 {
+    if s.picked.is_empty() { return NONE }
+    for i in 0..s.rows.len() { if s.rows[i].key == s.picked { return i.to_i32() } }
+    NONE
+}
+
+/// What the button at the top does to the marked line, or nothing.
+pub fn action(s: State) -> str {
+    let i = picked_row(s)
+    if s.page == HISTORY { return if s.days == 1 { smooth.t("Today") } else { smooth.tr("Last {0} days", ["${s.days}"]) } }
+    if s.page == RULES { return smooth.t("Delete rule") }
+    if i < 0 { return if s.page == STARTUP { smooth.t("Disable") } else if s.page == SERVICES { smooth.t("Start@run") } else { smooth.t("End task") } }
+    let r = s.rows[i.to_u64()]
+    if s.page == STARTUP { return if s.starts[r.procs[0]].on { smooth.t("Disable") } else { smooth.t("Enable") } }
+    if s.page == SERVICES { return if s.services[r.procs[0]].state == "0" { smooth.t("Start@run") } else { smooth.t("Stop") } }
+    smooth.t("End task")
+}
+
+// ---- What it does ----
+
+fn text_of(buf: Vec<u8>, n: u64) -> str { std.text.from_utf8_slice(buf.view_of()[0..n]) ?? "" }
+fn all_of() needs { smooth.Layer } { smooth.Layer.repaint(0, 5000) }
+
+fn say(mut s: State, note: str) { s.note = note.clone(); s.note_left = 5 }
+
+fn read_starts(mut s: State) needs { smooth.Tasks } {
+    let buf = Vec.filled<u8>(131072, 0u8)
+    let n = smooth.Tasks.startup(mut buf.items.slice_mut(0, 131072))
+    let text = text_of(buf, n)
+    s.starts = []
+    for l in text.lines() {
+        let f = l.split("\t")
+        if f.len() == 6 { s.starts.push(Start { place: f[0].clone(), name: f[1].clone(), on: f[2] == "1", about: f[3].clone(), maker: f[4].clone(), file: f[5].clone() }) }
+    }
+}
+
+fn read_services(mut s: State) needs { smooth.Tasks } {
+    let buf = Vec.filled<u8>(262144, 0u8)
+    let n = smooth.Tasks.services(mut buf.items.slice_mut(0, 262144))
+    let text = text_of(buf, n)
+    s.services = []
+    for l in text.lines() {
+        let f = l.split("\t")
+        if f.len() == 5 { s.services.push(Service { name: f[0].clone(), about: f[1].clone(), state: f[2].clone(), pid: f[3].clone(), how: f[4].clone() }) }
+    }
+}
+
+fn read_history(mut s: State) needs { smooth.Tasks } {
+    let buf = Vec.filled<u8>(400000, 0u8)
+    let n = smooth.Tasks.history(s.days.to_u32(), mut buf.items.slice_mut(0, 400000))
+    s.history = parse_history(text_of(buf, n))
+}
+
+fn read_rules(mut s: State) needs { smooth.Shell } {
+    let buf = Vec.filled<u8>(65536, 0u8)
+    let n = smooth.Shell.recall(6, mut buf.items.slice_mut(0, 65536))
+    s.rules = parse_rules(text_of(buf, n))
+}
+
+/// Writes the rules down. The bar hears of it at once, if it runs.
+fn keep_rules(mut s: State, note: str) needs { smooth.Shell, smooth.Tasks, smooth.Layer } {
+    smooth.Shell.remember(6, std.bytes.of_str(rules_text(s.rules)))
+    say(mut s, if smooth.Tasks.ring() == 1 { note.clone() } else { smooth.tr("{0}. Rules work while Bloody Smooth runs", ["${note}"]) })
+    fill(mut s)
+    all_of()
+}
+
+/// Adds a rule, or takes it away when there is one of its kind.
+fn turn_rule(mut s: State, kind: str, a: u64, b: u64, exe: str) needs { smooth.Shell, smooth.Tasks, smooth.Layer } {
+    read_rules(mut s)
+    let i = rule_at(s.rules, kind, exe)
+    if i >= 0 { let _ = s.rules.remove(i.to_u64()) ?? return; keep_rules(mut s, smooth.tr("Rule deleted: {0}", ["${exe}"])); return }
+    let r = Rule { kind: kind.clone(), a: a, b: b, exe: exe.clone() }
+    put_rule(mut s.rules, r)
+    keep_rules(mut s, smooth.tr("Rule added: {0}, {1}", ["${exe}", rule_text(r)]))
+}
+
+fn choose_days(mut s: State) needs { smooth.Tasks, smooth.Layer } {
+    let lines: Vec<str> = []
+    let spans: Vec<(i32, str)> = [(1, smooth.t("Today")), (7, smooth.t("Last 7 days")), (30, smooth.t("Last 30 days"))]
+    for d in spans { lines.push(if s.days == d.0 { "\u{2}${d.1}" } else { d.1.clone() }) }
+    let got = smooth.Layer.menu(std.bytes.of_str(std.text.join(lines, "\n")), s.w - 132, 48)
+    if got < 1 || got > 3 { return }
+    s.days = spans[got.to_u64() - 1].0
+    read_history(mut s)
+    s.top = 0
+    fill(mut s)
+    all_of()
+}
+
+fn news(mut s: State) needs { smooth.Tasks, smooth.Layer } {
+    let buf = Vec.filled<u8>(400000, 0u8)
+    let n = smooth.Tasks.news(mut buf.items.slice_mut(0, 400000))
+    if n == 0 { return }
+    let text = text_of(buf, n)
+    take(mut s, text)
+    fill(mut s)
+    all_of()
+}
+
+fn apps(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    let buf = Vec.filled<u8>(400000, 0u8)
+    let n = smooth.Shell.gathered(mut buf.items.slice_mut(0, 400000))
+    let text = text_of(buf, n)
+    for l in text.lines() {
+        let f = l.split("\t")
+        if f.len() == 3 && f[0] == "a" { s.apps.push((f[1].clone(), f[2].clone())) }
+    }
+    fill(mut s)
+    all_of()
+}
+
+fn show_page(mut s: State, i: i32) needs { smooth.Tasks, smooth.Layer, smooth.Shell } {
+    if i == STARTUP && !s.asked { s.asked = true; smooth.Shell.gather(0) }
+    s.page = i
+    s.top = 0
+    s.query = ""
+    s.picked = ""
+    if i == STARTUP { read_starts(mut s) }
+    // The bar writes down what it has in mind, which takes a moment.
+    if i == HISTORY { let _ = smooth.Tasks.ring(); read_history(mut s); s.soon = true }
+    if i == RULES { read_rules(mut s) }
+    if i == SERVICES { read_services(mut s) }
+    fill(mut s)
+    all_of()
+}
+
+/// The processes of a line, one in each line as `sb_tasks_end` wants them.
+fn listed(s: State, r: Row) -> str {
+    let out: Vec<str> = []
+    for i in r.procs { out.push("${s.procs[i].pid} ${s.procs[i].created}") }
+    std.text.join(out, "\n")
+}
+
+/// The processes that were started by these, and those by them.
+pub fn family(procs: Vec<Proc>, first: Vec<u64>) -> Vec<u64> {
+    let all: Vec<u64> = []
+    for i in first { all.push(i) }
+    let k: u64 = 0
+    while k < all.len() {
+        let p = procs[all[k]]
+        // A number is given anew after a process ended, so a child must be younger than its parent.
+        for i in 0..procs.len() { if procs[i].parent == p.pid && figure(procs[i].created) >= figure(p.created) && !all.contains(i) { all.push(i) } }
+        k += 1
+    }
+    move all
+}
+
+fn end_these(mut s: State, list: str, name: str) needs { smooth.Tasks, smooth.Layer } {
+    let got = smooth.Tasks.end(std.bytes.of_str(list))
+    if got == 1 { say(mut s, smooth.tr("Windows did not allow ending all of {0}", ["${name}"])) }
+    else if got == 2 { say(mut s, smooth.tr("Windows needs {0} to run, so it was left alone", ["${name}"])) }
+    smooth.Tasks.ask()
+    all_of()
+}
+
+fn act(mut s: State) needs { smooth.Tasks, smooth.Layer, smooth.Shell } {
+    let i = picked_row(s)
+    if i < 0 { return }
+    let r = s.rows[i.to_u64()].clone()
+    if s.page == PROCESSES || s.page == DETAILS { let list = listed(s, r); end_these(mut s, list, r.cells[0]) }
+    else if s.page == RULES { let a = s.rules[r.procs[0]].clone(); turn_rule(mut s, a.kind, 0, 0, a.exe) }
+    else if s.page == STARTUP {
+        let a = s.starts[r.procs[0]].clone()
+        let got = smooth.Tasks.startup_set(std.bytes.of_str("${a.place} ${a.name}"), if a.on { 0 } else { 1 })
+        if got == 1 { say(mut s, smooth.t("This could not be changed")) } else if got == 2 { say(mut s, smooth.t("Windows changes it as administrator")) }
+        read_starts(mut s)
+        fill(mut s)
+        all_of()
+    } else if s.page == SERVICES {
+        let a = s.services[r.procs[0]].clone()
+        let got = smooth.Tasks.service_do(std.bytes.of_str(a.name), if a.state == "0" { 1 } else { 0 })
+        if got == 1 { say(mut s, smooth.tr("{0} could not be changed", ["${a.name}"])) } else if got == 2 { say(mut s, smooth.t("Windows changes it as administrator")) }
+        read_services(mut s)
+        fill(mut s)
+        all_of()
+    }
+}
+
+fn menu(mut s: State, x: i32, y: i32) needs { smooth.Tasks, smooth.Layer, smooth.Shell, smooth.Files } {
+    let i = picked_row(s)
+    if i < 0 || s.page == USERS { return }
+    let r = s.rows[i.to_u64()].clone()
+    let what = action(s)
+    if s.page == SERVICES { if smooth.Layer.menu(std.bytes.of_str(what), x, y) == 1 { act(mut s) }; return }
+    if s.page == RULES { if smooth.Layer.menu(std.bytes.of_str(what), x, y) == 1 { act(mut s) }; return }
+    if s.page == HISTORY {
+        let u = s.history[r.procs[0]].clone()
+        let got = smooth.Layer.menu(std.bytes.of_str("${smooth.t("Open file location")}\n${smooth.t("Properties")}\n-\n${smooth.t("Forget this program")}\n${smooth.t("Forget all programs")}"), x, y)
+        if got == 1 { smooth.Tasks.find(std.bytes.of_str(u.path)) }
+        else if got == 2 { smooth.Files.properties(std.bytes.of_str(u.path)) }
+        else if got >= 4 {
+            smooth.Tasks.forget(std.bytes.of_str(if got == 4 { u.path } else { "*" }))
+            read_history(mut s)
+            s.soon = true
+            fill(mut s)
+            all_of()
+        }
+        return
+    }
+    let path = if s.page == STARTUP { s.starts[r.procs[0]].file.clone() } else { s.procs[r.procs[0]].path.clone() }
+    let grey = if path.is_empty() { "!" } else { "" }
+    if s.page == STARTUP {
+        let got = smooth.Layer.menu(std.bytes.of_str("${what}\n-\n${grey}${smooth.t("Open file location")}\n${grey}${smooth.t("Properties")}"), x, y)
+        if got == 1 { act(mut s) } else if got == 3 { smooth.Tasks.find(std.bytes.of_str(path)) } else if got == 4 { smooth.Files.properties(std.bytes.of_str(path)) }
+        return
+    }
+    let exe: str = s.procs[r.procs[0]].exe.clone()
+    let list = listed(s, r)
+    read_rules(mut s)
+    let state = smooth.Tasks.state(std.bytes.of_str(list))
+    let asleep = s.procs[r.procs[0]].asleep
+    let lines = proc_menu(s.rules, exe, state, asleep, path.is_empty())
+    let text: Vec<str> = []
+    for l in lines { text.push(l.0.clone()) }
+    let got = smooth.Layer.menu(std.bytes.of_str(std.text.join(text, "\n")), x, y)
+    if got == 0 { return }
+    // The list may have moved on while the menu was open, so what was marked then is used.
+    let what = lines[got.to_u64() - 1].1
+    if what == 1 { end_these(mut s, list, r.cells[0]) }
+    else if what == 2 { let all = family(s.procs, r.procs); end_these(mut s, listed(s, Row { look: .Item, key: "", cells: [], procs: all }), r.cells[0]) }
+    else if what >= 10 && what <= 14 {
+        let bad = smooth.Tasks.urgency(std.bytes.of_str(list), (what - 10).to_u32())
+        if rule_at(s.rules, "p", exe) >= 0 { put_rule(mut s.rules, Rule { kind: "p", a: (what - 10).to_u64(), b: 0, exe: exe.clone() }); keep_rules(mut s, smooth.tr("Rule changed: {0}, always {1} priority", ["${exe}", "${level_name((what - 10).to_u64())}"])) }
+        else { say(mut s, if bad != 0 { smooth.t("Windows did not allow that") } else { smooth.tr("The priority is changed until {0} ends", ["${exe}"]) }) }
+        all_of()
+    }
+    else if what == 15 { turn_rule(mut s, "p", if state & 7 > 4 { 2 } else { (state & 7).to_u64() }, 0, exe) }
+    else if what == 20 { turn_rule(mut s, "l", 25, 60, exe) }
+    else if what == 21 { turn_rule(mut s, "t", 25, 60, exe) }
+    else if what == 22 { turn_rule(mut s, "e", 0, 0, exe) }
+    else if what == 23 { turn_rule(mut s, "c", 0, 0, exe) }
+    else if what >= 30 && what <= 32 {
+        let was = if what == 30 { state & 8 != 0 } else if what == 31 { state & 16 != 0 } else { asleep }
+        let bad = smooth.Tasks.mode(std.bytes.of_str(list), (what - 30).to_u32(), if was { 0 } else { 1 })
+        say(mut s, if bad == 1 { smooth.t("Windows did not allow that") } else if bad == 2 { smooth.tr("{0} was left alone, because it must not stand still", ["${exe}"]) } else if what == 32 { if was { smooth.tr("{0} goes on", ["${exe}"]) } else { smooth.tr("{0} stands still until you choose Resume", ["${exe}"]) } } else if was { smooth.tr("{0} runs as usual again", ["${exe}"]) } else { smooth.tr("This is changed until {0} ends", ["${exe}"]) })
+        smooth.Tasks.ask()
+        all_of()
+    }
+    else if what == 40 { smooth.Tasks.find(std.bytes.of_str(path)) }
+    else if what == 41 { smooth.Shell.launch(std.bytes.of_str("https://www.google.com/search?q=${exe.replace(" ", "+").replace("&", "")}")) }
+    else if what == 42 { smooth.Files.properties(std.bytes.of_str(path)) }
+    else if what == 43 { say(mut s, if smooth.Tasks.command(std.bytes.of_str(list)) == 1 { smooth.t("The command line is on the clipboard") } else { smooth.tr("Windows does not tell the command line of {0}", ["${exe}"]) }); all_of() }
+}
+
+/// The lines of the menu for a process, and what each does. A line with 3 in front opens the lines after it, up to a 4.
+pub fn proc_menu(rules: Vec<Rule>, exe: str, state: u32, asleep: bool, unknown: bool) -> Vec<(str, i32)> {
+    let grey = if unknown { "!" } else { "" }
+    let v: Vec<(str, i32)> = [(smooth.t("End task"), 1), (smooth.t("End with all it started"), 2), ("-", 0), ("\u{3}${smooth.t("Priority")}", 0)]
+    let names = [smooth.t("Low"), smooth.t("Below normal"), smooth.t("Normal"), smooth.t("Above normal"), smooth.t("High")]
+    for i in 0u32..5u32 { v.push((tick(names[i.to_u64()], state & 7 == i), 10 + i.to_i32())) }
+    v.push(("-", 0))
+    // Without a file Windows runs it by itself, and a rule could not reach it.
+    if unknown { v.push(("!${smooth.t("Always keep this priority")}", 0)) } else { v.push((tick(smooth.t("Always keep this priority"), rule_at(rules, "p", exe) >= 0), 15)) }
+    v.push(("\u{4}", 0))
+    if !unknown {
+        v.push(("\u{3}${smooth.t("Rules")}", 0))
+        v.push((tick(smooth.t("Lower the priority when over 25% CPU for 60 s"), rule_at(rules, "l", exe) >= 0), 20))
+        v.push((tick(smooth.t("Tell me when over 25% CPU for 60 s"), rule_at(rules, "t", exe) >= 0), 21))
+        v.push((tick(smooth.t("Always in efficiency mode"), rule_at(rules, "e", exe) >= 0), 22))
+        v.push((tick(smooth.t("Always only half of the cores"), rule_at(rules, "c", exe) >= 0), 23))
+        v.push(("\u{4}", 0))
+    }
+    v.push((tick(smooth.t("Efficiency mode"), state & 8 != 0), 30))
+    v.push((tick(smooth.t("Half of the cores only"), state & 16 != 0), 31))
+    v.push((if asleep { smooth.t("Resume") } else { smooth.t("Suspend") }, 32))
+    v.push(("-", 0))
+    v.push(("${grey}${smooth.t("Open file location")}", 40))
+    v.push((smooth.t("Copy command line"), 43))
+    v.push((smooth.t("Search the web"), 41))
+    v.push(("${grey}${smooth.t("Properties")}", 42))
+    move v
+}
+fn tick(t: str, on: bool) -> str { if on { "\u{2}${t}" } else { t.clone() } }
+
+fn fold(mut s: State, i: i32, to: i32) needs { smooth.Layer } {
+    let r = s.rows[i.to_u64()].clone()
+    if r.unfolded < 0 || r.unfolded == to { return }
+    let all: Vec<str> = []
+    for k in s.unfolded { if k != r.key { all.push(k.clone()) } }
+    if r.unfolded == 0 { all.push(r.key.clone()) }
+    s.unfolded = move all
+    fill(mut s)
+    all_of()
+}
+
+fn click(mut s: State, x: i32, y: i32, how: i32) needs { smooth.Tasks, smooth.Layer, smooth.Shell, smooth.Files } {
+    let hit = at(s, x, y)
+    if how & smooth.MIDDLE != 0 { return }
+    if how & smooth.RIGHT != 0 {
+        if hit is .Row { i } { s.picked = s.rows[i.to_u64()].key.clone(); all_of(); menu(mut s, x, y) }
+        return
+    }
+    match hit {
+        .Page { i } => show_page(mut s, i)
+        .Action => if s.page == HISTORY { choose_days(mut s) } else { act(mut s) }
+        .Meter { i } => { s.meter = i; all_of() }
+        .Head { i } => {
+            let p = s.page.to_u64()
+            s.turned[p] = s.by[p] == i && !s.turned[p]
+            s.by[p] = i
+            s.top = 0
+            fill(mut s)
+            all_of()
+        }
+        .Fold { i } => fold(mut s, i, NONE)
+        .Row { i } => { s.picked = s.rows[i.to_u64()].key.clone(); if how & smooth.DOUBLE != 0 { fold(mut s, i, NONE) }; all_of() }
+        .Thumb => { let (t, h) = thumb(s); s.held = if y >= t && y < t + h { y - t } else { h / 2 }; drag_to(mut s, y) }
+        .Nothing | .Search => { s.picked = ""; all_of() }
+    }
+}
+
+fn drag_to(mut s: State, y: i32) needs { smooth.Layer } {
+    let (_, h) = thumb(s)
+    let way = list_height(s) - h
+    if way > 0 { scroll_to(mut s, (y - s.held - LIST) * furthest(s) / way) }
+}
+
+fn scroll_to(mut s: State, y: i32) needs { smooth.Layer } {
+    let to = std.num.clamp<i32>(y, 0, furthest(s))
+    if to != s.top { s.top = to; all_of() }
+}
+
+/// Marks the next line in a direction and brings it into view.
+fn step(mut s: State, by: i32) needs { smooth.Layer } {
+    let n = s.rows.len().to_i32()
+    if s.page == PERFORMANCE {
+        s.meter = std.num.clamp<i32>(s.meter + by, 0, std.num.max<i32>(s.meters.len().to_i32() - 1, 0))
+        all_of()
+        return
+    }
+    if n == 0 { return }
+    let i = std.num.clamp<i32>(picked_row(s) + by, 0, n - 1)
+    let way: i32 = if by < 0 { -1 } else { 1 }
+    while i >= 0 && i < n && s.rows[i.to_u64()].look == .Head { i += way }
+    if i < 0 || i >= n { return }
+    s.picked = s.rows[i.to_u64()].key.clone()
+    let y = i * ROW
+    if y < s.top + ROW { s.top = std.num.max<i32>(y - ROW, 0) }
+    if y + ROW > s.top + list_height(s) { s.top = y + ROW - list_height(s) }
+    s.top = std.num.clamp<i32>(s.top, 0, furthest(s))
+    all_of()
+}
+
+fn find(mut s: State, q: str) needs { smooth.Layer } {
+    s.query = q.clone()
+    s.top = 0
+    fill(mut s)
+    all_of()
+}
+
+fn key(mut s: State, code: i32, how: i32) needs { smooth.Tasks, smooth.Layer, smooth.Shell } {
+    let page = std.num.max<i32>(list_height(s) / ROW - 1, 1)
+    if how & smooth.CTRL != 0 {
+        if code == 9 { show_page(mut s, (s.page + if how & smooth.SHIFT != 0 { PAGES - 1 } else { 1 }) % PAGES) }
+        else if code >= '1' && code <= '8' { show_page(mut s, code - '1') }
+        else if code == 8 { find(mut s, "") }
+        return
+    }
+    if how & smooth.ALT != 0 { return }
+    if code == 38 { step(mut s, -1) }
+    else if code == 40 { step(mut s, 1) }
+    else if code == 33 { step(mut s, 0 - page) }
+    else if code == 34 { step(mut s, page) }
+    else if code == 36 { step(mut s, -100000) }
+    else if code == 35 { step(mut s, 100000) }
+    else if code == 37 || code == 39 { let i = picked_row(s); if i >= 0 { fold(mut s, i, if code == 39 { 1 } else { 0 }) } }
+    else if code == 46 { act(mut s) }
+    else if code == 116 { smooth.Tasks.ask() }
+    else if code == 8 { if !s.query.is_empty() { let q: str = s.query[0..s.query.floor_char_boundary(s.query.len() - 1)].clone(); find(mut s, q) } }
+    else if code == 27 { if !s.query.is_empty() { find(mut s, "") } else { s.picked = ""; all_of() } }
+}
+
+pub fn run() -> u8 needs { smooth.Tasks, smooth.Layer, smooth.Shell, smooth.Files } {
+    let s = State {}
+    let prefs = smooth.prefs.load()
+    smooth.prefs.resize(prefs)
+    if smooth.Layer.window(std.bytes.of_str("Task Manager"), s.w, s.h, 0) == 0 { return 2 }
+    let _ = smooth.prefs.dress(prefs)
+    smooth.Layer.title(std.bytes.of_str(smooth.t("Task Manager")))
+    s.kept = smooth.prefs.on(prefs, smooth.prefs.HISTORY)
+    s.w = smooth.Layer.width().to_i32()
+    s.h = smooth.Layer.height().to_i32()
+    smooth.Tasks.ask()
+    smooth.Layer.every(1000)
+    loop {
+        match smooth.next() {
+            .Quit => return 0
+            .Look => { let p = smooth.prefs.load(); s.kept = smooth.prefs.on(p, smooth.prefs.HISTORY); let _ = smooth.prefs.dress(p); smooth.Layer.title(std.bytes.of_str(smooth.t("Task Manager"))) }
+            .Paint => draw(s)
+            .Read => smooth.speak(spoken(s))
+            .See { id } => see(mut s, id)
+            .Tick => {
+                s.ticks += 1
+                if s.note_left > 0 { s.note_left -= 1; if s.note_left == 0 { s.note = "" } }
+                // Something that goes on as administrator is done a little later.
+                if s.ticks % 3 == 0 {
+                    if s.page == SERVICES { read_services(mut s) }
+                    if s.page == STARTUP { read_starts(mut s) }
+                }
+                if s.page == HISTORY {
+                    if s.soon || s.ticks % 10 == 1 { read_history(mut s); s.soon = false; fill(mut s); all_of() }
+                    if s.ticks % 10 == 0 { let _ = smooth.Tasks.ring() }
+                }
+                smooth.Tasks.ask()
+            }
+            .News => news(mut s)
+            .Gathered => apps(mut s)
+            .Click { x, y, how } => click(mut s, x, y, how)
+            .Move { x, y, drag } => {
+                if s.held >= 0 && drag { drag_to(mut s, y); continue }
+                let hot = at(s, x, y)
+                if hot != s.hot { s.hot = hot; all_of() }
+            }
+            .Up { .. } => { s.held = NONE }
+            .Leave => { if s.hot != .Nothing { s.hot = .Nothing; all_of() } }
+            .Wheel { by, x } => {
+                if s.page == PERFORMANCE {
+                    if x < RAIL + METERS { s.side_top = std.num.clamp<i32>(s.side_top - by * METER / 120, 0, std.num.max<i32>(s.meters.len().to_i32() * METER + 12 - (s.h - TITLE), 0)); all_of() }
+                } else { scroll_to(mut s, s.top - by * ROW * 3 / 120) }
+            }
+            .Size => { s.w = smooth.Layer.width().to_i32(); s.h = smooth.Layer.height().to_i32(); s.top = std.num.clamp<i32>(s.top, 0, furthest(s)); s.side_top = 0 }
+            .Key { code, how } => key(mut s, code, how)
+            .Char { code } => { if s.page != PERFORMANCE && s.query.len() < 100 && !(s.query.is_empty() && code == ' ') { find(mut s, "${s.query}${smooth.bar.char(code)}") } }
+            _ => {}
+        }
+    }
+}

@@ -1,0 +1,209 @@
+/// What a screen reader is told about the folder window. It follows the same measures as the painting.
+namespace smooth.folder
+
+fn tag(mut v: Vec<smooth.Said>, id: i32, role: u32, state: u32, a: Area, name: str) {
+    v.push(smooth.Said { id: id, role: role, state: state, x: a.x, y: a.y, w: a.w, h: a.h, name: name.clone() })
+}
+fn only_if(on: bool, state: u32) -> u32 { if on { state } else { 0 } }
+fn box(x: i32, y: i32, w: i32, h: i32) -> Area { Area { x, y, w, h } }
+
+/// The part of something that can be seen between two heights, or the state that says that it cannot.
+fn seen(a: Area, top: i32, end: i32) -> (Area, u32) {
+    let y = std.num.max<i32>(a.y, top)
+    let to = std.num.min<i32>(a.y + a.h, end)
+    if to - y < 6 { (box(a.x, a.y, a.w, a.h), smooth.IS_AWAY) } else { (box(a.x, y, a.w, to - y), 0) }
+}
+
+fn tool_name(s: State, id: i32) -> str {
+    if id == NEW && binned(s) { return if picked(s) > 0 { smooth.t("Restore") } else { smooth.t("Restore all") } }
+    [smooth.t("Back"), smooth.t("Forward"), smooth.t("Up@folder"), smooth.t("Refresh"), smooth.t("New@item"), smooth.t("Cut"), smooth.t("Copy"), smooth.t("Paste"), smooth.t("Rename"), smooth.t("Delete"), smooth.t("Open a terminal here"), smooth.t("Search in this folder"), smooth.t("More"), smooth.t("View"), smooth.t("Terminal as administrator"), smooth.t("Details pane"), smooth.t("Sort@button")][id.to_u64()].clone()
+}
+
+/// Everything in the window. `can` says for each tool whether it can be used now, and `text` is the line at the bottom.
+pub fn spoken(s: State, can: Vec<bool>, text: str) -> Vec<smooth.Said> {
+    let v: Vec<smooth.Said> = []
+    // A card over the window is all there is as long as it is open.
+    if s.ask.on { say_ask(s, mut v); return move v }
+    if s.many.on { say_many(s, mut v); return move v }
+    if s.look.kind != 0 { say_look(s, mut v); return move v }
+    say_head(s, can, mut v)
+    say_side(s, mut v)
+    say_list(s, mut v)
+    if paned(s) {
+        let (name, lines) = tells(s)
+        let left = s.w - PANE_W + 16
+        tag(mut v, 800, smooth.AS_GROUP, 0, box(s.w - PANE_W, TOP, PANE_W, s.h - TOP - STATUS), smooth.t("Details"))
+        tag(mut v, 801, smooth.AS_TEXT, smooth.IS_IN, box(left, TOP + 16, PANE_W - 32, 200), name)
+        for i in 0..lines.len() { tag(mut v, 802 + i.to_i32(), smooth.AS_TEXT, smooth.IS_IN, box(left, TOP + 220 + i.to_i32() * 40, PANE_W - 32, 38), "${lines[i].0}, ${lines[i].1}") }
+        if props(s).w > 0 { tag(mut v, 830, smooth.AS_BUTTON, smooth.IS_IN, props(s), smooth.t("Properties")) }
+    }
+    tag(mut v, 2, smooth.AS_TEXT, only_if(!s.note.is_empty(), smooth.IS_LIVE), box(0, s.h - STATUS, s.w, STATUS), text)
+    move v
+}
+
+fn say_head(s: State, can: Vec<bool>, mut v: Vec<smooth.Said>) {
+    let w = tab_width(s)
+    let n = s.tabs.len().to_i32()
+    for i in 0i32..n {
+        let x = 12 + i * w
+        let name = last(s.tabs[i.to_u64()].path)
+        tag(mut v, 200 + i, smooth.AS_BUTTON, 0, box(x + w - 34, TABS, 30, HEAD - TABS), smooth.tr("Close the tab {0}", ["${name}"]))
+        tag(mut v, 100 + i, smooth.AS_TAB, only_if(i.to_u64() == s.tab, smooth.IS_ON), box(x, TABS, w - 34, HEAD - TABS), name)
+        let k = v.len() - 1
+        v[k].at = i + 1
+        v[k].of = n
+    }
+    tag(mut v, 90, smooth.AS_BUTTON, 0, box(12 + n * w, TABS, 40, HEAD - TABS), smooth.t("New tab"))
+    let all = tools(s)
+    for i in 0..all.len() {
+        let t = all[i]
+        let role = if t.id == INFO { smooth.AS_CHECK } else { smooth.AS_BUTTON }
+        tag(mut v, 300 + t.id, role, only_if(!can[i], smooth.IS_OFF) | only_if(t.id == INFO && s.manner.pane, smooth.IS_ON), box(t.x, t.y, t.w, 34), tool_name(s, t.id))
+    }
+    if s.typing != .Filter { tag(mut v, 398, smooth.AS_BUTTON, only_if(path(s).is_empty(), smooth.IS_OFF), search_box(s), if s.filter.is_empty() { smooth.t("Search in this folder") } else { smooth.tr("Search in this folder, {0}", ["${s.filter}"]) }) }
+    if possible_view(s) { for i in 0i32..2 { tag(mut v, 80 + i, smooth.AS_BUTTON, only_if((i == 0 && s.view == DETAILS) || (i == 1 && s.view == LARGE), smooth.IS_ON), switch(s, i), if i == 0 { smooth.t("Details") } else { smooth.t("Large icons") }) } }
+    if s.typing == .Address { return }
+    let a = address_box(s)
+    for i in 0..s.crumbs.len() { let c = s.crumbs[i]; tag(mut v, 400 + i.to_i32(), smooth.AS_BUTTON, 0, box(c.x, a.y, c.w, a.h), smooth.tr("Go to {0}", ["${c.name}"])) }
+    let from = if s.crumbs.is_empty() { a.x } else { let c = s.crumbs[s.crumbs.len() - 1]; c.x + c.w }
+    if a.x + a.w - from > 10 { tag(mut v, 399, smooth.AS_BUTTON, 0, box(from, a.y, a.x + a.w - from, a.h), smooth.tr("Address, {0}", ["${called(s, smooth.t("This PC"))}"])) }
+}
+
+fn say_side(s: State, mut v: Vec<smooth.Said>) {
+    if left(s) == 0 { return }
+    let all = side(s)
+    tag(mut v, 500, smooth.AS_LIST, 0, box(0, TOP, left(s), s.h - TOP - STATUS), smooth.t("Places"))
+    for i in 0..all.len() {
+        let l = all[i]
+        if l.kind == .Rule { continue }
+        let (a, away) = seen(box(6, l.y - s.side_top, left(s) - 18, l.h), TOP, s.h - STATUS)
+        let state = only_if(folds(l.kind), if unfolded(s, l.kind) { smooth.IS_OPEN } else { smooth.IS_SHUT }) | only_if(l.kind != .Map && l.kind != .File && l.kind != .FilesHead && l.path == path(s), smooth.IS_ON)
+        let name = if l.kind != .Drive { l.name.clone() } else {
+            let d = s.drives[l.n]
+            if d.far && d.all == 0 { smooth.tr("{0}, network drive", ["${l.name}"]) } else { smooth.tr("{0}, {1} free of {2}", ["${l.name}", "${size(d.free)}", "${size(d.all)}"]) }
+        }
+        tag(mut v, 501 + i.to_i32(), if l.kind == .FilesHead { smooth.AS_BUTTON } else { smooth.AS_ITEM }, smooth.IS_IN | away | state, a, name)
+        let k = v.len() - 1
+        v[k].key = "${l.name}${l.path}"
+    }
+}
+
+/// An entry with all that its line tells.
+fn entry_name(s: State, e: Entry) -> str {
+    let parts: Vec<str> = [if path(s).is_empty() { e.name.clone() } else { tail(e.name) }]
+    if e.dir && e.type.is_empty() { parts.push(smooth.t("folder")) }
+    for p in [e.type.clone(), e.date.clone(), e.size.clone()] { if !p.is_empty() { parts.push(p.clone()) } }
+    if e.cut { parts.push(smooth.t("cut")) }
+    if e.hidden { parts.push(smooth.t("hidden")) }
+    std.text.join(parts, ", ")
+}
+
+fn say_list(s: State, mut v: Vec<smooth.Said>) {
+    let top = start(s)
+    let end = s.h - STATUS
+    if !tiles(s) && !path(s).is_empty() {
+        let c = columns(s)
+        let titles = [smooth.t("Name"), if binned(s) { smooth.t("Date deleted") } else { smooth.t("Date modified") }, smooth.t("Type"), smooth.t("Size")]
+        let from = [left(s), c.date, c.type, c.size, edge(s) - 18]
+        for i in 0u64..4u64 {
+            if from[i + 1] <= from[i] { continue }
+            let on = (s.by == .Name && i == 0) || (s.by == .Date && i == 1) || (s.by == .Type && i == 2) || (s.by == .Size && i == 3)
+            tag(mut v, 600 + i.to_i32(), smooth.AS_HEADER, 0, box(from[i], TOP, from[i + 1] - from[i], LIST - TOP), if !on { titles[i].clone() } else if s.down { smooth.tr("{0}, sorted down", ["${titles[i]}"]) } else { smooth.tr("{0}, sorted up", ["${titles[i]}"]) })
+        }
+    }
+    let n = rows(s)
+    let here = last(s.tabs[s.tab].path)
+    let name = if n == 0 { "${here}, ${nothing(s)}" } else { here.clone() }
+    tag(mut v, 700, smooth.AS_LIST, only_if(s.at < 0 || s.at >= n, smooth.IS_HERE), box(left(s), top, edge(s) - left(s), end - top), name)
+    let shown = in_sight(s)
+    // The entry that has the keyboard is told of even where it is scrolled away.
+    if s.at >= 0 && s.at < n && !shown.contains(s.at) { shown.push(s.at) }
+    for i in shown {
+        let e = s.entries[i.to_u64()]
+        let (a, away) = seen(place(s, i), top, end)
+        tag(mut v, 100000 + i, smooth.AS_ITEM, smooth.IS_IN | smooth.IS_TWICE | away | only_if(e.picked, smooth.IS_ON) | only_if(s.at == i, smooth.IS_HERE), a, entry_name(s, e))
+        let k = v.len() - 1
+        v[k].key = e.name.clone()
+        v[k].at = i + 1
+        v[k].of = n
+    }
+}
+
+fn say_ask(s: State, mut v: Vec<smooth.Said>) {
+    let n = s.ask.count
+    let title = if s.ask.all { smooth.t("Empty the Recycle Bin?") } else if n == 1 { smooth.t("Delete this item permanently?") } else { smooth.tr("Delete {0} items permanently?", ["${n}"]) }
+    tag(mut v, 900, smooth.AS_GROUP, smooth.IS_HERE, ask_card(s), smooth.tr("{0} {1} will be gone for good. This cannot be undone.", ["${title}", "${if n == 1 { smooth.t("1 item") } else { smooth.tr("{0} items", ["${n}"]) }}"]))
+    tag(mut v, 901, smooth.AS_BUTTON, smooth.IS_IN, ask_button(s, 0), smooth.t("Cancel"))
+    tag(mut v, 902, smooth.AS_BUTTON, smooth.IS_IN, ask_button(s, 1), if s.ask.all { smooth.t("Empty Recycle Bin") } else { smooth.t("Delete permanently") })
+}
+
+fn many_name(i: i32) -> str { [smooth.t("New name. A star stands for the old name, a number sign for a number"), smooth.t("Replace"), smooth.t("Replace with")][i.to_u64()].clone() }
+
+fn many_note(m: Many) -> str {
+    let k = many_count(m)
+    if !m.wrong.is_empty() { m.wrong.clone() } else if k == 0 { smooth.t("Nothing would be different") } else if k == 1 { smooth.t("1 name will be different") } else { smooth.tr("{0} names will be different", ["${k}"]) }
+}
+
+fn say_many(s: State, mut v: Vec<smooth.Said>) {
+    let m = s.many
+    let c = many_card(s)
+    let on = m.wrong.is_empty() && many_count(m) > 0
+    tag(mut v, 910, smooth.AS_GROUP, 0, c, smooth.tr("Rename {0} items", ["${m.old.len()}"]))
+    let texts = [m.pattern.clone(), m.find.clone(), m.put.clone()]
+    // The one that is typed in is a field of Windows and speaks for itself.
+    for i in 0i32..3 {
+        if s.typing == .Many && m.field == i { continue }
+        tag(mut v, 911 + i, smooth.AS_EDIT, smooth.IS_IN, many_field(s, i), many_name(i))
+        let k = v.len() - 1
+        v[k].value = texts[i.to_u64()].clone()
+    }
+    for i in 0..many_rows(s) {
+        let n = (m.top + i).to_u64()
+        if n >= m.new.len() { break }
+        tag(mut v, 930 + i, smooth.AS_TEXT, smooth.IS_IN, box(c.x + 12, c.y + MANY_LIST + i * MANY_ROW, c.w - 24, MANY_ROW), smooth.tr("{0} becomes {1}", ["${tail(m.old[n])}", "${m.new[n]}"]))
+    }
+    tag(mut v, 915, smooth.AS_TEXT, smooth.IS_IN | only_if(!m.wrong.is_empty(), smooth.IS_LIVE), box(c.x + 20, c.y + c.h - 42, c.w - 250, 30), many_note(m))
+    tag(mut v, 916, smooth.AS_BUTTON, smooth.IS_IN, many_button(s, 0), smooth.t("Cancel"))
+    tag(mut v, 917, smooth.AS_BUTTON, smooth.IS_IN | only_if(!on, smooth.IS_OFF), many_button(s, 1), smooth.t("Rename"))
+}
+
+fn say_look(s: State, mut v: Vec<smooth.Said>) {
+    let l = s.look
+    let c = card(s)
+    let a = inside(s)
+    tag(mut v, 920, smooth.AS_GROUP, smooth.IS_HERE, c, if l.info.is_empty() { l.name.clone() } else { "${l.name}, ${l.info}" })
+    tag(mut v, 921, smooth.AS_BUTTON, smooth.IS_IN, box(c.x + c.w - 84, c.y, 40, LOOK_HEAD), smooth.t("Open"))
+    tag(mut v, 922, smooth.AS_BUTTON, smooth.IS_IN, box(c.x + c.w - 44, c.y, 44, LOOK_HEAD), smooth.t("Close"))
+    if plays(l) {
+        let (left, long) = time_line(s)
+        tag(mut v, 923, smooth.AS_BUTTON, smooth.IS_IN, box(c.x, c.y + c.h - LOOK_PLAY, left - 10 - c.x, LOOK_PLAY), if l.playing { smooth.t("Pause") } else { smooth.t("Play") })
+        tag(mut v, 924, smooth.AS_SLIDER, smooth.IS_IN, box(left, c.y + c.h - LOOK_PLAY, long, LOOK_PLAY), smooth.t("Position"))
+        let k = v.len() - 1
+        v[k].value = smooth.tr("{0} of {1}", ["${clock(l.now)}", "${clock(l.long)}"])
+        v[k].at = if l.long > 0 { (l.now.to_i64() * 100 / l.long.to_i64()).to_i32() } else { 0 }
+        v[k].of = 100
+    }
+    let first = std.num.max<i32>(l.top, 0)
+    let end = std.num.min<i32>(l.lines.len().to_i32(), first + a.h / LOOK_LINE)
+    for i in first..end {
+        let t = l.lines[i.to_u64()]
+        if !t.trim().is_empty() { tag(mut v, 1000 + i - first, smooth.AS_TEXT, smooth.IS_IN, box(a.x, a.y + (i - first) * LOOK_LINE, a.w, LOOK_LINE), t) }
+    }
+}
+
+fn speak(s: State) needs { smooth.Layer, smooth.Files } {
+    let can: Vec<bool> = []
+    for t in tools(s) { can.push(possible(s, t.id)) }
+    let far = smooth.Files.progress()
+    smooth.speak(spoken(s, can, if far > 0 { working(far) } else { status(s) }))
+}
+
+/// Scrolls to something that is told but not in sight.
+fn see(mut s: State, id: i32) needs { smooth.Layer } {
+    if id >= 100000 { if id - 100000 < rows(s) { show(mut s, id - 100000); all_of() }; return }
+    let all = side(s)
+    let i = id - 501
+    if i < 0 || i >= all.len().to_i32() { return }
+    let by = (all[i.to_u64()].y - TOP - s.side_top - 60) * -2
+    scroll_side(mut s, by)
+}

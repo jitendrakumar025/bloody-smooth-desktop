@@ -1,0 +1,142 @@
+/// The islands for screen time, GitHub and the wallpaper, and their panels, on the screen.
+namespace smooth.bar
+
+fn draw_feed_islands(s: State) needs { smooth.Layer } {
+    let l = s.lay
+    if l.time_used.1 > 0 {
+        island(s, l.time_used, TOP, TALL, s.hot == .Time)
+        let x = l.time_used.0 + 19
+        for a in top_apps(s) { smooth.Layer.app(x * 16, 23 * 16, 20 * 16, std.bytes.of_str(a.key), 0); x += 23 }
+        write(if x == l.time_used.0 + 19 { x - 3 } else { x - 5 }, span(time_on(s.feed.days, s.home.today)), smooth.SEMIBOLD, WHITE)
+    }
+    if l.hub.1 > 0 {
+        island(s, l.hub, TOP, TALL, s.hot == .Hub)
+        let x = l.hub.0
+        sign(x + 18, 16, "\u{E943}", SOFT)
+        if hub_there(s) {
+            let n = "${hub_on(s.feed, s.home.today).count}"
+            write(x + 33, n, smooth.SEMIBOLD, WHITE)
+            let end = x + 39 + wide(n, smooth.SEMIBOLD)
+            write(end, smooth.t("today"), smooth.REGULAR, SOFT)
+            end += wide(smooth.t("today"), smooth.REGULAR) + 11
+            for i in 0i32..7i32 { smooth.Layer.fill(end + i * 13, 18, 10, 10, 3, square_ink(s, hub_on(s.feed, s.home.today - 6 + i).level)) }
+        } else { write(x + 33, "GitHub", smooth.REGULAR, SOFT) }
+    }
+    if l.wall.1 > 0 {
+        island(s, l.wall, TOP, TALL, s.hot == .Wall)
+        if s.feed.wall.is_empty() { sign(l.wall.0 + l.wall.1 / 2, 16, "\u{E91B}", SOFT) }
+        else { smooth.Layer.picture(l.wall.0 + 5, TOP + 5, l.wall.1 - 10, TALL - 10, 15, std.bytes.of_str("wall:${s.feed.wall}"), 1) }
+    }
+}
+
+fn square_ink(s: State, level: i32) -> u32 {
+    if level == 0 { 0x1CFFFFFF } else { s.accent & 0xFFFFFF | [0x70000000u32, 0xA0000000, 0xD0000000, 0xFF000000][(level - 1).to_u64()] }
+}
+
+fn draw_feed(s: State) needs { smooth.Layer } {
+    let which = s.feed.open
+    let w = feed_w(which)
+    block(s, 0, 0, w, feed_h(which), 28, pane(s))
+    smooth.Layer.edge_round(s.lay.panel, 0, w, feed_h(which), 28, 0x24FFFFFF)
+    if which == SCREEN { draw_time(s) } else if which == GITHUB { draw_hub(s) } else if which == SKY { draw_sky(s) } else {
+        put(s, 17, 30, 200, smooth.t("Wallpaper"), 15, smooth.SEMIBOLD, WHITE)
+        feed_button(s, 270, 14, 118, smooth.t("Windows settings@button"))
+        put(s, 17, 372, 365, smooth.t("Your own go into Pictures\\Wallpapers."), 12, smooth.REGULAR, SOFT)
+    }
+}
+
+fn feed_button(s: State, x: i32, y: i32, w: i32, t: str) needs { smooth.Layer } {
+    block(s, x, y, w, 30, 11, if s.feed.hot == F_BUTTON { 0x30FFFFFF } else { 0x18FFFFFF })
+    center(s, x + w / 2, y + 15, t, 12, smooth.REGULAR, WHITE)
+}
+
+fn draw_time(s: State) needs { smooth.Layer } {
+    let f = s.feed
+    put(s, 17, 35, 200, smooth.t("Screen time"), 15, smooth.SEMIBOLD, WHITE)
+    glyph(s, 287, 35, "\u{E76B}", 12, if f.hot == F_BACK { WHITE } else { SOFT })
+    if f.day < s.home.today { glyph(s, 321, 35, "\u{E76C}", 12, if f.hot == F_NEXT { WHITE } else { SOFT }) }
+    put(s, 17, 76, 300, span(time_on(f.days, f.day)), 28, smooth.SEMIBOLD, WHITE)
+    put(s, 17, 102, 300, day_title(f.day, s.home.today), 13, smooth.REGULAR, SOFT)
+    let from = week_start(s, f.day)
+    // The longest day fills its bar, but a few minutes do not.
+    let most: i64 = 3600000
+    for i in 0i32..7i32 { most = std.num.max<i64>(most, time_on(f.days, from + i)) }
+    for i in 0i32..7i32 {
+        let x = 21 + i * 46
+        let on = from + i == f.day
+        block(s, x, 117, 30, 94, 9, if f.hot == F_BAR + i { 0x24FFFFFF } else { 0x14FFFFFF })
+        let ms = time_on(f.days, from + i)
+        if ms > 0 { let h = std.num.max<i32>((ms * 94 / most).to_i32(), 9); block(s, x, 211 - h, 30, h, 9, if on { s.accent } else { s.accent & 0xFFFFFF | 0x80000000 }) }
+        center(s, x + 15, 225, day_short(from + i), 11, if on { smooth.SEMIBOLD } else { smooth.REGULAR }, if on { WHITE } else { 0xFF8E8A94 })
+    }
+    if time_on(f.days, f.day) == 0 { center(s, 174, 340, if f.day == s.home.today { smooth.t("Counting starts now") } else { smooth.t("Nothing recorded that day") }, 13, smooth.REGULAR, SOFT) }
+}
+
+fn draw_hub(s: State) needs { smooth.Layer } {
+    let f = s.feed
+    let today = s.home.today
+    let name: str = s.prefs.hub.trim().clone()
+    put(s, 17, 30, 200, "GitHub", 15, smooth.SEMIBOLD, WHITE)
+    if !hub_there(s) {
+        let known = f.whose == name
+        let (title, more) = if name.is_empty() { (smooth.t("Whose contributions?"), smooth.t("Enter a user name in the settings")) }
+            else if known && f.answer == 404 { (smooth.tr("Nobody is called {0}", ["${name}"]), smooth.t("Look at the name in the settings")) }
+            else if known && f.answer != 200 { (smooth.t("GitHub cannot be reached"), smooth.t("It is tried again every few minutes")) }
+            else if known { (smooth.t("Nothing to show yet"), smooth.tr("The page of {0} has no contributions", ["${name}"])) }
+            else { (smooth.t("One moment"), smooth.tr("Reading the page of {0}", ["${name}"])) }
+        glyph(s, 199, 92, "\u{E943}", 26, 0xFF8E8A94)
+        center(s, 199, 128, title, 13, smooth.SEMIBOLD, SOFT)
+        center(s, 199, 149, more, 12, smooth.REGULAR, 0xFF8E8A94)
+        feed_button(s, 280, 220, 108, if name.is_empty() { smooth.t("Settings") } else { smooth.t("Open profile") })
+        return
+    }
+    smooth.Layer.text(s.lay.panel + 200, 21, 182, std.bytes.of_str(name), 13, smooth.REGULAR, 1, SOFT)
+    let numbers = [hub_on(f, today).count, hub_sum(f, today - 6, today), streak(f, today)]
+    let names = [smooth.t("Today"), smooth.t("Week"), smooth.t("Streak")]
+    for i in 0u64..3u64 {
+        let x = 17 + i.to_i32() * 124
+        block(s, x, 47, 116, 56, 16, 0x14FFFFFF)
+        put(s, x + 13, 68, 90, "${numbers[i]}", 17, smooth.SEMIBOLD, WHITE)
+        put(s, x + 13, 88, 90, names[i], 11, smooth.REGULAR, SOFT)
+    }
+    for i in 0i32..WEEKS * 7 {
+        let day = square_day(s, i)
+        if day > today { break }
+        let x = 17 + i / 7 * 15
+        let y = 115 + i % 7 * 15
+        block(s, x, y, 12, 12, 4, square_ink(s, hub_on(f, day).level))
+        if f.hot == F_ITEM + i { smooth.Layer.edge_round(s.lay.panel + x, y, 12, 12, 4, WHITE) }
+    }
+    let line = smooth.tr("{0} in the last year", ["${hub_sum(f, today - 366, today)}"])
+    if f.hot >= F_ITEM { let day = square_day(s, f.hot - F_ITEM); line = "${hub_on(f, day).count} · ${day_title(day, today)}" }
+    put(s, 17, 239, 255, line, 12, smooth.REGULAR, SOFT)
+    feed_button(s, 280, 224, 108, smooth.t("Open profile"))
+}
+
+/// Paints what scrolls. The view must already be cut to it.
+fn draw_feed_rows(s: State) needs { smooth.Layer } {
+    let f = s.feed
+    let from = f.scroll
+    let to = f.scroll + feed_view(f.open)
+    if f.open == SCREEN {
+        let y: i32 = 0
+        for a in apps_on(f.days, f.day) {
+            if y + FEED_ROW > from && y < to {
+                smooth.Layer.app((s.lay.panel + 30) * 16, (y + 21) * 16, 24 * 16, std.bytes.of_str(a.key), 0)
+                put(s, 53, y + 21, 210, a.name, 13, smooth.REGULAR, WHITE)
+                smooth.Layer.text(s.lay.panel + 262, y + 13, 70, std.bytes.of_str(span(a.ms)), 12, smooth.SEMIBOLD, 1, WHITE)
+            }
+            y += FEED_ROW
+        }
+    } else if f.open == WALLS {
+        let now = lower(wall_file(f.wall))
+        for i in 0..f.walls.len() {
+            let (x, y) = wall_place(i.to_i32())
+            if y + 82 <= from || y >= to { continue }
+            smooth.Layer.picture(s.lay.panel + x, y, 115, 72, 12, std.bytes.of_str("wall:${f.walls[i]}"), 1)
+            let on = lower(f.walls[i]) == now
+            if on || f.hot == F_ITEM + i.to_i32() { smooth.Layer.edge_round(s.lay.panel + x, y, 115, 72, 12, if on { s.accent } else { 0xC0FFFFFF }) }
+            if on { block(s, x + 91, y + 6, 18, 18, 9, s.accent); glyph(s, x + 100, y + 15, "\u{E73E}", 10, INK) }
+        }
+    }
+}

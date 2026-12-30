@@ -1,0 +1,467 @@
+/// The folder window on the screen: where everything is, what is at a point, and how it is painted.
+/// Measures and colours follow Windows' own folder window.
+namespace smooth.folder
+
+/// The tabs are in the title bar, which is as high as HEAD in `native/layer.c`; CAPTION is how wide its buttons are.
+const HEAD: i32 = 40
+const CAPTION: i32 = 46
+const TABS: i32 = 8
+const CRUMBS: i32 = 47
+const TOOLS: i32 = 95
+const TOP: i32 = 136
+const LIST: i32 = 168
+const ROW: i32 = 32
+const TILE_W: i32 = 132
+const TILE_H: i32 = 142
+const SIDE: i32 = 232
+const STATUS: i32 = 28
+const TAB_W: i32 = 240
+
+const BACK_OF_TABS: u32 = 0xFF141414
+const UPPER: u32 = 0xFF2B2B2B
+const PANE: u32 = 0xFF191919
+const SHEET: u32 = 0xFF191919
+const LINE: u32 = 0xFF383838
+const FIELD: u32 = 0xFF363636
+const RAISED: u32 = 0xFF2B2B2B
+const WHITE: u32 = 0xFFFAFAFA
+const GREY: u32 = 0xFFC6C6C6
+const BLUE: u32 = 0xFF74C2EE
+const HOVER: u32 = 0x12FFFFFF
+const PICKED: u32 = 0x20FFFFFF
+const FAINT: u32 = 0xFF5C5C60
+
+pub struct Crumb { x: i32, w: i32, name: str, path: str }
+
+pub struct Columns { date: i32, type: i32, size: i32 }
+
+/// Narrow windows give up the type first and then the date. A column that is left out has no width.
+fn columns(s: State) -> Columns {
+    let end = edge(s)
+    let room = end - left(s)
+    if room >= 860 { Columns { date: end - 440, type: end - 270, size: end - 116 } }
+    else if room >= 588 { Columns { date: end - 340, type: end - 206, size: end - 108 } }
+    else if room >= 424 { Columns { date: end - 242, type: end - 108, size: end - 108 } }
+    else { Columns { date: end - 104, type: end - 104, size: end - 104 } }
+}
+
+/// The furthest that the list can scroll.
+pub fn furthest(s: State) -> i32 { std.num.max<i32>(tall(s) - list_height(s), 0) }
+
+/// The upper end and the length of the handle of the scroll bar. Its length is 0 when everything fits.
+fn thumb(s: State) -> (i32, i32) {
+    let room = list_height(s)
+    let end = furthest(s)
+    if end == 0 || room < 40 { return (start(s), 0) }
+    let size = std.num.max<i32>((room.to_i64() * room.to_i64() / tall(s).to_i64()).to_i32(), 28)
+    (start(s) + ((room - size).to_i64() * s.top.to_i64() / end.to_i64()).to_i32(), size)
+}
+
+fn tab_width(s: State) -> i32 { std.num.min<i32>(TAB_W, (s.w - 3 * CAPTION - 80) / s.tabs.len().to_i32()) }
+/// Where the tabs end, with the button for a new one. What is right of them moves the window.
+fn tabs_end(s: State) -> i32 { 12 + s.tabs.len().to_i32() * tab_width(s) + 40 }
+
+/// Places the parts of the path beside each other. When they are too long, the first ones make way.
+fn lay_crumbs(mut s: State) needs { smooth.Layer } {
+    let all: Vec<Crumb> = []
+    all.push(Crumb { x: 0, w: 0, name: smooth.t("This PC"), path: "" })
+    let here = path(s).to_owned()
+    let parts = chain(here)
+    for p in parts {
+        let name = last(p)
+        if name.len() == 3 && name.ends_with(":\\") { name = name[0..2].clone(); for d in s.drives { if d.path == p { name = d.name.clone() } } }
+        all.push(Crumb { x: 0, w: 0, name: move name, path: p.clone() })
+    }
+    let a = address_box(s)
+    // The first one is a sign.
+    all[0].w = 32
+    let total: i32 = 52
+    for i in 1..all.len() {
+        all[i].w = smooth.Layer.measure(std.bytes.of_str(all[i].name), 13, smooth.REGULAR).to_i32() + 12
+        total += all[i].w + 20
+    }
+    if all.len() == 1 { all.push(Crumb { x: 0, w: smooth.Layer.measure(std.bytes.of_str(all[0].name), 13, smooth.REGULAR).to_i32() + 12, name: all[0].name.clone(), path: "" }) }
+    let skip: u64 = 1
+    while skip + 1 < all.len() && total + (if skip > 1 { 24 } else { 0 }) > a.w { total -= all[skip].w + 20; skip += 1 }
+    let x = a.x + 4
+    s.crumbs.clear()
+    for i in 0..all.len() {
+        if i > 0 && i < skip { continue }
+        if i == skip && skip > 1 { x += 24 }
+        let w = std.num.min<i32>(all[i].w, std.num.max<i32>(a.x + a.w - x - 8, 20))
+        s.crumbs.push(Crumb { x, w, name: all[i].name.clone(), path: all[i].path.clone() })
+        x += w + 20
+    }
+}
+
+/// The buttons under the title bar, and the commands under the address. Labels are as wide as the language needs.
+struct Tool { id: i32, x: i32, y: i32, w: i32, glyph: str, text: str, down: bool = false, rule: bool = false }
+
+/// How far apart the first four buttons are.
+fn nav_step(s: State) -> i32 { if s.w >= 820 { 46 } else { 38 } }
+
+/// Where the address is, and where the search is beside it: a sign alone in narrow windows, until something is searched for.
+fn search_box(s: State) -> Area {
+    let w: i32 = if s.w >= 1100 { 300 } else if s.w >= 800 { 240 } else if s.w >= 620 { 180 } else if filtering(s) { std.num.min<i32>(190, s.w - 226) } else { 36 }
+    Area { x: s.w - 12 - w, y: CRUMBS, w, h: 34 }
+}
+fn address_box(s: State) -> Area { let x = 14 + 4 * nav_step(s); Area { x, y: CRUMBS, w: search_box(s).x - 8 - x, h: 34 } }
+
+/// Which labels `s.wide` has the widths of.
+fn labels() -> [str; 6] { [smooth.t("New@item"), smooth.t("Restore"), smooth.t("Restore all"), smooth.t("Sort@button"), smooth.t("View"), smooth.t("Details")] }
+fn measure_labels(mut s: State) needs { smooth.Layer } {
+    let all = labels()
+    for i in 0u64..6u64 { s.wide[i] = smooth.Layer.measure(std.bytes.of_str(all[i]), 13, smooth.REGULAR).to_i32() + 2 }
+}
+
+/// The commands beside each other. Each step of `less` gives up one more thing, until they fit into the window.
+fn commands(s: State, less: i32) -> (Vec<Tool>, i32) {
+    let names = labels()
+    let y = TOOLS
+    let v: Vec<Tool> = []
+    let x: i32 = 10
+    let new: u64 = if !binned(s) { 0 } else if picked(s) > 0 { 1 } else { 2 }
+    let w: i32 = if less >= 7 { 38 } else { 36 + s.wide[new] + if new == 0 { 26 } else { 12 } }
+    v.push(Tool { id: NEW, x, y, w, glyph: if new == 0 { "\u{ECC8}" } else { "\u{E7A7}" }, text: if less >= 7 { "" } else { names[new].clone() }, down: new == 0 && less < 7 })
+    x += w + 13
+    let edits: [(i32, str); 5] = [(CUT, "\u{E8C6}"), (COPY, "\u{E8C8}"), (PASTE, "\u{E77F}"), (RENAME, "\u{E8AC}"), (TRASH, "\u{E74D}")]
+    let step: i32 = if less >= 6 { 36 } else { 44 }
+    for i in 0u64..5u64 { v.push(Tool { id: edits[i].0, x, y, w: 36, glyph: edits[i].1.clone(), text: "", rule: i == 0 }); x += step }
+    x += 13 - (step - 36)
+    let sort: i32 = if less >= 5 { 38 } else { 36 + s.wide[3] + 26 }
+    v.push(Tool { id: SORT, x, y, w: sort, glyph: "\u{E8CB}", text: if less >= 5 { "" } else { names[3].clone() }, down: less < 5, rule: true })
+    x += sort + 4
+    let view: i32 = if less >= 4 { 38 } else { 36 + s.wide[4] + 26 }
+    v.push(Tool { id: VIEW, x, y, w: view, glyph: if tiles(s) && s.view != SMALL { "\u{F0E2}" } else { "\u{E8FD}" }, text: if less >= 4 { "" } else { names[4].clone() }, down: less < 4 })
+    x += view + 13
+    let rule = true
+    if less < 2 { v.push(Tool { id: TERMINAL, x, y, w: 36, glyph: "\u{E756}", text: "", rule }); x += 40; rule = false }
+    if less < 1 { v.push(Tool { id: ADMIN, x, y, w: 36, glyph: "\u{E7EF}", text: "" }); x += 40 }
+    v.push(Tool { id: MORE, x, y, w: 36, glyph: "\u{E712}", text: "", rule })
+    x += 42
+    // The pane has no room in narrow windows, so its button makes way too.
+    if s.w >= PANE_FROM {
+        let info: i32 = if less >= 3 { 38 } else { 36 + s.wide[5] + 12 }
+        v.push(Tool { id: INFO, x: s.w - 12 - info, y, w: info, glyph: "\u{E90D}", text: if less >= 3 { "" } else { names[5].clone() } })
+        x += info + 6
+    }
+    (move v, x)
+}
+
+fn tools(s: State) -> Vec<Tool> {
+    let v: Vec<Tool> = []
+    let signs: [(i32, str); 4] = [(BACK, "\u{E72B}"), (FORWARD, "\u{E72A}"), (UP, "\u{E74A}"), (REFRESH, "\u{E72C}")]
+    for i in 0i32..4 { v.push(Tool { id: signs[i.to_u64()].0, x: 10 + i * nav_step(s), y: CRUMBS, w: 36, glyph: signs[i.to_u64()].1.clone(), text: "" }) }
+    for less in 0i32..8 {
+        let (all, end) = commands(s, less)
+        if end <= s.w - 6 || less == 7 { for t in all { v.push(t.clone()) }; break }
+    }
+    move v
+}
+
+/// The corner under a button, where its menu opens.
+fn under(s: State, id: i32) -> (i32, i32) {
+    for t in tools(s) { if t.id == id { return (t.x, t.y + 37) } }
+    (s.w - 200, TOOLS + 37)
+}
+
+/// The buttons at the lower right that change between the list and large icons.
+fn switch(s: State, i: i32) -> Area { Area { x: s.w - 62 + i * 27, y: s.h - STATUS + 1, w: 26, h: STATUS - 2 } }
+fn inside_of(b: Area, x: i32, y: i32) -> bool { x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h }
+
+fn filtering(s: State) -> bool { s.typing == .Filter || !s.filter.is_empty() }
+
+pub fn at(s: State, x: i32, y: i32) -> Hit {
+    if y < 0 || x < 0 { return .Nothing }
+    if y < HEAD {
+        if x >= s.w - 3 * CAPTION { return .Caption { i: (s.w - 1 - x) / CAPTION } }
+        let w = tab_width(s)
+        let i = (x - 12) / w
+        if y < TABS || x < 12 { return .Nothing }
+        if i < s.tabs.len().to_i32() { return if (x - 12) % w >= w - 34 { .Close { i } } else { .Tab { i } } }
+        return if x < tabs_end(s) { .NewTab } else { .Nothing }
+    }
+    if y < TOP {
+        for t in tools(s) { if x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + 34 { return .Tool { id: t.id } } }
+        if inside_of(search_box(s), x, y) { return .Filter }
+        if !inside_of(address_box(s), x, y) { return .Nothing }
+        for i in 0..s.crumbs.len() { if x >= s.crumbs[i].x && x < s.crumbs[i].x + s.crumbs[i].w { return .Crumb { i: i.to_i32() } } }
+        return .Address
+    }
+    if y >= s.h - STATUS {
+        if possible_view(s) { for i in 0i32..2 { if inside_of(switch(s, i), x, y) { return .Switch { i } } } }
+        return .Nothing
+    }
+    if x < left(s) {
+        let v = side(s)
+        for i in 0..v.len() {
+            let top = v[i].y - s.side_top
+            if v[i].kind != .Rule && x >= 6 && x < left(s) - 12 && y >= top && y < top + v[i].h { return if folds(v[i].kind) && x < 36 { .Fold { i: i.to_i32() } } else { .Side { i: i.to_i32() } } }
+        }
+        return .Nothing
+    }
+    if x >= edge(s) { return if inside_of(props(s), x, y) { .Props } else { .Pane } }
+    let c = columns(s)
+    if y < start(s) && path(s).is_empty() { return .Nothing }
+    if y < start(s) {
+        return .Head { by: if x >= c.size { Column.Size } else if x >= c.type { Column.Type } else if x >= c.date { Column.Date } else { Column.Name } }
+    }
+    if x >= edge(s) - 14 { return if furthest(s) > 0 { .Thumb } else { .List } }
+    let i = entry_at(s, x, y)
+    if i >= 0 { .Row { i } } else { .List }
+}
+
+/// Asks for the lines that something under the pointer covers to be painted again.
+fn mark(s: State, hit: Hit) needs { smooth.Layer } {
+    match hit {
+        .Row { i } => { let b = place(s, i); smooth.Layer.repaint(b.y, b.h) }
+        .Tab { .. } | .Close { .. } | .NewTab | .Caption { .. } => smooth.Layer.repaint(0, HEAD)
+        .Tool { id } => smooth.Layer.repaint(if id <= REFRESH { HEAD } else { TOOLS - 2 }, 40)
+        .Crumb { .. } | .Address | .Filter => smooth.Layer.repaint(HEAD, 48)
+        .Side { i } | .Fold { i } => { let v = side(s); if i.to_u64() < v.len() { smooth.Layer.repaint(v[i.to_u64()].y - s.side_top, v[i.to_u64()].h) } }
+        .Head { .. } => smooth.Layer.repaint(TOP, LIST - TOP)
+        .Thumb => smooth.Layer.repaint(start(s), list_height(s))
+        .Props => { let b = props(s); smooth.Layer.repaint(b.y, b.h) }
+        .Switch { .. } => smooth.Layer.repaint(s.h - STATUS, STATUS)
+        .Nothing | .List | .Pane => {}
+    }
+}
+
+fn write(x: i32, y: i32, w: i32, s: str, color: u32) needs { smooth.Layer } {
+    smooth.Layer.text(x, y, w, std.bytes.of_str(s), 13, smooth.REGULAR, 0, color)
+}
+
+/// A sign of the icon font with its middle at x, y.
+fn sign(x: i32, y: i32, size: i32, glyph: str, color: u32) needs { smooth.Layer } {
+    smooth.Layer.text(x - size / 2, y - size / 2, size + 6, std.bytes.of_str(glyph), size, smooth.ICONS, 0, color)
+}
+
+fn fill(x: i32, y: i32, w: i32, h: i32, radius: i32, color: u32) needs { smooth.Layer } { smooth.Layer.fill(x, y, w, h, radius, color) }
+
+/// Sizes of drives, in whole GB.
+fn size(bytes: u64) -> str { let gb = bytes / 1073741824; if gb >= 1024 { smooth.tr("{0}.{1} TB", ["${gb / 1024}", "${gb % 1024 * 10 / 1024}"]) } else { smooth.tr("{0} GB", ["${gb}"]) } }
+
+/// What is said of an operation that takes a while.
+pub fn working(far: u32) -> str {
+    let what = [smooth.t("Copying"), smooth.t("Moving"), smooth.t("Deleting"), smooth.t("Renaming"), smooth.t("Working"), smooth.t("Packing"), smooth.t("Unpacking"), smooth.t("Restoring"), smooth.t("Deleting")]
+    smooth.tr("{0}   {1} %   |   Esc stops it", ["${what[(far / 1000 - 1).to_u64() % 9]}", "${far % 1000}"])
+}
+
+fn status(s: State) -> str {
+    if !s.note.is_empty() { return s.note.clone() }
+    let n = s.entries.len()
+    if n == 0 && s.reaching { return nothing(s) }
+    let count = if n == 1 { smooth.t("1 item") } else { smooth.tr("{0} items", ["${n}"]) }
+    let text = if s.seeking { smooth.tr("{0}   |   Looking further down", ["${count}"]) } else if s.reaching { "${count}   |   ${nothing(s)}" } else { move count }
+    let k = picked(s)
+    if k == 0 { return text }
+    let bytes: u64 = 0
+    let dirs = false
+    for e in s.entries { if e.picked { bytes += e.bytes; if e.dir && !e.known { dirs = true } } }
+    if dirs { smooth.tr("{0}   |   {1} selected", ["${text}", "${k}"]) } else { smooth.tr("{0}   |   {1} selected   {2}", ["${text}", "${k}", "${human(bytes)}"]) }
+}
+
+/// The entries that are at least partly in sight.
+fn in_sight(s: State) -> Vec<i32> {
+    let v: Vec<i32> = []
+    let y = start(s) + pad(s) - s.top
+    for g in 0..spans(s) {
+        let (from, count, head) = span(s, g)
+        y += head
+        let first = std.num.max<i32>((start(s) - y) / high(s), 0) * across(s)
+        let end = std.num.min<i32>((std.num.max<i32>(s.h - STATUS - y, 0) / high(s) + 1) * across(s), count)
+        for k in first..end { v.push(from + k) }
+        y += lines_of(s, count) * high(s)
+    }
+    move v
+}
+
+/// Where the name of an entry is written, given where the entry is.
+fn name_field(s: State, b: Area) -> Area {
+    if !tiles(s) { Area { x: left(s) + 38, y: b.y + 3, w: columns(s).date - left(s) - 46, h: b.h - 6 } }
+    else if s.view == SMALL { Area { x: b.x + 32, y: b.y + 2, w: b.w - 40, h: b.h - 4 } }
+    else { Area { x: b.x + 7, y: b.y + b.h - 37, w: b.w - 14, h: 27 } }
+}
+
+fn draw_tiles(s: State) needs { smooth.Layer } {
+    let p = picture(s)
+    for i in in_sight(s) {
+        let b = place(s, i)
+        let e = s.entries[i.to_u64()]
+        let (x, y, w, h) = if s.view == SMALL { (b.x + 2, b.y + 1, b.w - 4, b.h - 2) } else { (b.x + 4, b.y + 2, b.w - 8, b.h - 6) }
+        if e.picked { fill(x, y, w, h, 8, PICKED) }
+        if s.hot == (.Row { i }) { fill(x, y, w, h, 8, HOVER) }
+        let kind: u32 = if e.dir { 1 } else { 0 }
+        if s.view == SMALL { smooth.Layer.icon(b.x + 11, b.y + (b.h - 16) / 2, 16, std.bytes.of_str(tail(e.name)), kind) }
+        else if e.dir || s.inside { let less = p / 16; smooth.Layer.icon(b.x + (b.w - p) / 2 + less, b.y + 8 + less, p - 2 * less, std.bytes.of_str(tail(e.name)), kind) }
+        else { smooth.Layer.thumb(b.x + (b.w - p) / 2, b.y + 8, p, std.bytes.of_str(real(s, e)), ((e.when ^ e.bytes) % 4294967291).to_u32()) }
+        let f = name_field(s, b)
+        if s.typing == .Rename && s.at == i { fill(f.x, f.y, f.w, f.h, 4, RAISED) }
+        else { smooth.Layer.text(f.x + 1, f.y + (f.h - 19) / 2, f.w - 2, std.bytes.of_str(tail(e.name)), 13, smooth.REGULAR, if s.view == SMALL { 0 } else { 2 }, WHITE) }
+        if e.cut || e.hidden { fill(x, y, w, h, 0, if e.cut { 0x90191919 } else { 0x70191919 }) }
+        if s.aim == (.Row { i }) { target(x, y, w, h) }
+    }
+}
+
+/// The frame around the folder that dragged files would go to.
+fn target(x: i32, y: i32, w: i32, h: i32) needs { smooth.Layer } {
+    fill(x, y, w, h, 6, 0x14FFFFFF)
+    smooth.Layer.edge_round(x, y, w, h, 6, 0xFFB8B8BC)
+}
+
+fn draw_rows(s: State) needs { smooth.Layer } {
+    let c = columns(s)
+    draw_groups(s)
+    if tiles(s) { draw_tiles(s) } else { for i in in_sight(s) {
+        let b = place(s, i)
+        let h = b.h
+        let e = s.entries[i.to_u64()]
+        if e.picked { fill(left(s) + 6, b.y + 1, edge(s) - left(s) - 24, h - 2, 6, PICKED) }
+        if s.hot == (.Row { i }) { fill(left(s) + 6, b.y + 1, edge(s) - left(s) - 24, h - 2, 6, HOVER) }
+        // From here on for the height of a usual line; closer ones are cut above and below alike.
+        let y = b.y - (ROW - h) / 2
+        let kind = folder_icon(s, e)
+        let name = if path(s).is_empty() { e.name.clone() } else { tail(e.name) }
+        smooth.Layer.icon(left(s) + 19, y + 8, 16, std.bytes.of_str(name), kind)
+        if s.typing == .Rename && s.at == i { fill(left(s) + 38, b.y + 3, c.date - left(s) - 46, h - 6, 4, RAISED) }
+        else {
+            write(left(s) + 44, y + 7, c.date - left(s) - 56, name, WHITE)
+            // Beside a file that was found further down is the folder it is in, and beside one in the bin where it was.
+            if name.len() < e.name.len() {
+                let w = smooth.Layer.measure(std.bytes.of_str(name), 13, smooth.REGULAR).to_i32() + 14
+                if c.date - left(s) - 56 - w > 40 { let dir: str = if binned(s) { e.was.clone() } else { e.name[0..e.name.len() - name.len() - 1].clone() }; write(left(s) + 44 + w, y + 7, c.date - left(s) - 56 - w, dir, 0xFF77777C) }
+            }
+        }
+        if c.date < c.type { write(c.date + 11, y + 7, c.type - c.date - 14, e.date, GREY) }
+        if c.type < c.size { write(c.type + 11, y + 7, c.size - c.type - 13, e.type, GREY) }
+        smooth.Layer.text(c.size + 4, y + 7, edge(s) - c.size - 30, std.bytes.of_str(e.size), 13, smooth.REGULAR, 1, GREY)
+        if e.cut || e.hidden { fill(left(s) + 6, b.y + 1, edge(s) - left(s) - 24, h - 2, 0, if e.cut { 0x90191919 } else { 0x70191919 }) }
+        if s.aim == (.Row { i }) { target(left(s) + 6, b.y + 1, edge(s) - left(s) - 24, h - 2) }
+    } }
+    if rows(s) == 0 {
+        write(left(s) + 19, start(s) + 14, edge(s) - left(s) - 40, nothing(s), smooth.MUTED)
+    }
+    if s.band {
+        let (x, y) = (std.num.min<i32>(s.band_x, s.band_to_x), std.num.min<i32>(s.band_y, s.band_to_y))
+        let (w, h) = (std.num.max<i32>(s.band_x, s.band_to_x) - x, std.num.max<i32>(s.band_y, s.band_to_y) - y)
+        fill(x, y - s.top + start(s), w, h, 0, 0x14FFFFFF)
+        smooth.Layer.edge_round(x, y - s.top + start(s), w, h, 0, 0x50FFFFFF)
+    }
+    if s.aim == .List || s.aim == .Thumb { target(left(s) + 4, start(s) + 3, edge(s) - left(s) - 20, list_height(s) - 6) }
+    let (y, h) = thumb(s)
+    if h > 0 { fill(edge(s) - 10, y + 3, 4, h - 6, 2, if s.hot == .Thumb || s.held >= 0 { 0xFFC8C8CC } else { 0xFF959595 }) }
+}
+
+fn draw_head(s: State, on: Vec<bool>, full: bool) needs { smooth.Layer } {
+    fill(0, 0, s.w, HEAD, 0, BACK_OF_TABS)
+    fill(0, HEAD, s.w, 48, 0, UPPER)
+    fill(0, HEAD + 48, s.w, TOP - HEAD - 48, 0, PANE)
+    fill(0, HEAD + 48, s.w, 1, 0, LINE)
+    fill(0, TOP - 1, s.w, 1, 0, LINE)
+    let w = tab_width(s)
+    for i in 0..s.tabs.len() {
+        let x = 12 + i.to_i32() * w
+        let me = i == s.tab
+        let hot = s.hot == .Tab { i: i.to_i32() } || s.hot == .Close { i: i.to_i32() }
+        // The tab at the front goes over into the line below it.
+        if me { fill(x, TABS, w - 4, 20, 7, UPPER); fill(x, TABS + 10, w - 4, HEAD - TABS - 10, 0, UPPER) } else if hot { fill(x, TABS, w - 4, HEAD - TABS - 4, 6, HOVER) }
+        if s.aim == (.Tab { i: i.to_i32() }) { target(x, TABS, w - 4, HEAD - TABS - 2) }
+        if w >= 80 { smooth.Layer.icon(x + 10, TABS + 8, 16, std.bytes.of_str(""), icon_of(s, s.tabs[i].path)) }
+        let text: i32 = if w >= 80 { 34 } else { 10 }
+        smooth.Layer.text(x + text, TABS + 7, w - text - 36, std.bytes.of_str(last(s.tabs[i].path)), 13, if me { smooth.SEMIBOLD } else { smooth.REGULAR }, 0, if me { WHITE } else { GREY })
+        if s.hot == (.Close { i: i.to_i32() }) { fill(x + w - 32, TABS + 4, 24, 24, 4, HOVER) }
+        sign(x + w - 20, TABS + 16, 10, "\u{E711}", GREY)
+    }
+    let x = tabs_end(s) - 20
+    if s.hot == .NewTab { fill(x - 14, TABS + 2, 28, 28, 5, HOVER) }
+    sign(x, TABS + 16, 12, "\u{E710}", WHITE)
+    for i in 0i32..3 {
+        let x = s.w - (i + 1) * CAPTION
+        let hot = s.hot == (.Caption { i })
+        if hot { fill(x, 0, CAPTION, 32, 0, if i == 0 { 0xFFC42B1C } else { HOVER }) }
+        sign(x + CAPTION / 2, 16, 10, if i == 0 { "\u{E8BB}" } else if i == 2 { "\u{E921}" } else if full { "\u{E923}" } else { "\u{E922}" }, if hot && i == 0 { 0xFFFFFFFE } else { WHITE })
+    }
+    let all = tools(s)
+    for i in 0..all.len() {
+        let t = all[i]
+        if t.rule { fill(t.x - 7, t.y + 2, 1, 30, 0, LINE) }
+        if t.id == INFO && paned(s) { fill(t.x, t.y, t.w, 34, 5, RAISED) }
+        if s.hot == (.Tool { id: t.id }) && on[i] { fill(t.x, t.y, t.w, 34, 5, HOVER) }
+        let color = if on[i] { WHITE } else { FAINT }
+        sign(t.x + 18, t.y + 17, 16, t.glyph, if !on[i] { FAINT } else if t.id == SORT || t.id == INFO || (t.id >= CUT && t.id <= RENAME) { BLUE } else { WHITE })
+        if !t.text.is_empty() { write(t.x + 35, t.y + 8, t.w - 38, t.text, color) }
+        if t.down { sign(t.x + t.w - 15, t.y + 18, 8, "\u{E70D}", if on[i] { GREY } else { FAINT }) }
+    }
+    let a = address_box(s)
+    fill(a.x, a.y, a.w, a.h, 5, FIELD)
+    if s.typing != .Address {
+        if s.hot == .Address { fill(a.x, a.y, a.w, a.h, 5, HOVER) }
+        for i in 0..s.crumbs.len() {
+            let c = s.crumbs[i]
+            if s.hot == (.Crumb { i: i.to_i32() }) { fill(c.x, a.y + 4, c.w, 26, 4, HOVER) }
+            if s.aim == (.Crumb { i: i.to_i32() }) { target(c.x, a.y + 4, c.w, 26) }
+            if i == 0 { sign(c.x + 16, a.y + 17, 16, "\u{E7F4}", WHITE) } else { write(c.x + 6, a.y + 8, c.w - 6, c.name, WHITE) }
+            if i + 1 < s.crumbs.len() { sign(c.x + c.w + 9, a.y + 17, 8, "\u{E76C}", GREY) }
+            // Parts that had no room.
+            if i == 0 && s.crumbs.len() > 1 && s.crumbs[1].x > c.x + c.w + 20 { sign(c.x + c.w + 30, a.y + 18, 12, "\u{E712}", GREY) }
+        }
+    } else { smooth.Layer.edge_round(a.x, a.y, a.w, a.h, 5, 0x40FFFFFF); fill(a.x + 5, a.y + 3, a.w - 10, a.h - 6, 3, RAISED) }
+    let f = search_box(s)
+    fill(f.x, f.y, f.w, f.h, 5, if f.w == 36 { UPPER } else { FIELD })
+    if s.hot == .Filter && s.typing != .Filter { fill(f.x, f.y, f.w, f.h, 5, HOVER) }
+    sign(f.x + f.w - 18, f.y + 17, 14, "\u{E721}", if path(s).is_empty() { FAINT } else { GREY })
+    if s.typing == .Filter { smooth.Layer.edge_round(f.x, f.y, f.w, f.h, 5, 0x40FFFFFF); fill(f.x + 5, f.y + 3, f.w - 38, f.h - 6, 3, RAISED) }
+    else if f.w > 36 { write(f.x + 12, f.y + 8, f.w - 46, if s.filter.is_empty() { smooth.t("Search in this folder") } else { s.filter.clone() }, if s.filter.is_empty() { GREY } else { WHITE }) }
+}
+
+fn draw_foot(s: State, text: str) needs { smooth.Layer } {
+    fill(0, s.h - STATUS, s.w, STATUS, 0, PANE)
+    let view = possible_view(s)
+    write(14, s.h - STATUS + 5, s.w - if view { 90 } else { 28 }, text, GREY)
+    if !view { return }
+    for i in 0i32..2 {
+        let b = switch(s, i)
+        if (i == 0 && s.view == DETAILS) || (i == 1 && s.view == LARGE) { fill(b.x, b.y, b.w, b.h, 3, PICKED) }
+        if s.hot == (.Switch { i }) { fill(b.x, b.y, b.w, b.h, 3, HOVER) }
+        sign(b.x + 13, b.y + b.h / 2, 13, if i == 0 { "\u{E8FD}" } else { "\u{E739}" }, WHITE)
+    }
+}
+
+fn draw_columns(s: State) needs { smooth.Layer } {
+    fill(left(s), TOP, edge(s) - left(s), LIST - TOP, 0, PANE)
+    let c = columns(s)
+    if s.hot is .Head { by } {
+        let (x, end) = match by { .Name => (left(s), c.date), .Date => (c.date, c.type), .Type => (c.type, c.size), .Size => (c.size, edge(s) - 18) }
+        fill(x, TOP, end - x, LIST - TOP, 0, HOVER)
+    }
+    let pc = path(s).is_empty()
+    write(left(s) + 19, TOP + 9, c.date - left(s) - 26, smooth.t("Name"), WHITE)
+    if c.date < c.type { write(c.date + 11, TOP + 9, c.type - c.date - 14, if pc { smooth.t("Free space") } else if netted(s) { "" } else if binned(s) { smooth.t("Date deleted") } else { smooth.t("Date modified") }, WHITE); fill(c.date, TOP, 1, LIST - TOP, 0, LINE) }
+    if c.type < c.size { write(c.type + 11, TOP + 9, c.size - c.type - 13, smooth.t("Type"), WHITE); fill(c.type, TOP, 1, LIST - TOP, 0, LINE) }
+    write(c.size + 11, TOP + 9, 80, smooth.t("Size"), WHITE)
+    fill(c.size, TOP, 1, LIST - TOP, 0, LINE)
+    let x = match s.by { .Name => (left(s) + c.date) / 2, .Date => (c.date + c.type) / 2, .Type => (c.type + c.size) / 2, .Size => c.size + 45 }
+    if !pc { sign(x, TOP + 6, 8, if s.down { "\u{E70D}" } else { "\u{E70E}" }, GREY) }
+}
+
+pub fn draw(s: State) needs { smooth.Layer, smooth.Files } {
+    let on: Vec<bool> = []
+    for t in tools(s) { on.push(possible(s, t.id)) }
+    let far = smooth.Files.progress()
+    let text = if far > 0 { working(far) } else { status(s) }
+    let n: [i32; 5] = [0, 0, 0, 0, 0]
+    if s.look.kind == PICTURE { smooth.Files.show_state(mut n) }
+    let full = smooth.Layer.head(tabs_end(s)) == 1
+    while smooth.Layer.strip(SHEET) == 1 {
+        // The panes lie over rows that are scrolled halfway out.
+        draw_rows(s)
+        if !tiles(s) { draw_columns(s) }
+        draw_side(s)
+        draw_pane(s)
+        draw_head(s, on, full)
+        draw_foot(s, text)
+        if s.look.kind != 0 { draw_look(s, (n[3], n[4])) }
+        if s.many.on { draw_many(s) }
+        if s.ask.on { draw_ask(s) }
+    }
+}

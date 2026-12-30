@@ -1,0 +1,36 @@
+namespace smooth.bar
+
+fn desk_with(files: str) -> Desk { parse_desk([1, 48, 2, 1, 0, 1], files) }
+fn line_of(v: Vec<(i32, str)>, id: i32) -> str { for l in v { if l.0 == id { return l.1.clone() } }; "none" }
+
+test "what the desktop shows is ticked" {
+    let d = desk_with("")
+    let v = desk_lines(d, false, 0)
+    assert d.files.is_empty() && smooth.plain(line_of(v, 21)) == "\u{2}Medium icons" && smooth.plain(line_of(v, 20)) == "Large icons"
+    assert smooth.plain(line_of(v, 24)) == "\u{2}Align icons to grid" && smooth.plain(line_of(v, 23)) == "Auto arrange icons" && smooth.plain(line_of(v, 25)) == "\u{2}Show desktop icons"
+    assert smooth.plain(line_of(v, 31)) == "\u{2}Name" && smooth.plain(line_of(v, 4)) == "!Paste\tCtrl+V" && smooth.plain(line_of(v, 6)) == "!Undo"
+    assert smooth.plain(line_of(desk_lines(d, true, 2), 4)) == "Paste\tCtrl+V" && smooth.plain(line_of(desk_lines(d, true, 2), 6)) == "Undo moving"
+}
+test "without the view its lines are grey, and hidden icons can only be shown again" {
+    let v = desk_lines(Desk {}, true, 0)
+    assert smooth.plain(line_of(v, 20)) == "!Large icons" && smooth.plain(line_of(v, 25)) == "!Show desktop icons" && smooth.plain(line_of(v, 26)) == "!Refresh" && smooth.plain(line_of(v, 1)) == "New folder"
+    let w = desk_lines(parse_desk([1, 48, 4, 1, 0, 0], ""), true, 0)
+    assert smooth.plain(line_of(w, 21)) == "!Medium icons" && smooth.plain(line_of(w, 33)) == "!Type" && smooth.plain(line_of(w, 25)) == "Show desktop icons"
+}
+test "every menu in the menu has an end" {
+    let open: i32 = 0
+    for l in desk_lines(Desk {}, true, 0) {
+        if l.1.starts_with("\u{3}") { open += 1; assert open == 1 }
+        if l.1 == "\u{4}" { open -= 1 }
+    }
+    assert open == 0
+}
+test "the menu for files depends on what they are" {
+    let v = desk_file_lines(desk_with("f\tC:\\d\\tool.exe").files)
+    assert smooth.plain(line_of(v, 41)) == "Run as administrator" && smooth.plain(line_of(v, 42)) == "Open with" && smooth.plain(line_of(v, 46)) == "Rename" && smooth.plain(line_of(v, 49)) == "none"
+    assert smooth.plain(line_of(desk_file_lines(desk_with("f\tC:\\d\\a.zip").files), 49)) == "Unpack"
+    let folder = desk_file_lines(desk_with("d\tC:\\d\\old.zip").files)
+    assert smooth.plain(line_of(folder, 49)) == "none" && smooth.plain(line_of(folder, 42)) == "none" && smooth.plain(line_of(folder, 40)) == "Open"
+    let two = desk_with("f\tC:\\d\\a.zip\nd\tC:\\d\\b")
+    assert two.files.len() == 2 && smooth.plain(line_of(desk_file_lines(two.files), 46)) == "!Rename" && smooth.plain(line_of(desk_file_lines(two.files), 49)) == "none"
+}

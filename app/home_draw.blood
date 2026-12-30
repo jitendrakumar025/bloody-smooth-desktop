@@ -1,0 +1,205 @@
+/// The home panel on the screen.
+namespace smooth.bar
+
+/// Text with its middle at a height, from x on.
+fn put(s: State, x: i32, mid: i32, w: i32, t: str, size: i32, weight: i32, color: u32) needs { smooth.Layer } {
+    smooth.Layer.text(s.lay.panel + x, mid - (size * 4 / 3 + 1) / 2, w, std.bytes.of_str(t), size, weight, 0, color)
+}
+
+/// Text with its middle at a point.
+fn center(s: State, x: i32, mid: i32, t: str, size: i32, weight: i32, color: u32) needs { smooth.Layer } {
+    let w = smooth.Layer.measure(std.bytes.of_str(t), size, weight).to_i32()
+    put(s, x - w / 2, mid, w + 4, t, size, weight, color)
+}
+
+fn glyph(s: State, x: i32, mid: i32, g: str, size: i32, color: u32) needs { smooth.Layer } {
+    smooth.Layer.text(s.lay.panel + x - size / 2, mid - size / 2, size + 6, std.bytes.of_str(g), size, smooth.ICONS, 0, color)
+}
+
+fn block(s: State, x: i32, y: i32, w: i32, h: i32, radius: i32, color: u32) needs { smooth.Layer } {
+    smooth.Layer.fill(s.lay.panel + x, y, w, h, radius, color)
+}
+
+const INK: u32 = 0xFF201020
+
+fn draw_empty(s: State) needs { smooth.Layer } {
+    let y = list_top(s.home)
+    let (g, title, more) = if s.home.tab == 0 { ("\u{E8C8}", smooth.t("Nothing here yet"), smooth.t("What you copy or drop waits here for you")) }
+        else if s.home.tab == 1 { ("\u{E73E}", smooth.t("Nothing to do"), smooth.t("Type below to add something")) }
+        else { ("\u{EA8F}", smooth.t("No notifications"), smooth.t("You are all caught up")) }
+    glyph(s, 228, y + 74, g, 24, 0xFF8E8A94)
+    center(s, 228, y + 104, title, 13, smooth.SEMIBOLD, SOFT)
+    center(s, 228, y + 123, more, 12, smooth.REGULAR, 0xFF8E8A94)
+}
+
+fn draw_line(s: State, t: Spot) needs { smooth.Layer } {
+    let hot = s.home.hot == t.what
+    let mid = t.y + 19
+    match t.what {
+        .Copied { i } => {
+            if hot { block(s, t.x, t.y, t.w, t.h, 10, 0x18FFFFFF) }
+            let k = s.home.copied[i.to_u64()]
+            glyph(s, 38, mid, if k.file { "\u{E8A5}" } else { "\u{E8C8}" }, 14, SOFT)
+            put(s, 58, mid, 370, copy_line(k), 13, smooth.REGULAR, WHITE)
+        }
+        .Todo { i } => {
+            let on = hot || s.home.hot == (.TodoDrop { i: i })
+            if on { block(s, t.x, t.y, t.w, t.h, 10, 0x18FFFFFF) }
+            let k = s.home.todos[i.to_u64()]
+            if k.done { block(s, 29, mid - 9, 18, 18, 9, s.accent); glyph(s, 38, mid, "\u{E73E}", 11, INK) }
+            else { smooth.Layer.edge_round(s.lay.panel + 29, mid - 9, 18, 18, 9, 0xC0FFFFFF) }
+            put(s, 58, mid, 336, k.text, 13, smooth.REGULAR, if k.done { 0xFF8E8A94 } else { WHITE })
+            if on { glyph(s, 417, mid, "\u{E711}", 11, if hot { SOFT } else { WHITE }) }
+        }
+        .Note { i } => {
+            let on = hot || s.home.hot == (.NoteDrop { i: i })
+            if on { block(s, t.x, t.y, t.w, t.h, 10, 0x18FFFFFF) }
+            let k = s.home.notes[i.to_u64()]
+            if !k.app_id.is_empty() { smooth.Layer.app((s.lay.panel + 38) * 16, (t.y + 27) * 16, 22 * 16, std.bytes.of_str("shell:AppsFolder\\${k.app_id}"), 0) }
+            put(s, 60, t.y + 18, 270, if k.title.is_empty() { k.app } else { k.title }, 13, smooth.SEMIBOLD, WHITE)
+            put(s, 60, t.y + 37, 334, if k.body.is_empty() { k.app } else { k.body }, 12, smooth.REGULAR, SOFT)
+            if on { glyph(s, 417, t.y + 22, "\u{E711}", 11, if hot { SOFT } else { WHITE }) }
+            else { smooth.Layer.text(s.lay.panel + 336, t.y + 10, 92, std.bytes.of_str(ago_text(k.ago)), 11, smooth.REGULAR, 1, 0xFF8E8A94) }
+        }
+        _ => {}
+    }
+}
+
+fn draw_spot(s: State, t: Spot) needs { smooth.Layer } {
+    let hot = s.home.hot == t.what
+    let mid = t.y + t.h / 2
+    let cx = t.x + t.w / 2
+    let h = s.home
+    match t.what {
+        .Gear => glyph(s, cx, mid, "\u{E713}", 15, if hot { WHITE } else { SOFT })
+        .Back => glyph(s, cx, mid, "\u{E892}", 14, if hot { WHITE } else { SOFT })
+        .Next => glyph(s, cx, mid, "\u{E893}", 14, if hot { WHITE } else { SOFT })
+        .Play => {
+            block(s, t.x, t.y, t.w, t.h, 19, if hot { pale(s) } else { s.accent })
+            glyph(s, cx, mid, if h.playing { "\u{E769}" } else { "\u{E768}" }, 14, INK)
+        }
+        .Minus | .Plus => {
+            if h.ends > 0 { return }
+            if hot { block(s, t.x, t.y, t.w, t.h, 16, 0x20FFFFFF) }
+            glyph(s, cx, mid, if t.what == .Minus { "\u{E738}" } else { "\u{E710}" }, 12, WHITE)
+        }
+        .Timer => {
+            block(s, t.x, t.y, t.w, t.h, 14, if hot { 0x38FFFFFF } else { 0x26FFFFFF })
+            glyph(s, t.x + 33, mid, if h.ends > 0 { "\u{E71A}" } else { "\u{F5B0}" }, 13, WHITE)
+            put(s, t.x + 47, mid, 50, if h.ends > 0 { smooth.t("Stop") } else { smooth.t("Start@run") }, 13, smooth.SEMIBOLD, WHITE)
+        }
+        .Focus => {
+            block(s, t.x, t.y, t.w, t.h, 14, if hot { pale(s) } else { s.accent })
+            glyph(s, t.x + 34, mid, "\u{F272}", 15, INK)
+            put(s, t.x + 50, mid, 84, if h.focus { smooth.t("End focus") } else { smooth.tr("Focus {0}", ["${h.length}"]) }, 13, smooth.SEMIBOLD, INK)
+        }
+        .Tab { i } => {
+            if h.tab == i { block(s, t.x, t.y, t.w, t.h, 9, 0x30FFFFFF) } else if hot { block(s, t.x, t.y, t.w, t.h, 9, 0x12FFFFFF) }
+            let name = if i == 0 { smooth.t("Stash") } else if i == 1 { smooth.t("To do") } else if h.notes.is_empty() { smooth.t("Notifications") } else { smooth.tr("Notifications  {0}", ["${h.notes.len()}"]) }
+            center(s, cx, mid, name, 13, if h.tab == i { smooth.SEMIBOLD } else { smooth.REGULAR }, if h.tab == i { WHITE } else { SOFT })
+        }
+        .NotesDrop => center(s, cx, mid, smooth.t("Clear all"), 12, smooth.REGULAR, if hot { WHITE } else { SOFT })
+        .Month => {
+            let (y, m, _) = date_of(h.day)
+            let name = month_year(m, y)
+            put(s, 27, mid, 220, name, 14, smooth.SEMIBOLD, WHITE)
+            glyph(s, 27 + smooth.Layer.measure(std.bytes.of_str(name), 14, smooth.SEMIBOLD).to_i32() + 10, mid, if h.month { "\u{E70E}" } else { "\u{E70D}" }, 9, if hot { WHITE } else { SOFT })
+        }
+        .Earlier => glyph(s, cx, mid, "\u{E76B}", 12, if hot { WHITE } else { SOFT })
+        .Later => glyph(s, cx, mid, "\u{E76C}", 12, if hot { WHITE } else { SOFT })
+        .Day { n } => {
+            let (_, m, d) = date_of(n)
+            let (_, shown, _) = date_of(h.day)
+            let today = n == h.today
+            if today { block(s, t.x, t.y, 36, 36, 11, s.accent) } else if n == h.day { block(s, t.x, t.y, 36, 36, 11, 0x30FFFFFF) } else if hot { block(s, t.x, t.y, 36, 36, 11, 0x18FFFFFF) }
+            if today && n == h.day && h.month { smooth.Layer.edge_round(s.lay.panel + t.x, t.y, 36, 36, 11, 0xC0FFFFFF) }
+            center(s, cx, mid, "${d}", 13, smooth.SEMIBOLD, if today { INK } else if h.month && m != shown { 0xFF77737D } else { WHITE })
+            for p in h.plans { if p.day == n { block(s, cx - 2, t.y + 29, 4, 4, 2, if today { INK } else { s.accent }); break } }
+        }
+        .Plan { i } => {
+            let p = h.plans[i.to_u64()]
+            let on = hot || h.hot == (.PlanDrop { i: i })
+            block(s, 25, t.y + 5, 3, 14, 2, s.accent)
+            let x: i32 = 36
+            if p.at >= 0 { put(s, x, mid, 50, clock_text(p.at), 13, smooth.SEMIBOLD, WHITE); x += 46 }
+            put(s, x, mid, 396 - x, p.text, 13, smooth.REGULAR, WHITE)
+            if on && p.from < 0 { glyph(s, 418, mid, "\u{E711}", 10, if hot { SOFT } else { WHITE }) }
+        }
+        _ => {}
+    }
+}
+
+/// Paints the panel without its list.
+fn draw_home(s: State) needs { smooth.Layer } {
+    let h = s.lay.panel_h
+    let m = music_h(s.home)
+    let k = s.home
+    block(s, 0, 0, HOME, h, 28, pane(s))
+    put(s, 17, 33, 280, hello(s), 18, smooth.SEMIBOLD, WHITE)
+    put(s, 17, 55, 280, long_date(s.home.today), 13, smooth.REGULAR, SOFT)
+    let w = smooth.Layer.measure(std.bytes.of_str(s.time), 28, smooth.SEMIBOLD).to_i32()
+    put(s, 408 - w, 43, w + 4, s.time, 28, smooth.SEMIBOLD, WHITE)
+    if m > 0 {
+        block(s, 17, 79, 422, 74, 16, 0x12FFFFFF)
+        if s.home.art { smooth.Layer.app((s.lay.panel + 54) * 16, 116 * 16, 54 * 16, std.bytes.of_str("cover"), 0) }
+        else { block(s, 27, 89, 54, 54, 10, 0x20FFFFFF); glyph(s, 54, 116, "\u{E8D6}", 20, SOFT) }
+        draw_title(s, s.lay.panel + 92, 98, 186)
+        put(s, 92, 126, 186, s.home.artist, 12, smooth.REGULAR, SOFT)
+        draw_wave(s.wave, s.lay.panel + 285, 116, pale(s))
+    }
+    if !k.no_timer {
+        block(s, 17, 79 + m, 422, 54, 16, 0x12FFFFFF)
+        block(s, 25, 88 + m, 152, 36, 18, 0x18FFFFFF)
+        if s.home.ends > 0 { center(s, 101, 106 + m, left_text(s.home.ends - s.home.uptime), 15, smooth.SEMIBOLD, pale(s)) }
+        else { center(s, 101, 106 + m, smooth.tr("{0} min", ["${s.home.minutes}"]), 14, smooth.SEMIBOLD, WHITE) }
+    }
+    if !k.tabs.is_empty() { block(s, 17, 141 + below_timer(k), 422, 36, 12, 0x12FFFFFF) }
+    let head = days_top(k)
+    let short = [smooth.t("Mon"), smooth.t("Tue"), smooth.t("Wed"), smooth.t("Thu"), smooth.t("Fri"), smooth.t("Sat"), smooth.t("Sun")]
+    if !k.no_days { for i in 0..7 { center(s, 45 + i.to_i32() * 61, head + 42, short[if k.sunday { (i + 6) % 7 } else { i }], 12, smooth.REGULAR, 0xFF9A96A0) } }
+    for t in s.home.spots {
+        let listed = t.what is .Copied { .. } | .Todo { .. } | .TodoDrop { .. } | .Note { .. } | .NoteDrop { .. }
+        if !listed { draw_spot(s, t) }
+    }
+    let mine = if k.no_days || (k.month && k.tabs.is_empty()) { 1 } else { plans_of(k, k.day).len() }
+    if mine == 0 { put(s, 21, head + 121, 300, smooth.t("Nothing planned"), 13, smooth.REGULAR, SOFT) }
+    if mine > 2 { smooth.Layer.text(s.lay.panel + 280, head + 76, 150, std.bytes.of_str(smooth.tr("{0} more", ["${mine - 2}"])), 11, smooth.REGULAR, 1, SOFT) }
+    smooth.Layer.edge_round(s.lay.panel, 0, HOME, h, 28, 0x24FFFFFF)
+    if !can_add(k) { return }
+    block(s, 17, h - 55, 422, 36, 12, 0x18FFFFFF)
+    glyph(s, 40, h - 37, "\u{E710}", 13, SOFT)
+    if s.home.typed.is_empty() {
+        let day = if s.home.day == s.home.today { smooth.t("today") } else { let (_, b, d) = date_of(s.home.day); date_name(b, d) }
+        put(s, 57, h - 37, 370, if adds_todo(k) { smooth.t("Add something to do") } else { smooth.tr("Add to {0}: lunch 13:00", ["${day}"]) }, 13, smooth.REGULAR, 0xFF9A96A0)
+        block(s, 54, h - 46, 2, 18, 1, s.accent)
+    } else {
+        let t: str = tail_of(s.home.typed, 360, 13)
+        put(s, 57, h - 37, 370, t, 13, smooth.REGULAR, WHITE)
+        block(s, 58 + smooth.Layer.measure(std.bytes.of_str(t), 13, smooth.REGULAR).to_i32(), h - 46, 2, 18, 1, s.accent)
+    }
+}
+
+/// Paints the list under the tabs. The view must already be cut to it.
+fn draw_list(s: State) needs { smooth.Layer } {
+    if s.home.month || s.home.tabs.is_empty() { return }
+    if s.home.drop {
+        block(s, 17, list_top(s.home) + 4, 422, list_h_of(s.home) - 8, 16, s.accent & 0xFFFFFF | 0x38000000)
+        smooth.Layer.edge_round(s.lay.panel + 17, list_top(s.home) + 4, 422, list_h_of(s.home) - 8, 16, s.accent)
+        glyph(s, 228, list_top(s.home) + 84, "\u{E8E5}", 24, WHITE)
+        center(s, 228, list_top(s.home) + 114, smooth.t("Drop to keep it here"), 13, smooth.SEMIBOLD, WHITE)
+        return
+    }
+    if lines(s.home) == 0 { draw_empty(s); return }
+    for t in s.home.spots { draw_line(s, t) }
+}
+
+/// The end of a text, as much of it as fits, because that is where typing goes on.
+fn tail_of(all: str, most: i32, size: i32) -> str needs { smooth.Layer } {
+    let from: str = all.clone()
+    while smooth.Layer.measure(std.bytes.of_str(from), size, smooth.REGULAR).to_i32() > most && from.len() > 1 {
+        let cut = from.floor_char_boundary(from.len() / 8 + 4)
+        let rest: str = from[cut..from.len()].clone()
+        from = rest
+    }
+    from
+}

@@ -1,0 +1,930 @@
+{0},{1} TB
+{0} GB
+{0},{1} GB
+Tắt tiếng
+Âm lượng {0}
+Đang sạc, {0}
+Dùng pin, {0}
+Tập trung {0}
+Bỏ ghim khỏi thanh
+Ghim vào thanh
+Đóng cửa sổ
+Đóng cả {0} cửa sổ
+Cửa sổ mới
+Cài đặt
+Trình quản lý tác vụ
+Cài đặt Windows
+Thoát Bloody Smooth
+Đã sao chép
+Hiện màn hình nền
+Thời gian dùng máy
+Hình nền
+{0} thuộc về chương trình khác
+Chúc ngủ ngon, {0}
+Chào buổi sáng, {0}
+Chào buổi chiều, {0}
+Chào buổi tối, {0}
+Alt
+Phím cách
+hoạt động
+trống
+hôm nay
+{0} KB/s
+{0} MB/s
+{0},{1} MB/s
+Ảnh màn hình
+Ảnh
+bây giờ
+{0} phút
+{0} giờ
+{0} ngày
+Đã giữ
+{0} ký tự
+Gần đây
+Nhấn lần nữa để xóa danh sách. Mục đã giữ vẫn còn.
+Tìm trong những gì đã sao chép
+Tất cả
+Ảnh
+Văn bản
+Tệp
+Những gì bạn sao chép hiện ở đây
+Không có gì như vậy
+Dán
+Chỉ sao chép
+Giữ
+Xóa
+Đóng
+{0} mục
+Enter
+Ctrl
+Del
+Esc
+{1} {0}
+{0}, {1}
+{0} năm {1}
+Hoàn tác
+Hoàn tác: {0}
+Xem
+Biểu tượng lớn
+Biểu tượng vừa
+Biểu tượng nhỏ
+Tự động sắp xếp biểu tượng
+Căn biểu tượng theo lưới
+Hiện biểu tượng màn hình nền
+Sắp xếp theo
+Tên
+Kích cỡ
+Loại
+Ngày sửa đổi
+Làm mới
+Dán lối tắt
+Thư mục mới
+Tài liệu văn bản mới
+Mở trong Terminal
+Mở PowerShell với quyền quản trị
+Cài đặt hiển thị
+Cá nhân hóa
+Cài đặt Bloody Smooth
+Menu của Windows
+Mở
+Chạy với quyền quản trị
+Mở bằng
+Cắt
+Sao chép
+Tạo lối tắt
+Đổi tên
+Nén thành tệp ZIP
+Giải nén
+Sao chép đường dẫn
+Thuộc tính
+Một việc khác vẫn đang chạy
+Đang giải nén
+Đang nén
+Xong {0} %
+Xong
+Shift
+bấm chuột phải
+{0} giây
+{0} phút
+{0}g {1}p
+Hôm nay
+Hôm qua
+Hãy đặt ảnh của bạn vào Pictures\Wallpapers.
+Bắt đầu tính từ bây giờ
+Ngày đó không có ghi nhận nào
+Đóng góp của ai?
+Nhập tên người dùng trong cài đặt
+Không có ai tên {0}
+Kiểm tra tên trong cài đặt
+Không kết nối được GitHub
+Sẽ thử lại sau mỗi vài phút
+Chưa có gì để hiện
+Trang của {0} không có đóng góp
+Chờ một chút
+Đang đọc trang của {0}
+Mở hồ sơ
+Tuần
+Chuỗi ngày
+{0} trong năm qua
+Trống {0}
+Ổ đĩa mạng
+Ổ đĩa
+Máy tính
+Chia sẻ
+Máy này
+Tên mới
+Tìm trong thư mục này
+Địa chỉ
+Tên không được kết thúc bằng dấu chấm hoặc chứa \ / : * ? " < > |
+Không có thư mục {0}
+Windows không cho tạo gì mới trong thư mục này
+Phải khôi phục mục trong Thùng rác trước khi mở
+Thư mục
+Tài liệu văn bản
+sao chép
+di chuyển
+xóa
+đổi tên
+khôi phục
+tạo mới
+Không có gì để làm lại
+Không có gì để hoàn tác
+Đã làm lại: {0}
+Đã hoàn tác: {0}
+Mở trong thẻ mới
+Xem nhanh
+Hiện trong thư mục
+Đổi tên tất cả
+Làm lại
+Giải nén mục đã chọn
+Chọn tất cả
+Kiểu xem và thứ tự
+Màn hình nền
+Tải xuống
+Tài liệu
+Nhạc
+Video
+Thùng rác
+Thư mục nhà
+Không khôi phục được tất cả
+Mạng
+Đã đưa về chỗ cũ
+Đã đưa {0} mục về chỗ cũ
+Dọn sạch Thùng rác?
+Xóa vĩnh viễn mục này?
+Xóa vĩnh viễn {0} mục?
+1 mục sẽ mất hẳn.
+{0} mục sẽ mất hẳn.
+Không thể hoàn tác việc này.
+Hủy
+Dọn Thùng rác
+Xóa vĩnh viễn
+Khôi phục
+Khôi phục tất cả
+Kết nối ổ đĩa mạng
+Đang sao chép
+Đang di chuyển
+Đang xóa
+Đang đổi tên
+Đang làm
+Đang khôi phục
+{0}   {1} %   |   Esc để dừng
+1 mục
+{0} mục
+{0}   |   Đang tìm trong thư mục con
+{0}   |   đã chọn {1}
+{0}   |   đã chọn {1}   {2}
+Mới
+Còn trống
+Ngày xóa
+Đã bỏ qua tệp có mật khẩu, vì không giải nén được ở đây
+Đã bỏ qua một số tệp, vì ở đây không biết kiểu nén của chúng
+Có phần trong tệp nén này bị hỏng và đã được bỏ qua
+Hết chỗ trống, hoặc Windows không cho ghi vào đây
+Đã dừng
+Có một tệp không đọc được
+Tệp này quá lớn để làm ở đây. Hãy giải nén trước
+Đã sao chép. Giờ có thể dán vào thư mục bất kỳ
+{0} KB
+Tệp
+Tệp {0}
+Thư mục
+{0} MB
+{0} TB
+{0},{1} MB
+Thư mục tệp   1 mục   {0}   {1}
+Thư mục tệp   {0} mục   {1}   {2}
+Tệp này trống
+Windows không phát được tệp này
+Tên không được để trống, kết thúc bằng dấu chấm hoặc chứa \ / : ? " < > |
+Nhiều tệp sẽ cùng có tên {0}
+Đã có {0}
+Một số tên chỉ đổi chỗ cho nhau. Hãy chọn tên khác trước
+Đổi tên {0} mục
+bằng
+Thay
+*  tên cũ      #  một số      ###  số dạng 001
+Sẽ không có gì thay đổi
+1 tên sẽ thay đổi
+{0} tên sẽ thay đổi
+Đang tìm máy tính
+Đang chờ trả lời
+Không mở được tệp nén này
+Máy tính này không cho bạn vào
+Cần có tên và mật khẩu. F5 để hỏi lại
+Máy tính này không trả lời hoặc không có thư mục đó
+Ổ đĩa này không trả lời
+Không mở được thư mục này
+Đang tìm trong thư mục con
+Ở đây không có tên nào như vậy
+Trong Thùng rác không có tên nào như vậy
+Ở đây và trong thư mục con không có tên nào như vậy
+Không tìm thấy máy tính. Có thể việc tìm kiếm đang tắt trong Windows
+Máy tính này không chia sẻ thư mục nào
+Thùng rác trống
+Thư mục này trống
+Vị trí
+Đã chọn {0} mục
+Tệp ZIP
+Độ phân giải
+Vị trí cũ
+Mở rộng cửa sổ để xem chi tiết
+Quay lại
+Tiến tới
+Lên trên
+Mở terminal ở đây
+Thêm
+Terminal với quyền quản trị
+Ngăn chi tiết
+Chi tiết
+Đóng thẻ {0}
+Thẻ mới
+Tìm trong thư mục này, {0}
+Đi tới {0}
+Địa chỉ, {0}
+Địa điểm
+{0}, ổ đĩa mạng
+{0}, trống {1} / {2}
+thư mục
+đã cắt
+ẩn
+{0}, giảm dần
+{0}, tăng dần
+{0} Sẽ mất hẳn: {1}. Không thể hoàn tác việc này.
+Tên mới. Dấu sao là tên cũ, dấu thăng là một số
+Thay bằng
+{0} thành {1}
+Tạm dừng
+Phát
+Vị trí
+{0} / {1}
+Đầu tuần này
+Tuần trước
+Đầu tháng này
+Tháng trước
+Đầu năm nay
+Rất lâu trước đây
+Biểu tượng rất lớn
+Sắp xếp theo tên
+Sắp xếp theo ngày
+Sắp xếp theo loại
+Sắp xếp theo kích cỡ
+Lớn nhất hoặc cuối cùng trước
+Nhóm theo ngày
+Nhóm theo loại
+Bớt khoảng cách giữa các mục
+Mục ẩn
+Tệp được bảo vệ của Windows
+{0} và {1} mục nữa
+Sao chép mã {0}
+{0} sau {1} phút
+{0} bây giờ
+Hết giờ tập trung, hãy nghỉ ngơi
+Đã hết giờ
+Đã cất vào khay
+Chưa có gì ở đây
+Thứ bạn sao chép hoặc thả sẽ chờ ở đây
+Không có việc gì
+Gõ bên dưới để thêm
+Không có thông báo
+Bạn đã xem hết
+Dừng
+Bắt đầu
+Kết thúc
+Khay
+Việc
+Thông báo
+Thông báo  {0}
+Xóa hết
+T2
+T3
+T4
+T5
+T6
+T7
+CN
+Chưa có kế hoạch
+thêm {0}
+Thêm việc cần làm
+Cho {0}: ăn trưa 13:00
+Thả để giữ ở đây
+Camera và micrô
+Camera
+Micrô
+Đã làm chậm: {0}
+{0} dùng {1} CPU
+Đang đọc
+Không có lịch ở địa chỉ này
+Hiện không đọc được
+Gỡ bỏ
+Không có đầu ra
+Tiết kiệm pin
+Cân bằng
+Hiệu suất
+Tùy chỉnh
+Tắt
+Không có
+Bật
+{0} đã kết nối
+Đang kết nối
+Chưa kết nối
+Đã sao chép {0}
+Ngủ
+Khởi động lại
+Tắt máy
+Âm thanh
+Nguồn điện
+Yên lặng
+Tập trung
+Tối
+Chọn màu
+Ánh sáng đêm
+Truyền
+Trợ năng
+Biểu tượng khay
+Chế độ nguồn
+Đang tìm mạng
+Wi-Fi đang tắt
+Không có thiết bị ghép đôi
+Bluetooth đang tắt
+Không có biểu tượng khay
+Không có đầu ra âm thanh
+Thêm trong cài đặt Windows
+Âm lượng ứng dụng
+Đã kết nối
+Đã lưu
+Bảo mật
+Mở
+Đã ghép đôi
+Kết quả tốt nhất
+Ứng dụng
+Công cụ Windows
+Web
+Tìm
+Chung
+Giao diện
+Thanh
+Bảng chính
+Start và tìm kiếm
+Phím tắt
+Thời tiết
+Riêng tư
+Giới thiệu
+Cơ bản
+Gọi bạn là gì
+Nhỏ
+Thường
+Lớn
+Lớn hơn
+Đồng hồ
+Tự động
+Ngôn ngữ
+Của ứng dụng này, cửa sổ thư mục và trình quản lý tác vụ
+Như Windows
+Tuần bắt đầu từ thứ Hai
+Khởi động cùng Windows
+Thay Trình quản lý tác vụ
+Ctrl+Shift+Esc mở trình có sẵn ở đây
+Menu trên màn hình nền
+Cho chuột phải và Ctrl+V ở đó; giữ Shift thì Windows hiện menu của nó
+Thay File Explorer
+Thư mục và ổ đĩa mở trong cửa sổ ở đây, đến khi bạn thoát Bloody Smooth
+Mở tệp nén ở đây
+Tệp ZIP mở như thư mục; nếu tắt, mở trong ứng dụng của Windows
+Kính
+Chủ đề
+Sáng
+Như Windows
+Nền
+Trực tiếp làm mờ những gì ở phía sau
+Trực tiếp
+Đặc
+Sắc độ
+Kính được nhuộm màu đậm đến đâu
+Màu nhấn
+Tự động theo hình nền
+Phông chữ
+Tên một phông đã cài; để trống để dùng phông hệ thống
+Chuyển động
+Tính cách
+Đàn hồi
+Êm
+Tốc độ
+Thư thả
+Nhanh nhẹn
+Cuộn tiêu đề dài
+Màu từ bìa album
+Khi đang phát nhạc
+Vị trí trên màn hình
+Dưới
+Trên
+Tự ẩn
+Dừng chuột ở mép để hiện lại
+Không bao giờ
+Khi vướng
+Luôn luôn
+Trên mọi màn hình
+Với một màn hình thì không có gì khác
+Bảng nổi
+Mở bảng mà không xê dịch biểu tượng trên thanh
+Chừa chỗ cho thanh
+Cửa sổ phóng to kết thúc phía trên thanh
+Các đảo
+Bố trí
+Ở giữa: đồng hồ về cuối
+Thông thường
+Ứng dụng ở giữa
+Hoặc kéo các đảo dọc theo thanh.
+Đồng hồ riêng
+Giữ ứng dụng ở giữa màn hình
+Đĩa
+Trên đảo đĩa
+Hoạt động
+Bộ nhớ
+Bộ xử lý
+Đếm ứng dụng đang ở trước, chỉ khi mục này bật
+Hoạt động GitHub
+Tên người dùng GitHub
+Hiện đóng góp công khai của người dùng này
+Mũi tên hiện tất cả; ghim những cái bạn muốn lên thanh
+Ứng dụng đang mở
+Khi có nhiều màn hình
+Trên mọi thanh
+Trên màn hình của nó
+Bấm chuột giữa để đóng ứng dụng
+Đóng mọi cửa sổ của nó thay vì mở cửa sổ mới
+Cỡ biểu tượng ứng dụng
+Phóng to biểu tượng
+Tên khi trỏ vào
+Viên thuốc mở gì
+Hẹn giờ và tập trung
+Nhớ những gì bạn đã sao chép
+Lịch
+Độ dài
+Khi hết giờ
+Âm báo
+Chuông ngân
+Báo động
+Đổ chuông
+Của tôi
+Âm báo của tôi
+Tệp WAV, MP3 hoặc WMA
+Chọn
+Lịch
+Thêm lịch
+Địa chỉ .ics riêng từ Google, Outlook hoặc Apple, rồi Enter
+Tìm nhanh (Alt+Phím cách)
+Tìm trên web bằng
+Tìm tệp
+Dùng chỉ mục Windows đã có sẵn
+Start
+Hiện tệp gần đây
+Hiện mọi ứng dụng
+Nếu tắt, chỉ hiện mục đã ghim; tìm kiếm vẫn thấy tất cả
+Nên biết
+Gõ một phép tính để tính, “timer 10” để hẹn giờ, “yt” hoặc “gh” và vài từ để tìm ở đó.
+Không làm phiền
+Thông báo mới lặng lẽ chờ trong bảng chính
+Hiện trong viên thuốc
+Trong bao lâu
+Gợi ý mã đăng nhập
+Mã trong tin nhắn được sao chép bằng một cú bấm
+Ảnh chụp màn hình
+Ảnh chờ một lúc trong viên thuốc để bạn kéo đến nơi cần
+Micrô và camera
+Dấu hiệu khi có chương trình dùng, và tên của nó lúc bắt đầu
+Từ chương trình khác
+Windows cũng hiện biểu ngữ của nó
+Bạn có thể tắt chúng ở đó
+Mở cài đặt
+Lấy từ Windows
+Phím Windows
+Start, Win+1…9, Win+A, Win+N, Win+B, Win+S
+Thư mục của bạn trong cửa sổ ở đây thay cho File Explorer
+Chuyển cửa sổ trực tiếp; gõ để lọc, Del để đóng
+Tìm nhanh ở giữa màn hình, trong mọi chương trình
+Phím âm lượng
+Viên thuốc hiện âm lượng thay cho ô của Windows
+Cần “Nhớ những gì tôi sao chép”, trong Riêng tư
+Trình quản lý tác vụ ở đây
+Mọi phím tắt
+Tìm nhanh
+Mở kết quả với quyền quản trị
+Mở ứng dụng trên thanh hoặc chuyển tới nó
+Cửa sổ mới của ứng dụng đó
+Cài đặt nhanh
+Thư mục
+Âm lượng từng ứng dụng
+Những gì bạn đã sao chép
+Chuyển cửa sổ
+Giữ bộ chuyển đổi mở
+Trình quản lý tác vụ
+Khi cửa sổ chạy với quyền quản trị ở phía trước, Windows giữ các phím này cho riêng nó.
+Những gì ở lại đây
+Không tài khoản, không theo dõi. Việc cần làm, mục đã giữ, thời gian dùng máy và lịch sử nằm trong một thư mục trên máy này.
+Nhớ những gì tôi sao chép
+Mật khẩu từ trình quản lý mật khẩu luôn được bỏ qua
+Lịch sử ứng dụng
+Mức dùng của từng chương trình trong 30 ngày; tắt đi sẽ xóa
+Những gì lên mạng
+Chỉ những gì bạn thiết lập: GitHub cho tên, Open-Meteo cho thành phố, lịch của bạn. Tìm trên web mở trong trình duyệt.
+Dữ liệu của bạn
+Mở thư mục
+Phiên bản
+Viết bằng Blood. Dự án độc lập, không liên quan tới Microsoft.
+Thoát
+Windows nhận lại phím tắt ngay
+Win
+Tab
+{0} px
+Tên người dùng
+Tìm thành phố
+Quang đãng
+Ít mây
+Nhiều mây
+Sương mù
+Mưa
+Tuyết
+Dông
+Thành phố
+Thời tiết đến từ Open-Meteo khi bạn chọn một thành phố
+Dùng
+Không tìm thấy thành phố nào tên này.
+Hiện không kết nối được Open-Meteo.
+Nhiệt độ
+Thời tiết từ Open-Meteo.com (CC BY 4.0). Họ nhận những gì bạn gõ để tìm thành phố, và vị trí của thành phố đó.
+Cảm giác như
+Gió
+{0} km/h
+Độ ẩm
+Không có mạng
+, pin {0}{1}
+, đang sạc
+Đĩa, {0} hoạt động
+Đĩa, trống {0}
+Bộ nhớ, {0}, đang dùng {1}
+Bộ xử lý, {0}
+Thời tiết, {0}, {1}
+Cài đặt nhanh, {0}, {1}{2}
+Mạng, tải xuống {0}, tải lên {1}
+Thời gian dùng máy, {0}
+GitHub, hôm nay {0} đóng góp
+{0}, {1} đang được {2} dùng
+camera
+micrô
+, 1 cửa sổ
+, {0} cửa sổ
+, ở phía trước
+Tìm ứng dụng, tệp và trên web
+Ứng dụng và tệp gần đây
+Kết quả
+Khóa
+Bật/Tắt máy
+, 1 kế hoạch
+, {0} kế hoạch
+, hôm nay
+Hẹn giờ, còn {0}
+Hẹn giờ, {0} phút
+Chưa có gì ở đây. Thứ bạn sao chép hoặc thả sẽ chờ ở đây
+Thêm kế hoạch, ví dụ ăn trưa 13:00
+Cài đặt bảng chính
+Bớt thời gian
+Thêm thời gian
+Dừng hẹn giờ
+Bắt đầu hẹn giờ
+Tập trung {0} phút
+Bài trước
+Bài sau
+Thông báo, {0}
+Xóa mọi thông báo
+Tháng trước đó
+Tuần trước đó
+Tháng sau
+Tuần sau
+tệp
+văn bản
+Gỡ bỏ {0}
+Gỡ bỏ thông báo của {0}
+Không có gì ở đây
+Mạng Wi-Fi, {0}
+Thiết bị Bluetooth, {0}
+Đầu ra âm thanh, {0}
+Chế độ nguồn tiếp theo, hiện tại {0}
+Chế độ nguồn, {0}
+Độ sáng
+Âm lượng
+Âm lượng của {0}
+Giữ {0} trên thanh
+{0}, {1}, tín hiệu {2}
+Bảng tạm
+Xóa danh sách
+, đã giữ
+Cửa sổ
+Gõ để tìm cửa sổ
+Đóng {0}
+Như hình nền
+Xanh dương
+Tím
+Hồng
+Hồng đậm
+Cam
+Vàng
+Xanh lá
+Xanh ngọc
+Ngày trước đó
+Ngày sau
+{0}, hôm nay {1} đóng góp
+{0} trong tuần này
+{0} ngày liên tiếp
+Không có gì để hiện cho {0}
+Cảm giác như {0}
+Gió {0} km/h
+Độ ẩm {0}
+{0}, {1}, {2}, khả năng mưa {3}
+{0}, {1}, {2} đến {3}
+Cài đặt âm thanh
+Bluetooth và thiết bị
+Cài đặt Wi-Fi
+Mạng và internet
+Cài đặt VPN
+Tùy chỉnh cá nhân
+Màu sắc
+Màn hình khóa
+Ứng dụng đã cài
+Ứng dụng mặc định
+Ứng dụng khởi động
+Nguồn và pin
+Lưu trữ
+Cài đặt thông báo
+Ngày và giờ
+Ngôn ngữ và khu vực
+Máy in và máy quét
+Cài đặt chuột
+Bàn di chuột
+Tài khoản
+Tùy chọn đăng nhập
+Quyền riêng tư và bảo mật
+Giới thiệu về máy này
+Dấu nhắc lệnh
+Quản lý máy tính
+Bảng điều khiển
+Quản lý thiết bị
+Công cụ chẩn đoán DirectX
+Dọn dẹp đĩa
+Quản lý đĩa
+Biến môi trường
+Trình xem sự kiện
+Trình sửa chính sách nhóm
+Chính sách bảo mật cục bộ
+Kết nối mạng
+Tối ưu hóa ổ đĩa
+Giám sát hiệu năng
+Tùy chọn nguồn điện
+Chương trình và tính năng
+Trình sửa Registry
+Giám sát tài nguyên
+Chạy
+Dịch vụ
+Thiết bị âm thanh
+Cấu hình hệ thống
+Thông tin hệ thống
+Thuộc tính hệ thống
+Trình lập lịch tác vụ
+Tường lửa Windows
+Phiên bản Windows
+Tìm {1} trên {0}
+Hẹn giờ {0} phút
+Tìm {0} trên web
+Đã ghim
+Mọi ứng dụng
+File Explorer
+Trò chơi
+Ứng dụng
+Cài đặt
+Công cụ Windows
+Enter để sao chép
+Hẹn giờ
+Đĩa
+Thời gian CPU
+Bộ nhớ cao nhất
+Chương trình
+Quy tắc
+Đang chạy
+Nhà phát hành
+Khởi động bởi
+Trạng thái
+Người dùng
+Tiến trình
+Luồng
+Handle
+Mô tả
+Khởi động
+{0},{1}%
+{0},{1} Gbps
+{0},{1} Mbps
+{0},{1} Kbps
+{0},{1}{2} GHz
+Mức sử dụng
+Thời gian chạy
+Tốc độ cơ bản
+Nhân
+Bộ xử lý logic
+Đang dùng
+Còn trống
+Đã cam kết
+Đã lưu đệm
+Vùng phân trang
+Không phân trang
+{0} / {1} ({2})
+Đĩa {0} ({1})
+Đĩa {0}
+Thời gian hoạt động
+Đọc
+Ghi
+Nhận
+Gửi
+Tốc độ liên kết
+GPU {0}
+0 MB/s
+Tiến trình nền
+Tiến trình Windows
+Tạm ngưng
+Đang chạy
+Thư mục khởi động
+Từ Store
+Registry
+Đã bật
+Đã tắt
+Đang đổi
+thấp
+dưới bình thường
+bình thường
+trên bình thường
+cao
+Luôn ưu tiên {0}
+Luôn ở chế độ tiết kiệm
+Chỉ một nửa số nhân
+{0} khi vượt {1} CPU trong {2} giây
+Giảm ưu tiên
+Báo cho tôi
+{0} ngày qua
+Xóa quy tắc
+Tắt
+Kết thúc
+Bật
+{0}. Quy tắc có hiệu lực khi Bloody Smooth đang chạy
+Đã xóa quy tắc: {0}
+Đã thêm quy tắc: {0}, {1}
+7 ngày qua
+30 ngày qua
+Windows không cho kết thúc hết {0}
+Windows cần {0} để chạy, nên đã để yên
+Không đổi được mục này
+Windows đổi mục này với quyền quản trị
+Không đổi được {0}
+Mở vị trí tệp
+Quên chương trình này
+Quên mọi chương trình
+Đã đổi quy tắc: {0}, luôn ưu tiên {1}
+Windows không cho phép
+Mức ưu tiên có hiệu lực đến khi {0} kết thúc
+{0} được để yên, vì nó không được đứng lại
+{0} chạy tiếp
+{0} đứng yên đến khi bạn chọn Tiếp tục
+{0} chạy lại như thường
+Có hiệu lực đến khi {0} kết thúc
+Dòng lệnh đã ở trong bảng tạm
+Windows không cho biết dòng lệnh của {0}
+Kết thúc cùng mọi thứ nó mở
+Ưu tiên
+Thấp
+Dưới bình thường
+Trên bình thường
+Cao
+Luôn giữ mức ưu tiên này
+Quy tắc
+Giảm ưu tiên khi vượt 25% CPU trong 60 giây
+Báo cho tôi khi vượt 25% CPU trong 60 giây
+Luôn chỉ một nửa số nhân
+Chế độ tiết kiệm
+Chỉ một nửa số nhân
+Tiếp tục
+Tạm ngưng
+Sao chép dòng lệnh
+Tìm trên web
+Người dùng
+Lưu lượng
+Bộ nhớ đang dùng
+60 giây
+Chờ một chút…
+Chưa có quy tắc. Bấm chuột phải vào tiến trình để thêm.
+Chưa có gì. Danh sách đầy dần khi Bloody Smooth chạy.
+Lịch sử ứng dụng đang tắt. Bật trong Cài đặt, Riêng tư.
+Không có tên nào như vậy
+{0} tiến trình
+Gõ để tìm
+{0} ứng dụng
+{0} người dùng
+{0} chương trình
+{0} quy tắc
+{0} dịch vụ
+{0} dòng
+, đã sắp xếp
+{0} cửa sổ
+Không có cửa sổ nào mở
+{0}%
+Bận
+Ổ USB
+Đĩa cục bộ
+Hoạt động
+Đã ngắt
+Thủ công
+Âm thanh
+Âm báo hẹn giờ
+ddd d
+{0}/{1}/{2}
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+Tệp nén
+Thứ Hai
+Thứ Ba
+Thứ Tư
+Thứ Năm
+Thứ Sáu
+Thứ Bảy
+Chủ Nhật
+tháng 1
+tháng 2
+tháng 3
+tháng 4
+tháng 5
+tháng 6
+tháng 7
+tháng 8
+tháng 9
+tháng 10
+tháng 11
+tháng 12
+Tháng 1
+Tháng 2
+Tháng 3
+Tháng 4
+Tháng 5
+Tháng 6
+Tháng 7
+Tháng 8
+Tháng 9
+Tháng 10
+Tháng 11
+Tháng 12
+ngày mai
+hôm nay
+Cài đặt
+{0}/s
+Đã dừng
+Ứng dụng khởi động
+Sắp xếp
+Tệp đã ghim
+Đã cập nhật lên phiên bản {0}
+GitHub được hỏi về phiên bản mới, không kèm thông tin nào về bạn. Có thể tắt trong phần Giới thiệu.
+Tự động cập nhật
+Tìm phiên bản mới mỗi sáu giờ và cài đặt khi bạn vắng mặt
+Đang tìm phiên bản mới…
+Bạn đang dùng phiên bản mới nhất
+Phiên bản {0} đã sẵn sàng
+Phiên bản mới bị hỏng khi tải về và đã bị xóa
+Không thể ghi vào thư mục của chương trình
+Phiên bản {0} không khởi động được nên bản cũ được giữ lại
+Phiên bản mới
+Cài đặt ngay
+Kiểm tra ngay

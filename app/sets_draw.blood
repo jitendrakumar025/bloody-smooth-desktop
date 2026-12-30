@@ -1,0 +1,94 @@
+/// The settings panel on the screen.
+namespace smooth.bar
+
+fn draw_sets(s: State) needs { smooth.Layer } {
+    let k = s.sets
+    let h = s.lay.panel_h
+    block(s, 0, 0, SETS, h, 28, pane(s))
+    // The logo
+    smooth.Layer.icon(s.lay.panel + 20, 22, 24, std.bytes.of_str(""), 8)
+    put(s, 53, 34, 150, "Bloody Smooth", 15, smooth.SEMIBOLD, WHITE)
+    let i: i32 = 0
+    for p in set_pages() {
+        let y = 66 + i * 40
+        let on = k.page == i
+        if on { block(s, 14, y, 198, 36, 11, 0x10FFFFFF); smooth.Layer.edge_round(s.lay.panel + 14, y, 198, 36, 11, s.accent) }
+        else if k.hot == PAGES + i { block(s, 14, y, 198, 36, 11, 0x14FFFFFF) }
+        glyph(s, 33, y + 18, p.1, 15, if on { s.accent } else { SOFT })
+        put(s, 53, y + 18, 156, p.0, 13, if on { smooth.SEMIBOLD } else { smooth.REGULAR }, WHITE)
+        i += 1
+    }
+    block(s, 224, 16, 1, h - 32, 0, 0x20FFFFFF)
+    put(s, LEFT, 35, 500, set_pages()[k.page.to_u64()].0, 20, smooth.SEMIBOLD, WHITE)
+    if k.hot == CROSS { block(s, SETS - 50, 17, 36, 36, 11, 0x20FFFFFF) }
+    glyph(s, SETS - 32, 35, "\u{E711}", 13, if k.hot == CROSS { WHITE } else { SOFT })
+    smooth.Layer.edge_round(s.lay.panel, 0, SETS, h, 28, 0x24FFFFFF)
+}
+
+/// Paints the rows of the page. The view must already be cut to them.
+fn draw_rows_of(s: State) needs { smooth.Layer } {
+    let k = s.sets
+    for i in 0..k.rows.len() { if k.rows[i].y + k.rows[i].h > k.scroll && k.rows[i].y < k.scroll + sets_view(s) { draw_set(s, i) } }
+    let v = sets_view(s)
+    if k.tall > v {
+        let size = std.num.max<i32>(v * v / k.tall, 30)
+        block(s, SETS - 11, k.scroll + k.scroll * (v - size) / (k.tall - v), 3, size, 2, 0x40FFFFFF)
+    }
+}
+
+fn draw_set(s: State, i: u64) needs { smooth.Layer } {
+    let r = s.sets.rows[i]
+    let mid = r.y + r.h / 2
+    if r.kind == .Head { put(s, LEFT + 4, r.y + r.h - 14, 500, r.title, 13, smooth.SEMIBOLD, SOFT); return }
+    if r.kind == .Words { for n in 0..r.lines.len() { put(s, LEFT + 4, r.y + 14 + n.to_i32() * 16, 616, r.lines[n], 12, smooth.REGULAR, SOFT) }; return }
+    let hot = s.sets.hot == i.to_i32()
+    block(s, LEFT, r.y, RIGHT_END - LEFT, r.h, 13, if hot { 0x1CFFFFFF } else { 0x12FFFFFF })
+    let (x, w) = control(r)
+    put(s, LEFT + 16, if r.more.is_empty() { mid } else { r.y + 19 }, x - LEFT - 24, r.title, 13, smooth.REGULAR, WHITE)
+    if r.id == SOUND && !s.prefs.sound.is_empty() { put(s, LEFT + 16, r.y + 38, x - LEFT - 24, last_part(s.prefs.sound), 12, smooth.REGULAR, 0xFF9A96A0) }
+    else { for n in 0..r.lines.len() { put(s, LEFT + 16, r.y + 38 + n.to_i32() * 16, x - LEFT - 24, r.lines[n], 12, smooth.REGULAR, 0xFF9A96A0) } }
+    match r.kind {
+        .Switch => {
+            let on = if r.id == AUTOSTART { s.sets.starts } else { smooth.prefs.on(s.prefs, r.id) }
+            block(s, x, mid - 12, 42, 24, 12, if on { s.accent } else { 0x2CFFFFFF })
+            block(s, if on { x + 21 } else { x + 3 }, mid - 9, 18, 18, 9, if on { INK } else { 0xFFC8C6CC })
+        }
+        .Choice => {
+            let part = part_w(r)
+            block(s, x - 3, mid - 17, w + 6, 34, 12, 0x12FFFFFF)
+            for n in 0..r.names.len() {
+                let on = (if r.id == PRESET { preset(s.prefs) } else { smooth.prefs.get(s.prefs, r.id) }) == n.to_i32()
+                let at = x + n.to_i32() * part
+                if on { block(s, at, mid - 14, part, 28, 10, 0x38FFFFFF) }
+                center(s, at + part / 2, mid, r.names[n], 12, if on { smooth.SEMIBOLD } else { smooth.REGULAR }, if on { WHITE } else { SOFT })
+            }
+        }
+        .Slide => {
+            let v = smooth.prefs.get(s.prefs, r.id)
+            let held = s.sets.held == i.to_i32()
+            if r.id == smooth.prefs.ICON {
+                slider(s, x, mid - 14, 148, 28, (v - 16) * 100 / 14, held)
+                smooth.Layer.text(s.lay.panel + x + 150, mid - 8, 50, std.bytes.of_str(smooth.tr("{0} px", ["${v}"])), 12, smooth.REGULAR, 1, WHITE)
+            } else { slider(s, x, mid - 14, w, 28, v, held) }
+        }
+        .Dots => {
+            for n in 0i32..10i32 {
+                let cx = x + n * 31 + 15
+                let c = if n == 0 { s.sets.auto } else if n == 1 { s.sets.system } else { smooth.prefs.colours()[(n - 2).to_u64()] }
+                block(s, cx - 10, mid - 10, 20, 20, 10, c)
+                if n < 2 { center(s, cx, mid, if n == 0 { "A" } else { "W" }, 11, smooth.SEMIBOLD, INK) }
+                if smooth.prefs.get(s.prefs, r.id) == n { smooth.Layer.ring(s.lay.panel + cx, mid, 14, 28, 1000, WHITE) }
+            }
+        }
+        .Type => {
+            let text = typed_text(s, r.id)
+            block(s, x, mid - 17, w, 34, 11, if s.sets.typing == i.to_i32() { 0x2CFFFFFF } else { 0x14FFFFFF })
+            let empty = if r.id == NAME { s.account.clone() } else if r.id == HUB_NAME { smooth.t("User name") } else if r.id == TOWN { smooth.t("Search for a town") } else if r.id == CAL_ADD { "https://" } else { "Segoe UI" }
+            if s.sets.typing == i.to_i32() { field(s, x + 12, mid, w - 24, text, empty, 13) }
+            else { put(s, x + 12, mid, w - 24, if text.is_empty() { empty } else { text }, 13, smooth.REGULAR, if text.is_empty() { 0xFF9A96A0 } else { WHITE }) }
+        }
+        .Button => { block(s, x, mid - 16, w, 32, 12, if hot { 0x44FFFFFF } else { 0x30FFFFFF }); center(s, x + w / 2, mid, r.names[0], 12, smooth.SEMIBOLD, WHITE) }
+        .Keys => { block(s, x, mid - 13, w, 26, 8, 0x20FFFFFF); center(s, x + w / 2, mid, r.names[0], 12, smooth.SEMIBOLD, SOFT) }
+        _ => {}
+    }
+}

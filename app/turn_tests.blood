@@ -1,0 +1,37 @@
+namespace smooth.bar
+
+fn many(n: i32) -> Turn {
+    let t = Turn {}
+    for i in 0..n { t.all.push(Pane { id: i.to_u64() + 1, key: "C:\\a${i}.exe", title: "Window ${i}" }) }
+    t
+}
+test "windows are in the order they were used" {
+    let v = parse_panes("5\ta\t0\tFive\n7\tb\t1\tSeven\n9\tc\t0\tNine\n4\tc\t0\tFour\n", [3, 9, 7])
+    assert v.len() == 4 && v[0].id == 7 && v[1].id == 9 && v[2].id == 5 && v[3].id == 4
+    let r: Vec<u64> = [1, 2, 3]
+    used(mut r, 3)
+    assert r.len() == 3 && r[0] == 3 && r[1] == 1 && r[2] == 2
+}
+test "tiles always have room" {
+    for n in [0i32, 1, 4, 5, 6, 11, 16, 30, 60] {
+        let t = many(n)
+        fill_turn(mut t, 1248, 602)
+        assert t.w <= 1248 && t.h <= 602 && t.h % 2 == 0
+        for i in 0..t.shown.len() {
+            let (x, y) = tile_place(t, i.to_i32())
+            assert x >= 0 && x + t.tile.0 <= t.w && y + t.tile.1 <= t.h
+            assert tile_at(t, x + 5, y + 5) == i.to_i32()
+        }
+        if n <= 30 { assert t.shown.len().to_i32() == n }
+    }
+}
+test "typing leaves only what fits" {
+    let t = many(12)
+    t.query = "WINDOW 1"
+    t.picked = 9
+    fill_turn(mut t, 1248, 602)
+    assert t.shown.len() == 3 && t.picked == 2
+    t.query = "nothing"
+    fill_turn(mut t, 1248, 602)
+    assert t.shown.is_empty() && t.picked == 0 && tile_at(t, 100, 80) == NONE
+}

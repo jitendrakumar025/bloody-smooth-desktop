@@ -1,0 +1,237 @@
+/// What came with 0.19: who uses the microphone or the camera, pictures of the screen in the pill, and calendars from
+/// the internet.
+namespace smooth.bar
+
+// ---- Microphone and camera ----
+
+/// A program that listens or looks right now.
+@derive(Eq)
+pub struct Use { camera: bool, name: str }
+
+/// Each program once for the microphone and once for the camera.
+pub fn parse_uses(text: str) -> Vec<Use> {
+    let all: Vec<Use> = []
+    for l in text.lines() {
+        let f = l.split("\t")
+        if f.len() != 2 || f[1].is_empty() { continue }
+        let u = Use { camera: f[0] == "c", name: f[1].clone() }
+        let known = false
+        for k in all { if k.camera == u.camera && k.name == u.name { known = true } }
+        if !known { all.push(u) }
+    }
+    move all
+}
+
+/// The first use that was not there before, as words for the pill: "Microphone: Zoom". What it is comes first, because
+/// a long name is cut off.
+pub fn new_use(before: Vec<Use>, now: Vec<Use>) -> str {
+    let name = ""
+    let mic = false
+    let camera = false
+    for u in now {
+        let old = false
+        for k in before { if k.camera == u.camera && k.name == u.name { old = true } }
+        if old || (!name.is_empty() && name != u.name) { continue }
+        name = u.name.clone()
+        if u.camera { camera = true } else { mic = true }
+    }
+    if name.is_empty() { "" } else { "${if mic && camera { smooth.t("Camera and mic") } else if camera { smooth.t("Camera") } else { smooth.t("Microphone") }}: ${name}" }
+}
+
+/// Looks who uses them, when Windows says that something changed. A program that crashed is noticed after a minute.
+fn see_uses(mut s: State) needs { smooth.Shell } {
+    if !smooth.prefs.on(s.prefs, smooth.prefs.USES) { s.uses = []; return }
+    if smooth.Shell.uses_changed() == 0 && (s.uses.is_empty() || s.ticks % 30 != 0) { return }
+    let buf = Vec.filled<u8>(8000, 0u8)
+    let n = smooth.Shell.uses(mut buf.items.slice_mut(0, 8000))
+    let now = parse_uses(text_of(buf, n))
+    let what = new_use(s.uses, now)
+    s.uses = move now
+    if !what.is_empty() && (s.say == .Greeting || s.say == .Use) { tell(mut s, .Use, what, 3) }
+}
+
+/// What the last of the rules for programs has to say: "l 31 name" for one that got a lower priority, "t" for one that is only told.
+pub fn rule_said(text: str) -> str {
+    let out: str = ""
+    for l in text.lines() {
+        let f = l.split("\t")
+        if f.len() == 3 { out = if f[0] == "l" { smooth.tr("Slowed down: {0}", ["${f[2]}"]) } else { smooth.tr("{0} uses {1} CPU", ["${f[2]}", smooth.pct("${f[1]}")]) } }
+    }
+    move out
+}
+
+/// Tells it in the pill. While something else is told there, it waits.
+fn see_rules(mut s: State) needs { smooth.Shell } {
+    if s.say != .Greeting && s.say != .Rule { return }
+    let buf = Vec.filled<u8>(2000, 0u8)
+    let n = smooth.Shell.watch_news(mut buf.items.slice_mut(0, 2000))
+    if n == 0 { return }
+    let what = rule_said(text_of(buf, n))
+    if !what.is_empty() { tell(mut s, .Rule, what, 5) }
+}
+
+/// The signs in the pill: camera, then microphone. While it tells who it is, there is a sign already.
+fn use_signs(s: State) -> Vec<str> {
+    let v: Vec<str> = []
+    if s.say == .Use { return move v }
+    for u in s.uses { if u.camera { v.push("\u{E722}"); break } }
+    for u in s.uses { if !u.camera { v.push("\u{E720}"); break } }
+    move v
+}
+fn uses_w(s: State) -> i32 { let n = use_signs(s).len().to_i32(); if n == 0 { 0 } else { n * 20 + 4 } }
+
+// ---- Pictures of the screen ----
+
+/// A picture of the screen waits in the pill for a while.
+fn show_shot(mut s: State, path: str) needs { smooth.Layer } {
+    if !smooth.prefs.on(s.prefs, smooth.prefs.SHOTS) || panel_open(s) { return }
+    s.shot = path.clone()
+    tell(mut s, .Shot, smooth.t("Screenshot"), 5)
+    arrange(mut s)
+}
+
+fn forget_shot(mut s: State) needs { smooth.Layer } {
+    s.shot = ""
+    if s.say == .Shot { s.say = .Greeting; s.say_left = 0 }
+    arrange(mut s)
+}
+
+/// Lets the picture be dragged out of the pill. Returns whether it was.
+fn drag_shot(mut s: State, x: i32, y: i32) -> bool needs { smooth.Shell, smooth.Layer } {
+    if s.down != .Pill || s.say != .Shot || s.carry >= 0 { return false }
+    let (dx, dy) = (across(s, x) - s.pressed_x, y - s.pressed_y)
+    if dx * dx + dy * dy < 36 { return true }
+    let path = s.shot.clone()
+    s.down = .Nothing
+    s.island = NONE
+    let _ = smooth.Shell.drag_out(std.bytes.of_str(path))
+    s.hot = .Nothing
+    forget_shot(mut s)
+    true
+}
+
+// ---- Calendars ----
+
+/// What is known about an added calendar: the name it gives itself, and how the last reading went: 0 not yet, 200 well.
+pub struct Cal { name: str = "", answer: i32 = 0 }
+
+const CAL_EVERY: i32 = 30
+const CAL_AGAIN: i32 = 5
+const HOME_PAGE: i32 = 3
+
+/// An address the way it is kept, without how it is fetched, or nothing when it is none.
+pub fn cal_address(typed: str) -> Option<str> {
+    let t: str = typed.trim().clone()
+    for start in ["https://", "http://", "webcal://", "webcals://"] {
+        if lower(t).starts_with(start) { let rest: str = t[start.len()..t.len()].clone(); t = rest; break }
+    }
+    let cut = t.find("/") ?? return .None
+    let host: str = t[0..cut].clone()
+    if cut + 1 >= t.len() || !host.contains(".") || t.contains(" ") || t.contains("\t") || t.contains("\\") || t.contains(":") { .None } else { .Some(t) }
+}
+
+/// The host of an address. The rest of it is a secret and is never shown.
+pub fn cal_host(address: str) -> str { let cut = address.find("/") ?? return address.clone(); address[0..cut].clone() }
+
+pub fn cal_rows(list: Vec<str>, cals: Vec<Cal>) -> Vec<SetRow> {
+    let v: Vec<SetRow> = []
+    for i in 0..list.len() {
+        let host = cal_host(list[i])
+        let c = if i < cals.len() { Cal { name: cals[i].name.clone(), answer: cals[i].answer } } else { Cal {} }
+        let how = if c.answer == 0 { smooth.t("Is being read") } else if c.answer == 200 { host.clone() } else if c.answer == 1 { smooth.t("There is no calendar at this address") } else { smooth.t("Cannot be read now") }
+        v.push(button(CALS + i.to_i32(), if c.name.is_empty() { host } else { c.name }, how, smooth.t("Remove")))
+    }
+    move v
+}
+
+/// The rows of the page about the home panel, with the calendars that were added.
+fn home_rows(s: State) -> Vec<SetRow> {
+    let v = page_rows(HOME_PAGE)
+    for r in cal_rows(s.prefs.cals, s.cals) { v.push(SetRow { id: r.id, kind: r.kind, title: r.title.clone(), more: r.more.clone(), names: r.names.clone() }) }
+    move v
+}
+
+fn show_cals(mut s: State) needs { smooth.Layer } {
+    if !s.sets.open || s.sets.page != HOME_PAGE { return }
+    s.sets.rows = home_rows(s)
+    fit_rows(mut s.sets.rows)
+    s.sets.tall = place_rows(mut s.sets.rows)
+    s.sets.scroll = std.num.clamp<i32>(s.sets.scroll, 0, std.num.max<i32>(s.sets.tall - sets_view(s), 0))
+    s.sets.hot = NONE
+    smooth.Layer.repaint(0, s.lay.panel_h)
+}
+
+/// Takes the address that was typed. What is no address stays there.
+fn add_cal(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    let to = cal_address(s.cal_typed) ?? return
+    s.cal_typed = ""
+    s.sets.typing = NONE
+    if !s.prefs.cals.contains(to) && s.prefs.cals.len() < 10 {
+        s.prefs.cals.push(to)
+        while s.cals.len() < s.prefs.cals.len() { s.cals.push(Cal {}) }
+        s.cal_due = 0
+        keep_prefs(s)
+        ask_cals(mut s)
+    }
+    show_cals(mut s)
+    sets_scroll(mut s, 10000)
+}
+
+fn drop_cal(mut s: State, i: u64) needs { smooth.Shell, smooth.Layer } {
+    if i >= s.prefs.cals.len() { return }
+    let _ = s.prefs.cals.remove(i) ?? return
+    if i < s.cals.len() { let _ = s.cals.remove(i) ?? return }
+    s.home.plans.retain({ p => p.from != i.to_i32() })
+    for k in 0..s.home.plans.len() { if s.home.plans[k].from > i.to_i32() { s.home.plans[k].from -= 1 } }
+    keep_prefs(s)
+    show_cals(mut s)
+}
+
+/// Asks for the calendars when it is time, on a thread of its own.
+fn ask_cals(mut s: State) needs { smooth.Shell } {
+    if s.prefs.cals.is_empty() || s.home.today == 0 { return }
+    let now = minutes(s)
+    // A clock that was put back must not keep it waiting.
+    if now < s.cal_due && s.cal_due - now <= CAL_EVERY { return }
+    let all = std.text.join(s.prefs.cals, "\n")
+    if smooth.Shell.cal_ask(std.bytes.of_str(all)) == 0 { return }
+    s.cal_asked = move all
+    s.cal_due = now + CAL_EVERY
+}
+
+/// Takes in what was read. A calendar that could not be read keeps what it had.
+pub fn read_cals(mut h: Home, mut cals: Vec<Cal>, text: str) {
+    let which: i32 = NONE
+    let good = false
+    for l in text.lines() {
+        let f = l.split("\t")
+        if f.len() != 4 { continue }
+        if f[0] == "c" {
+            which = number(f[1])
+            good = f[2] == "200"
+            if which < 0 || which >= cals.len().to_i32() { good = false; continue }
+            let i = which.to_u64()
+            cals[i].answer = std.num.max<i32>((std.num.parse_i64(f[2]) ?? 0).to_i32(), 0)
+            // Without an answer at all it is not still being read.
+            if cals[i].answer == 0 { cals[i].answer = 2 }
+            if good { cals[i].name = f[3].clone(); h.plans.retain({ p => p.from != which }) }
+        } else if good && f[0] == "p" {
+            h.plans.push(Plan { day: (std.num.parse_i64(f[1]) ?? 0).to_i32(), at: (std.num.parse_i64(f[2]) ?? -1).to_i32(), text: f[3].clone(), from: which })
+        }
+    }
+}
+
+fn cal_news(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    let none = Vec.filled<u8>(1, 0u8)
+    let n = smooth.Shell.cal_news(mut none.items.slice_mut(0, 0))
+    if n == 0 { return }
+    let buf = Vec.filled<u8>(n, 0u8)
+    if smooth.Shell.cal_news(mut buf.items.slice_mut(0, n)) != n { return }
+    // While it was read, calendars came or went, so the numbers mean others now.
+    if s.cal_asked != std.text.join(s.prefs.cals, "\n") { s.cal_due = 0; ask_cals(mut s); return }
+    while s.cals.len() < s.prefs.cals.len() { s.cals.push(Cal {}) }
+    read_cals(mut s.home, mut s.cals, text_of(buf, n))
+    for c in s.cals { if c.answer != 200 { s.cal_due = minutes(s) + CAL_AGAIN } }
+    show_cals(mut s)
+    if s.home.open { changed(mut s) }
+}

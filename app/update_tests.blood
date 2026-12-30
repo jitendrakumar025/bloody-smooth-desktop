@@ -1,0 +1,24 @@
+namespace smooth.bar
+
+test "a version number is read as people write it" {
+    assert version_name(30000) == "0.30.0" && version_name(1002003) == "1.2.3" && version_name(30001) == "0.30.1"
+}
+test "the settings say what is known about a new version" {
+    let u = Update { is: U_READY, name: "0.31.0" }
+    assert smooth.plain(update_text(u)) == "Version 0.31.0 is ready" && smooth.plain(update_button(u)) == "Install now"
+    let seen: Vec<str> = []
+    for i in 0i32..8i32 {
+        let t = smooth.plain(update_text(Update { is: i, name: "0.31.0" }))
+        assert !t.is_empty() && !seen.contains(t)
+        seen.push(t)
+        if i != U_READY { assert smooth.plain(update_button(Update { is: i })) == "Check now" }
+    }
+}
+test "the page about the program has the button and the switch" {
+    let rows = page_rows(ABOUT_PAGE)
+    let button = false
+    let on = false
+    for r in rows { if r.id == UPDATE { button = r.kind == .Button }; if r.id == smooth.prefs.UPDATES { on = r.kind == .Switch } }
+    assert button && on
+    assert smooth.prefs.on(smooth.prefs.Prefs {}, smooth.prefs.UPDATES)
+}

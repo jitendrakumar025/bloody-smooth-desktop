@@ -1,0 +1,593 @@
+/// The settings panel in the middle of the screen. Every change takes effect at once and is kept.
+namespace smooth.bar
+
+@derive(Copy, Eq)
+pub enum Ctl { Head, Words, Switch, Choice, Slide, Dots, Type, Button, Keys }
+
+/// `part` is how wide each of the names is with some room, and `lines` are those of the text below the title.
+pub struct SetRow { id: i32, kind: Ctl, title: str, more: str = "", names: Vec<str> = [], y: i32 = 0, h: i32 = 0, part: i32 = 0, lines: Vec<str> = [] }
+
+pub struct Sets {
+    open: bool = false
+    /// An answer of the search opens the panel as soon as the search is closed.
+    soon: bool = false
+    page: i32 = 0
+    rows: Vec<SetRow> = []
+    tall: i32 = 0
+    scroll: i32 = 0
+    /// The row under the pointer, or PAGES and the page, or CROSS.
+    hot: i32 = -1
+    /// The row whose slider is held, and the one that is typed in.
+    held: i32 = -1
+    typing: i32 = -1
+    /// The colours of the wallpaper and of Windows, and whether the bar starts with Windows.
+    auto: u32 = 0
+    system: u32 = 0
+    starts: bool = false
+}
+
+const SETS: i32 = 880
+const SETS_H: i32 = 620
+const SETS_TOP: i32 = 68
+/// The rows go from here to there.
+const LEFT: i32 = 238
+const RIGHT_END: i32 = 862
+const PAGES: i32 = 1000
+const CROSS: i32 = 2000
+
+const AUTOSTART: i32 = 100
+const NAME: i32 = 101
+const FACE: i32 = 102
+const DATA: i32 = 103
+const QUIT: i32 = 104
+const BANNERS: i32 = 105
+const PRESET: i32 = 106
+const SOUND: i32 = 107
+const HUB_NAME: i32 = 108
+const TOWN: i32 = 109
+const TOWN_OFF: i32 = 110
+/// The first of the towns that were found.
+const TOWNS: i32 = 120
+/// The field for a new calendar, and the first of those that were added.
+const CAL_ADD: i32 = 139
+const CALS: i32 = 140
+const SKY_PAGE: i32 = 7
+
+fn set_pages() -> Vec<(str, str)> {
+    [(smooth.t("General"), "\u{E713}"), (smooth.t("Appearance"), "\u{E771}"), (smooth.t("Bar"), "\u{E8FD}"), (smooth.t("Home panel"), "\u{E80F}"), (smooth.t("Start and search"), "\u{E721}"),
+     (smooth.t("Notifications"), "\u{EA8F}"), (smooth.t("Shortcuts"), "\u{E765}"), (smooth.t("Weather"), "\u{E706}"), (smooth.t("Privacy"), "\u{EA18}"), (smooth.t("About"), "\u{E946}")]
+}
+
+fn head(title: str) -> SetRow { SetRow { id: NONE, kind: .Head, title: title.clone() } }
+fn words(text: str) -> SetRow { SetRow { id: NONE, kind: .Words, title: text.clone() } }
+fn switch(id: i32, title: str, more: str) -> SetRow { SetRow { id: id, kind: .Switch, title: title.clone(), more: more.clone() } }
+fn choice(id: i32, title: str, more: str, names: Vec<str>) -> SetRow { SetRow { id: id, kind: .Choice, title: title.clone(), more: more.clone(), names: names.clone() } }
+fn button(id: i32, title: str, more: str, name: str) -> SetRow { SetRow { id: id, kind: .Button, title: title.clone(), more: more.clone(), names: [name.clone()] } }
+fn keys_of(title: str, name: str) -> SetRow { SetRow { id: NONE, kind: .Keys, title: title.clone(), names: [name.clone()] } }
+
+/// What a page has on it.
+pub fn page_rows(page: i32) -> Vec<SetRow> {
+    if page == 0 {
+        return [head(smooth.t("Basics")),
+            SetRow { id: NAME, kind: .Type, title: smooth.t("What to call you") },
+            choice(smooth.prefs.SIZE, smooth.t("Size"), "", [smooth.t("Small"), smooth.t("Normal"), smooth.t("Large"), smooth.t("Larger")]),
+            choice(smooth.prefs.CLOCK, smooth.t("Clock"), "", [smooth.t("Automatic"), "24 h", "12 h"]),
+            button(smooth.prefs.LANGUAGE, smooth.t("Language"), smooth.t("Of this app, its folder window and its task manager"), smooth.t("As Windows")),
+            switch(smooth.prefs.MONDAY, smooth.t("Week starts on Monday"), ""),
+            head("Windows"),
+            switch(AUTOSTART, smooth.t("Start with Windows"), ""),
+            switch(smooth.prefs.OWN_TASKS, smooth.t("Replace Task Manager"), smooth.t("Ctrl+Shift+Esc opens the built-in one")),
+            switch(smooth.prefs.DESK, smooth.t("Menu on the desktop"), smooth.t("For a right click and Ctrl+V there; with Shift Windows shows its own")),
+            switch(smooth.prefs.FOLDERS, smooth.t("Replace File Explorer"), smooth.t("Folders and drives open in the built-in window, until you quit Bloody Smooth")),
+            switch(smooth.prefs.ARCHIVES, smooth.t("Open archives here"), smooth.t("ZIP files open like folders; off: in the app Windows has for them"))]
+    }
+    if page == 1 {
+        return [head(smooth.t("Glass")),
+            choice(smooth.prefs.THEME, smooth.t("Theme"), "", [smooth.t("Dark"), smooth.t("Light"), smooth.t("Like Windows")]),
+            choice(smooth.prefs.BEHIND, smooth.t("Background"), smooth.t("Live blurs what is behind"), [smooth.t("Live"), smooth.t("Wallpaper"), smooth.t("Solid")]),
+            SetRow { id: smooth.prefs.TINT, kind: .Slide, title: smooth.t("Tint"), more: smooth.t("How strongly the glass is coloured") },
+            SetRow { id: smooth.prefs.ACCENT, kind: .Dots, title: smooth.t("Accent"), more: smooth.t("Automatic follows the wallpaper") },
+            SetRow { id: FACE, kind: .Type, title: smooth.t("Typeface"), more: smooth.t("Name of an installed font; empty for the system one") },
+            head(smooth.t("Motion")),
+            choice(smooth.prefs.CALM, smooth.t("Character"), "", [smooth.t("Springy"), smooth.t("Calm")]),
+            choice(smooth.prefs.SPEED, smooth.t("Speed"), "", [smooth.t("Relaxed"), smooth.t("Normal"), smooth.t("Snappy")]),
+            switch(smooth.prefs.ROLL, smooth.t("Scroll long titles"), ""),
+            switch(smooth.prefs.COVER, smooth.t("Colour from the album cover"), smooth.t("While music plays"))]
+    }
+    if page == 2 {
+        return [head(smooth.t("Position")),
+            choice(smooth.prefs.AT_TOP, smooth.t("Place on the screen"), "", [smooth.t("Bottom"), smooth.t("Top")]),
+            choice(smooth.prefs.HIDE, smooth.t("Hide by itself"), smooth.t("Rest at the edge to bring it back"), [smooth.t("Never"), smooth.t("When in the way"), smooth.t("Always")]),
+            switch(smooth.prefs.EVERY, smooth.t("On every screen"), smooth.t("With one screen there is no difference")),
+            switch(smooth.prefs.FLOAT, smooth.t("Floating panels"), smooth.t("Open panels without moving the icons on the bar")),
+            switch(smooth.prefs.SPACE, smooth.t("Keep space for the bar"), smooth.t("Maximised windows end above it")),
+            head(smooth.t("Islands")),
+            choice(PRESET, smooth.t("Arrangement"), smooth.t("In the middle: the clock goes to the end"), [smooth.t("Usual"), smooth.t("Apps in the middle")]),
+            words(smooth.t("Or drag the islands along the bar.")),
+            switch(smooth.prefs.OWN_CLOCK, smooth.t("Clock on its own"), ""),
+            switch(smooth.prefs.CENTRE, smooth.t("Keep the apps in the middle of the screen"), ""),
+            switch(smooth.prefs.DISK, smooth.t("Disks"), ""),
+            choice(smooth.prefs.DISK_BUSY, smooth.t("On the disk island"), "", [smooth.t("Free space"), smooth.t("Activity")]),
+            switch(smooth.prefs.MEMORY, smooth.t("Memory"), ""),
+            switch(smooth.prefs.CPU, smooth.t("Processor"), ""),
+            switch(smooth.prefs.NETWORK, smooth.t("Network"), ""),
+            switch(smooth.prefs.DESKTOP, smooth.t("Show desktop"), ""),
+            switch(smooth.prefs.SCREEN, smooth.t("Screen time"), smooth.t("Counts which app is in front, only while this is on")),
+            switch(smooth.prefs.HUB, smooth.t("GitHub activity"), ""),
+            SetRow { id: HUB_NAME, kind: .Type, title: smooth.t("GitHub user name"), more: smooth.t("Shows public contributions of this user") },
+            switch(smooth.prefs.WALL, smooth.t("Wallpaper"), ""),
+            switch(smooth.prefs.TRAY, smooth.t("Tray icons"), smooth.t("The arrow shows them all; pin those you want on the bar")),
+            head(smooth.t("Apps")),
+            choice(smooth.prefs.APPS_HERE, smooth.t("Open apps"), smooth.t("With more than one screen"), [smooth.t("On every bar"), smooth.t("On their own screen")]),
+            switch(smooth.prefs.MIDDLE, smooth.t("Middle-click to close an app"), smooth.t("Closes all its windows instead of opening a new one")),
+            SetRow { id: smooth.prefs.ICON, kind: .Slide, title: smooth.t("App icon size") },
+            switch(smooth.prefs.MAGNIFY, smooth.t("Magnify icons"), ""),
+            switch(smooth.prefs.NAMES, smooth.t("Names while pointing"), "")]
+    }
+    if page == 3 {
+        return [head(smooth.t("What the pill opens")),
+            switch(smooth.prefs.MUSIC, smooth.t("Music"), ""),
+            switch(smooth.prefs.TIMER, smooth.t("Timer and focus"), ""),
+            switch(smooth.prefs.STASH, smooth.t("Stash"), smooth.t("Remembers what you copied")),
+            switch(smooth.prefs.TODO, smooth.t("To do"), ""),
+            switch(smooth.prefs.NOTES, smooth.t("Notifications"), ""),
+            switch(smooth.prefs.CALENDAR, smooth.t("Calendar"), ""),
+            head(smooth.t("Focus")),
+            choice(smooth.prefs.FOCUS, smooth.t("Length"), "", ["15", "25", "45", "60", "90"]),
+            head(smooth.t("When the timer ends")),
+            choice(smooth.prefs.TONE, smooth.t("Tone"), "", [smooth.t("Chime"), smooth.t("Alarm"), smooth.t("Ring"), smooth.t("My own")]),
+            button(SOUND, smooth.t("My own tone"), smooth.t("A WAV, MP3 or WMA file"), smooth.t("Choose")),
+            head(smooth.t("Calendars")),
+            SetRow { id: CAL_ADD, kind: .Type, title: smooth.t("Add a calendar"), more: smooth.t("Private .ics address from Google, Outlook or Apple, then Enter") }]
+    }
+    if page == 4 {
+        return [head(smooth.t("Search")),
+            switch(smooth.prefs.ALT_SPACE, smooth.t("Quick search (Alt+Space)"), ""),
+            choice(smooth.prefs.WEB, smooth.t("Search the web with"), "", ["Google", "DuckDuckGo", "Bing", "Brave"]),
+            switch(smooth.prefs.FILES, smooth.t("Find files"), smooth.t("Uses the index Windows already keeps")),
+            head(smooth.t("Start")),
+            switch(smooth.prefs.RECENT, smooth.t("Show recent files"), ""),
+            switch(smooth.prefs.ALL_APPS, smooth.t("Show all apps"), smooth.t("Without them only the pinned ones; search still finds everything")),
+            head(smooth.t("Good to know")),
+            words(smooth.t("Type a sum to calculate it, \u{201C}timer 10\u{201D} to start a timer, \u{201C}yt\u{201D} or \u{201C}gh\u{201D} and a few words to search there."))]
+    }
+    if page == 5 {
+        return [head(smooth.t("Notifications")),
+            switch(smooth.prefs.QUIET, smooth.t("Do not disturb"), smooth.t("New ones wait quietly in the home panel")),
+            switch(smooth.prefs.PILL, smooth.t("Show in the pill"), ""),
+            choice(smooth.prefs.LONG, smooth.t("For how long"), "", ["4 s", "6 s", "10 s", "20 s"]),
+            switch(smooth.prefs.CODES, smooth.t("Offer login codes"), smooth.t("A code from a message is one click from the clipboard")),
+            switch(smooth.prefs.SHOTS, smooth.t("Screenshots"), smooth.t("They wait in the pill for a moment, to be dragged where you need them")),
+            switch(smooth.prefs.USES, smooth.t("Microphone and camera"), smooth.t("A sign while a program uses them, and its name when it begins")),
+            head(smooth.t("From other programs")),
+            button(BANNERS, smooth.t("Windows shows its own banners too"), smooth.t("You can switch them off there"), smooth.t("Open settings"))]
+    }
+    if page == 6 {
+        return [head(smooth.t("Taken over from Windows")),
+            switch(smooth.prefs.WIN_KEY, smooth.t("Windows key"), smooth.t("Start, Win+1\u{2026}9, Win+A, Win+N, Win+B, Win+S")),
+            switch(smooth.prefs.WIN_E, smooth.keys("Win+E"), smooth.t("Your folders, in the folder window from here instead of File Explorer")),
+            switch(smooth.prefs.ALT_TAB, smooth.keys("Alt+Tab"), smooth.t("Live window switcher; type to filter, Del closes")),
+            switch(smooth.prefs.ALT_SPACE, smooth.keys("Alt+Space"), smooth.t("Quick search in the middle of the screen, in any program")),
+            switch(smooth.prefs.VOLUME_KEYS, smooth.t("Volume keys"), smooth.t("The pill shows the volume instead of the Windows bubble")),
+            switch(smooth.prefs.WIN_V, smooth.keys("Win+V"), smooth.t("Needs \u{201C}Remember what I copy\u{201D}, under Privacy")),
+            switch(smooth.prefs.OWN_TASKS, smooth.keys("Ctrl+Shift+Esc"), smooth.t("The built-in task manager")),
+            head(smooth.t("All shortcuts")),
+            keys_of(smooth.t("Start and search"), smooth.keys("Win")),
+            keys_of(smooth.t("Quick search"), smooth.keys("Alt + Space")),
+            keys_of(smooth.t("Open a result as administrator"), smooth.keys("Ctrl + Enter")),
+            keys_of(smooth.t("Open or switch to an app on the bar"), smooth.keys("Win + 1\u{2026}9")),
+            keys_of(smooth.t("New window of that app"), smooth.keys("Win + Shift + 1\u{2026}9")),
+            keys_of(smooth.t("Quick settings"), smooth.keys("Win + A")),
+            keys_of(smooth.t("Home panel"), smooth.keys("Win + N")),
+            keys_of(smooth.t("Folders"), smooth.keys("Win + E")),
+            keys_of(smooth.t("Tray icons"), smooth.keys("Win + B")),
+            keys_of(smooth.t("Volume of each app"), smooth.keys("Win + Ctrl + V")),
+            keys_of(smooth.t("What you copied"), smooth.keys("Win + V")),
+            keys_of(smooth.t("Switch windows"), smooth.keys("Alt + Tab")),
+            keys_of(smooth.t("Keep the switcher open"), smooth.keys("Ctrl + Alt + Tab")),
+            keys_of(smooth.t("Task manager"), smooth.keys("Ctrl + Shift + Esc")),
+            keys_of(smooth.t("Close"), smooth.keys("Esc")),
+            words(smooth.t("While a window that runs as administrator is in front, Windows keeps these keys to itself."))]
+    }
+    if page == SKY_PAGE { return sky_rows("", Sky {}) }
+    if page == 8 {
+        return [head(smooth.t("What stays here")),
+            words(smooth.t("No account, no tracking. To-dos, kept clips, screen time and app history live in one folder on this PC.")),
+            switch(smooth.prefs.CLIPS, smooth.t("Remember what I copy"), smooth.t("Passwords from password managers are always skipped")),
+            switch(smooth.prefs.HISTORY, smooth.t("App history"), smooth.t("What each program used in 30 days; switching it off deletes that")),
+            head(smooth.t("What goes online")),
+            words(smooth.t("Only what you set up: GitHub for a user name, Open-Meteo for a town, your calendars. Web searches open in your browser.")),
+            words(smooth.t("GitHub is asked for new versions, without anything about you. Under About you can switch that off.")),
+            button(DATA, smooth.t("Your data"), "", smooth.t("Open folder"))]
+    }
+    [head("Bloody Smooth"),
+        SetRow { id: NONE, kind: .Keys, title: smooth.t("Version"), names: [VERSION] },
+        switch(smooth.prefs.UPDATES, smooth.t("Update by itself"), smooth.t("Looks for a new version every six hours and installs it while you are away")),
+        button(UPDATE, update_text(Update {}), "", update_button(Update {})),
+        words(smooth.t("Written in Blood. An independent project, not connected with Microsoft.")),
+        button(QUIT, smooth.t("Quit"), smooth.t("Windows gets its shortcuts back at once"), smooth.t("Quit"))]
+}
+
+/// Puts the rows of a page below each other. Returns how high they are together.
+pub fn place_rows(mut rows: Vec<SetRow>) -> i32 {
+    let y: i32 = 0
+    for i in 0..rows.len() {
+        let h: i32 = match rows[i].kind { .Head => if i == 0 { 28 } else { 40 }, .Words => 12 + lines_of(rows[i]) * 16, _ => if rows[i].more.is_empty() { 44 } else { 40 + lines_of(rows[i]) * 16 } }
+        rows[i].y = y
+        rows[i].h = h
+        y += h + if rows[i].kind == .Head { 0 } else { 6 }
+    }
+    y
+}
+
+fn lines_of(r: SetRow) -> i32 { std.num.max<i32>(r.lines.len().to_i32(), 1) }
+
+/// Finds out how wide the names in the rows are in this language, and cuts long texts into lines.
+fn fit_rows(mut rows: Vec<SetRow>) needs { smooth.Layer } {
+    for i in 0..rows.len() {
+        let most: i32 = 0
+        for n in rows[i].names { most = std.num.max<i32>(most, smooth.Layer.measure(std.bytes.of_str(n), 12, smooth.SEMIBOLD).to_i32()) }
+        rows[i].part = most
+        let text = if rows[i].kind == .Words { rows[i].title.clone() } else { rows[i].more.clone() }
+        if text.is_empty() { continue }
+        let room = if rows[i].kind == .Words { 612 } else { control(rows[i]).0 - LEFT - 26 }
+        rows[i].lines = wrap(smooth.real(text), room, 12, if rows[i].kind == .Words { 4 } else { 2 })
+    }
+}
+
+/// Where the control of a row is, from the left of the panel, and how wide.
+pub fn control(r: SetRow) -> (i32, i32) {
+    let end = RIGHT_END - 14
+    let w: i32 = match r.kind {
+        .Switch => 42
+        .Choice => part_w(r) * r.names.len().to_i32()
+        .Slide => if r.id == smooth.prefs.ICON { 200 } else { 220 }
+        .Dots => 310
+        .Type => 210
+        .Button => r.part + 32
+        .Keys => r.part + 22
+        _ => 0
+    }
+    (end - w, w)
+}
+
+/// The width of each choice: all are as wide as the longest needs.
+fn part_w(r: SetRow) -> i32 {
+    std.num.max<i32>(r.part + 20, 44)
+}
+
+fn sets_view(s: State) -> i32 { s.lay.panel_h - SETS_TOP - 14 }
+
+/// The row at a height, or NONE.
+fn row_at(k: Sets, x: i32, y: i32, view: i32) -> i32 {
+    if x < LEFT || x >= RIGHT_END || y < SETS_TOP || y >= SETS_TOP + view { return NONE }
+    let at = y - SETS_TOP + k.scroll
+    for i in 0..k.rows.len() { if at >= k.rows[i].y && at < k.rows[i].y + k.rows[i].h && k.rows[i].id >= 0 { return i.to_i32() } }
+    NONE
+}
+
+fn sets_spot(s: State, x: i32, y: i32) -> i32 {
+    if x >= SETS - 50 && x < SETS - 14 && y >= 16 && y < 52 { return CROSS }
+    if x >= 14 && x < 212 && y >= 66 && y < 66 + 40 * 10 { return PAGES + (y - 66) / 40 }
+    row_at(s.sets, x, y, sets_view(s))
+}
+
+/// The button for the language shows which one was chosen.
+fn name_language(mut s: State) {
+    let which = smooth.prefs.get(s.prefs, smooth.prefs.LANGUAGE)
+    if which == 0 { return }
+    for i in 0..s.sets.rows.len() { if s.sets.rows[i].id == smooth.prefs.LANGUAGE { s.sets.rows[i].names = [smooth.prefs.tongues()[(which - 1).to_u64()].clone()] } }
+}
+
+/// Lets the user choose a language from a menu. Everything on the screen speaks it at once.
+fn choose_language(mut s: State, r: SetRow, x: i32) needs { smooth.Shell, smooth.Layer } {
+    let now = smooth.prefs.get(s.prefs, smooth.prefs.LANGUAGE)
+    let lines: Vec<str> = ["${ticked(now == 0)}${smooth.t("As Windows")}", "-"]
+    let all = smooth.prefs.tongues()
+    for i in 0..all.len() { lines.push("${ticked(now == i.to_i32() + 1)}${all[i]}") }
+    let got = smooth.Layer.menu(std.bytes.of_str(std.text.join(lines, "\n")), s.lay.panel + x, SETS_TOP + r.y + r.h - s.sets.scroll).to_i32()
+    if got == 0 { return }
+    change(mut s, smooth.prefs.LANGUAGE, if got == 1 { 0 } else { got - 2 })
+}
+
+fn open_page(mut s: State, page: i32) needs { smooth.Layer } {
+    s.sets.page = page
+    if page == SKY_PAGE { s.sky.query = ""; s.sky.towns = []; s.sky.answer = NONE }
+    s.cal_typed = ""
+    s.sets.rows = if page == SKY_PAGE { sky_rows(s.prefs.town, s.sky) } else if page == HOME_PAGE { home_rows(s) } else { page_rows(page) }
+    name_language(mut s)
+    name_update(mut s)
+    fit_rows(mut s.sets.rows)
+    s.sets.tall = place_rows(mut s.sets.rows)
+    s.sets.scroll = 0
+    s.sets.hot = NONE
+    s.sets.held = NONE
+    s.sets.typing = NONE
+}
+
+fn open_sets(mut s: State, page: i32) needs { smooth.Shell, smooth.Layer } {
+    s.sets.soon = false
+    s.sets.open = true
+    open_page(mut s, page)
+    s.sets.auto = smooth.Shell.accent(0)
+    s.sets.system = smooth.Shell.accent(1)
+    s.sets.starts = smooth.Shell.autostart(2) == 1
+    s.hot = .Nothing
+    smooth.Shell.peek_hide(1)
+    smooth.Layer.focus(1)
+    arrange(mut s)
+}
+
+fn close_sets(mut s: State, back: bool) needs { smooth.Shell, smooth.Layer } {
+    if !s.sets.open { return }
+    if s.sets.held >= 0 { keep_prefs(s) }
+    s.sets.open = false
+    s.sets.held = NONE
+    s.sets.rows = []
+    s.hot = .Nothing
+    if back { smooth.Layer.focus(0) }
+    arrange(mut s)
+}
+
+// ---- What the settings do ----
+
+fn keep_prefs(s: State) needs { smooth.Shell, smooth.Layer } { smooth.prefs.save(s.prefs) }
+
+/// The shortcuts that are ours: 1 Win+V, 2 Alt+Tab, 4 Ctrl+Shift+Escape, 8 Alt+Space, 16 the Windows key, 32 the volume keys, 64 Win+E.
+pub fn shortcuts(p: smooth.prefs.Prefs) -> u32 {
+    let all: u32 = 0
+    if smooth.prefs.on(p, smooth.prefs.WIN_V) && smooth.prefs.on(p, smooth.prefs.CLIPS) { all += 1 }
+    if smooth.prefs.on(p, smooth.prefs.ALT_TAB) { all += 2 }
+    if smooth.prefs.on(p, smooth.prefs.OWN_TASKS) { all += 4 }
+    if smooth.prefs.on(p, smooth.prefs.ALT_SPACE) { all += 8 }
+    if smooth.prefs.on(p, smooth.prefs.WIN_KEY) { all += 16 }
+    if smooth.prefs.on(p, smooth.prefs.VOLUME_KEYS) { all += 32 }
+    if smooth.prefs.on(p, smooth.prefs.WIN_E) { all += 64 }
+    if smooth.prefs.on(p, smooth.prefs.DESK) { all += 128 }
+    all
+}
+
+/// Theme, glass, colour and movement.
+fn use_look(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    s.light = smooth.prefs.dress(s.prefs)
+    smooth.Layer.behind(smooth.prefs.get(s.prefs, smooth.prefs.BEHIND).to_u32())
+    use_colour(mut s)
+    s.still = smooth.Layer.moves() == 0
+}
+
+/// The colour of the cover while music plays, or the one that was chosen.
+fn use_colour(mut s: State) needs { smooth.Shell } {
+    let which = smooth.prefs.get(s.prefs, smooth.prefs.ACCENT)
+    let c: u32 = if s.home.playing && smooth.prefs.on(s.prefs, smooth.prefs.COVER) { smooth.Shell.accent(2) } else { 0 }
+    if c == 0 { c = if which < 2 { smooth.Shell.accent(which.to_u32()) } else { smooth.prefs.colours()[(which - 2).to_u64()] } }
+    s.accent = if s.light { smooth.prefs.deep(c) } else { c }
+}
+
+/// Everything else that is not looked up where it is needed.
+pub fn spread(mut s: State) {
+    let p = s.prefs.clone()
+    s.user = if p.name.trim().is_empty() { s.account.clone() } else { p.name.trim().clone() }
+    s.quick.quiet = smooth.prefs.on(p, smooth.prefs.QUIET)
+    s.home.no_music = !smooth.prefs.on(p, smooth.prefs.MUSIC)
+    s.home.no_timer = !smooth.prefs.on(p, smooth.prefs.TIMER)
+    s.home.no_days = !smooth.prefs.on(p, smooth.prefs.CALENDAR)
+    if s.home.no_days { s.home.month = false }
+    s.home.sunday = !smooth.prefs.on(p, smooth.prefs.MONDAY)
+    s.home.length = [15i32, 25, 45, 60, 90][smooth.prefs.get(p, smooth.prefs.FOCUS).to_u64()]
+    let tabs: Vec<i32> = []
+    for i in 0i32..3i32 { if smooth.prefs.on(p, smooth.prefs.STASH + i) { tabs.push(i) } }
+    if !tabs.is_empty() && !tabs.contains(s.home.tab) { s.home.tab = tabs[0] }
+    s.home.tabs = move tabs
+    s.start.no_recent = !smooth.prefs.on(p, smooth.prefs.RECENT)
+    s.start.no_apps = !smooth.prefs.on(p, smooth.prefs.ALL_APPS)
+    s.start.web = smooth.prefs.get(p, smooth.prefs.WEB)
+}
+
+fn use_prefs(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    spread(mut s)
+    smooth.Layer.at_top(if smooth.prefs.on(s.prefs, smooth.prefs.AT_TOP) { 1 } else { 0 })
+    // A bar that is always away needs no space.
+    smooth.Layer.keep_space(if smooth.prefs.on(s.prefs, smooth.prefs.SPACE) && smooth.prefs.get(s.prefs, smooth.prefs.HIDE) != 2 { 1 } else { 0 })
+    smooth.Shell.desk(if smooth.prefs.on(s.prefs, smooth.prefs.DESK) { 1 } else { 0 })
+    let _ = smooth.Shell.folders(if smooth.prefs.on(s.prefs, smooth.prefs.FOLDERS) { 1 } else { 0 })
+    smooth.Shell.watch(if smooth.prefs.on(s.prefs, smooth.prefs.HISTORY) { 1 } else { 0 })
+    smooth.Shell.tray(if smooth.prefs.on(s.prefs, smooth.prefs.TRAY) { 1 } else { 0 })
+    smooth.Shell.dodge(if smooth.prefs.get(s.prefs, smooth.prefs.HIDE) == 1 || smooth.prefs.on(s.prefs, smooth.prefs.APPS_HERE) { 1 } else { 0 })
+}
+
+fn change(mut s: State, which: i32, to: i32) needs { smooth.Shell, smooth.Layer } {
+    smooth.prefs.set(mut s.prefs, which, to)
+    if which <= smooth.prefs.ACCENT { if which != smooth.prefs.TINT { use_look(mut s) } }
+    if which == smooth.prefs.SIZE { use_look(mut s) }
+    if which == smooth.prefs.LANGUAGE {
+        use_look(mut s)
+        s.start.tools = []
+        open_page(mut s, s.sets.page)
+        read_clock(mut s)
+    }
+    if which == smooth.prefs.COVER { use_colour(mut s) }
+    use_prefs(mut s)
+    if which == smooth.prefs.CLIPS && to == 0 {
+        // What was remembered so far goes, except what was kept on purpose.
+        let i: u64 = 0
+        while i < s.clips.all.len() { if s.clips.all[i].kept { i += 1 } else { forget_clip(mut s, i) } }
+        s.home.copied = []
+    }
+    let _ = smooth.Shell.keys(shortcuts(s.prefs))
+    if which == smooth.prefs.CLOCK { read_clock(mut s) }
+    if which == smooth.prefs.TONE { try_tone(s) }
+    if which == smooth.prefs.SCREEN && to == 0 { keep_screen(mut s) }
+    if which == smooth.prefs.WALL { see_wall(mut s) }
+    // An island that was off has nothing to show yet.
+    if which >= smooth.prefs.MEMORY && which <= smooth.prefs.DISK && to == 1 {
+        let space: [u64; 4] = [0, 1, 0, 1]
+        smooth.Shell.space(mut space)
+        s.disk_free = space[0]
+        s.disk_all = space[1]
+        s.mem_used = space[2]
+        s.mem_all = space[3]
+    }
+    if which == smooth.prefs.NETWORK && to == 1 { let way: [u64; 2] = [0, 0]; smooth.Shell.net_rate(mut way) }
+    if s.sets.held < 0 { keep_prefs(s) }
+    if which == smooth.prefs.EVERY { see_sides(mut s) }
+    if which == smooth.prefs.APPS_HERE { look(mut s) }
+    arrange(mut s)
+}
+
+/// Lets the chosen tone be heard, or asks for a file when there is none yet.
+fn try_tone(s: State) needs { smooth.Shell } {
+    let which = smooth.prefs.get(s.prefs, smooth.prefs.TONE)
+    if which == 3 && s.prefs.sound.is_empty() { smooth.Shell.pick_sound() } else { smooth.Shell.tone(which.to_u32(), std.bytes.of_str(s.prefs.sound), 5, 0) }
+}
+
+/// The user chose a file. The settings went away for the window with the files, so they come back.
+fn sound_picked(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    let buf = Vec.filled<u8>(2048, 0u8)
+    let n = smooth.Shell.picked(mut buf.items.slice_mut(0, 2048))
+    if n == 0 { return }
+    s.prefs.sound = text_of(buf, n)
+    smooth.prefs.set(mut s.prefs, smooth.prefs.TONE, 3)
+    keep_prefs(s)
+    try_tone(s)
+    if !panel_open(s) { open_sets(mut s, 3) }
+}
+
+/// Which arrangement there is: 0 the usual one, 1 apps in the middle and the clock at the end, or NONE of them.
+pub fn preset(p: smooth.prefs.Prefs) -> i32 {
+    let apart = smooth.prefs.on(p, smooth.prefs.OWN_CLOCK)
+    let middle = smooth.prefs.on(p, smooth.prefs.CENTRE)
+    if !apart && !middle && p.order == smooth.prefs.usual() { 0 } else if apart && middle && p.order == smooth.prefs.apps_between() { 1 } else { NONE }
+}
+
+fn set_preset(mut s: State, which: i32) needs { smooth.Shell, smooth.Layer } {
+    s.prefs.order = if which == 1 { smooth.prefs.apps_between() } else { smooth.prefs.usual() }
+    smooth.prefs.set(mut s.prefs, smooth.prefs.OWN_CLOCK, which)
+    change(mut s, smooth.prefs.CENTRE, which)
+}
+
+fn slide_to(mut s: State, i: i32, x: i32) needs { smooth.Shell, smooth.Layer } {
+    let r = s.sets.rows[i.to_u64()].clone()
+    let (from, all) = control(r)
+    if r.id == smooth.prefs.ICON { change(mut s, r.id, 16 + ((x - from) * 14 + 74) / 148) } else { change(mut s, r.id, (x - from) * 100 / all) }
+}
+
+// ---- The mouse and the keyboard ----
+
+fn sets_click(mut s: State, x: i32, y: i32) needs { smooth.Shell, smooth.Layer } {
+    let spot = sets_spot(s, x, y)
+    if s.sets.typing >= 0 && spot != s.sets.typing { s.sets.typing = NONE; smooth.Layer.repaint(0, s.lay.panel_h) }
+    if spot == CROSS { close_sets(mut s, true); return }
+    if spot >= PAGES { open_page(mut s, spot - PAGES); s.sets.hot = spot; smooth.Layer.repaint(0, s.lay.panel_h); return }
+    if spot < 0 { return }
+    let r = s.sets.rows[spot.to_u64()].clone()
+    let (from, all) = control(r)
+    let on_it = x >= from && x < from + all
+    match r.kind {
+        .Switch => {
+            if r.id == AUTOSTART { s.sets.starts = smooth.Shell.autostart(if s.sets.starts { 0 } else { 1 }) == 1; smooth.Layer.repaint(0, s.lay.panel_h); return }
+            change(mut s, r.id, if smooth.prefs.on(s.prefs, r.id) { 0 } else { 1 })
+        }
+        .Choice => { if on_it { let to = (x - from) / part_w(r); if r.id == PRESET { set_preset(mut s, to) } else { change(mut s, r.id, to) } } }
+        .Dots => { if on_it { change(mut s, r.id, (x - from) / 31) } }
+        .Slide => { if on_it { s.sets.held = spot; slide_to(mut s, spot, x) } }
+        .Type => { s.sets.typing = spot; smooth.Layer.repaint(0, s.lay.panel_h) }
+        .Button => {
+            if !on_it { return }
+            if r.id == QUIT { smooth.Layer.close(); return }
+            if r.id == UPDATE { press_update(mut s); return }
+            if r.id == smooth.prefs.LANGUAGE { choose_language(mut s, r, from + all / 2); return }
+            if r.id >= CALS { drop_cal(mut s, (r.id - CALS).to_u64()); return }
+            if r.id >= TOWNS { choose_town(mut s, (r.id - TOWNS).to_u64()); return }
+            if r.id == TOWN_OFF { s.prefs.town = ""; town_changed(mut s); return }
+            if r.id == SOUND { smooth.Shell.pick_sound(); return }
+            close_sets(mut s, false)
+            if r.id == DATA { smooth.Shell.data_open() } else { smooth.Shell.launch(std.bytes.of_str("ms-settings:notifications")) }
+        }
+        _ => {}
+    }
+}
+
+fn sets_move(mut s: State, x: i32, y: i32, held: bool) needs { smooth.Shell, smooth.Layer } {
+    if s.sets.held >= 0 {
+        if held { let i = s.sets.held; slide_to(mut s, i, x); return }
+        s.sets.held = NONE
+        keep_prefs(s)
+    }
+    let hot = sets_spot(s, x, y)
+    if hot == s.sets.hot { return }
+    s.sets.hot = hot
+    smooth.Layer.repaint(0, s.lay.panel_h)
+}
+
+fn sets_scroll(mut s: State, by: i32) needs { smooth.Layer } {
+    if s.sets.held >= 0 { return }
+    s.sets.scroll = std.num.clamp<i32>(s.sets.scroll + by, 0, std.num.max<i32>(s.sets.tall - sets_view(s), 0))
+    s.sets.hot = NONE
+    smooth.Layer.repaint(0, s.lay.panel_h)
+}
+
+fn typed_in(s: State) -> str { typed_text(s, s.sets.rows[s.sets.typing.to_u64()].id) }
+
+/// What a field to type in holds.
+fn typed_text(s: State, id: i32) -> str { if id == NAME { s.prefs.name.clone() } else if id == HUB_NAME { s.prefs.hub.clone() } else if id == TOWN { s.sky.query.clone() } else if id == CAL_ADD { s.cal_typed.clone() } else { s.prefs.face.clone() } }
+
+/// Scrolls to a row of the page and begins to type there.
+fn show_row(mut s: State, id: i32) needs { smooth.Layer } {
+    for i in 0..s.sets.rows.len() { if s.sets.rows[i].id == id { s.sets.typing = i.to_i32() } }
+    if s.sets.typing < 0 { return }
+    let y = s.sets.rows[s.sets.typing.to_u64()].y
+    sets_scroll(mut s, y - sets_view(s) / 2)
+}
+
+fn type_to(mut s: State, text: str) needs { smooth.Shell, smooth.Layer } {
+    if s.sets.rows[s.sets.typing.to_u64()].id == TOWN { find_town(mut s, text); return }
+    if s.sets.rows[s.sets.typing.to_u64()].id == CAL_ADD { s.cal_typed = text.clone(); smooth.Layer.repaint(0, s.lay.panel_h); return }
+    if s.sets.rows[s.sets.typing.to_u64()].id == NAME { s.prefs.name = text.clone(); use_prefs(mut s) }
+    else if s.sets.rows[s.sets.typing.to_u64()].id == HUB_NAME { s.prefs.hub = text.clone() }
+    else { s.prefs.face = text.clone(); let _ = smooth.Layer.face(std.bytes.of_str(text)) }
+    keep_prefs(s)
+    arrange(mut s)
+}
+
+fn sets_key(mut s: State, code: i32, how: i32) needs { smooth.Shell, smooth.Layer } {
+    if s.sets.typing >= 0 {
+        // Enter takes the first town.
+        if code == 13 && s.sets.rows[s.sets.typing.to_u64()].id == TOWN && !s.sky.towns.is_empty() { choose_town(mut s, 0); return }
+        if code == 13 && s.sets.rows[s.sets.typing.to_u64()].id == CAL_ADD && !s.cal_typed.is_empty() { add_cal(mut s); return }
+        if code == 'V' && how & smooth.CTRL != 0 { paste_in(mut s); return }
+        if code == 27 || code == 13 { s.sets.typing = NONE; smooth.Layer.repaint(0, s.lay.panel_h) }
+        else if code == 8 { let t = shorter(typed_in(s), how); type_to(mut s, t) }
+        return
+    }
+    if code == 27 { close_sets(mut s, true) }
+    else if code == 38 || code == 40 { let to = (s.sets.page + if code == 40 { 1 } else { 9 }) % 10; open_page(mut s, to); smooth.Layer.repaint(0, s.lay.panel_h) }
+    else if code == 33 || code == 34 { let by = sets_view(s) - 40; sets_scroll(mut s, if code == 34 { by } else { 0 - by }) }
+}
+
+fn sets_char(mut s: State, code: u32) needs { smooth.Shell, smooth.Layer } {
+    if s.sets.typing < 0 { return }
+    let was = typed_in(s)
+    if was.len() < longest(s) { type_to(mut s, "${was}${char(code)}") }
+}
+
+/// How long what is typed can be. Addresses are longer than names.
+fn longest(s: State) -> u64 { if s.sets.rows[s.sets.typing.to_u64()].id == CAL_ADD { 1000 } else { 40 } }
+
+/// Takes the first line that is on the clipboard.
+fn paste_in(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    let buf = Vec.filled<u8>(3000, 0u8)
+    let n = smooth.Shell.clip_text(mut buf.items.slice_mut(0, 3000))
+    let text = text_of(buf, n)
+    if text.trim().is_empty() { return }
+    let line: str = text.trim().lines()[0].trim().replace("\t", " ").clone()
+    let all = "${typed_in(s)}${line}"
+    let end = all.floor_char_boundary(std.num.min<u64>(all.len(), longest(s)))
+    let part: str = all[0..end].clone()
+    type_to(mut s, part)
+}
+
+/// The name of a file without its folder.
+pub fn last_part(path: str) -> str {
+    let parts = path.split("\\")
+    parts[parts.len() - 1].clone()
+}

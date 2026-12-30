@@ -1,0 +1,545 @@
+/// The home panel, which opens from the pill: what plays, a timer, what was copied, to-dos, notifications and a
+/// calendar. `home_draw.blood` puts it on the screen.
+namespace smooth.bar
+
+pub struct Todo { text: str, done: bool }
+pub struct Note { id: u32, ago: u64, app: str, app_id: str, title: str, body: str }
+pub struct Kept { file: bool, text: str }
+
+/// Everything in the panel that can be clicked.
+@derive(Copy, Eq)
+pub enum What {
+    Nothing, Gear, Minus, Plus, Timer, Focus, Tab { i: i32 }, Play, Next, Back,
+    Copied { i: i32 }, Todo { i: i32 }, TodoDrop { i: i32 }, Note { i: i32 }, NoteDrop { i: i32 }, NotesDrop,
+    Earlier, Later, Month, Day { n: i32 }, Plan { i: i32 }, PlanDrop { i: i32 }
+}
+
+pub struct Spot { what: What, x: i32, y: i32, w: i32, h: i32 }
+
+pub struct Home {
+    open: bool = false
+    /// From the settings: what is left out, the tabs there are, the day a week starts with, and how long a focus is.
+    no_music: bool = false
+    no_timer: bool = false
+    no_days: bool = false
+    tabs: Vec<i32> = [0, 1, 2]
+    sunday: bool = false
+    length: i32 = 25
+    /// 0 what was copied, 1 to-dos, 2 notifications.
+    tab: i32 = 0
+    copied: Vec<Kept> = []
+    todos: Vec<Todo> = []
+    notes: Vec<Note> = []
+    /// Whether notifications were read before, so that old ones are not taken for news.
+    notes_known: bool = false
+    plans: Vec<Plan> = []
+    title: str = ""
+    artist: str = ""
+    playing: bool = false
+    /// Whether the music has a cover to show.
+    art: bool = false
+    /// How much shorter the list is than usual, because the screen is not high enough.
+    short: i32 = 0
+    /// Neither has a month room below the music, so the music is left out as long as the month is open.
+    tight: bool = false
+    /// What the timer is set to, and the second since the start of Windows at which it ends, or 0.
+    minutes: i32 = 10
+    ends: i32 = 0
+    focus: bool = false
+    today: i32 = 0
+    /// Seconds since midnight and since the start of Windows.
+    second: i32 = 0
+    uptime: i32 = 0
+    /// The last minute for which reminders were looked up.
+    minute: i32 = -1
+    day: i32 = 0
+    month: bool = false
+    typed: str = ""
+    scroll: i32 = 0
+    spots: Vec<Spot> = []
+    hot: What = .Nothing
+    /// The kept thing that the button went down on, or NONE, and where that was.
+    pressed: i32 = -1
+    pressed_at: (i32, i32) = nowhere()
+    /// Files are held over the bar, and the panel opened because of that.
+    drop: bool = false
+    by_drag: bool = false
+}
+
+const HOME: i32 = 456
+const HOME_H: i32 = 590
+const MUSIC: i32 = 84
+const LIST: i32 = 200
+const LINE: i32 = 40
+const NOTE: i32 = 56
+
+fn music_h(h: Home) -> i32 { if h.title.is_empty() || h.no_music || h.tight { 0 } else { MUSIC } }
+/// How far down all below the timer is, compared to a panel without music.
+fn below_timer(h: Home) -> i32 { music_h(h) - if h.no_timer { 62 } else { 0 } }
+/// How high the list is. It gets shorter where the panel has no room.
+fn list_h_of(h: Home) -> i32 { LIST - h.short }
+/// Makes the panel fit into this height, with a list that is shorter by `most` points at the most. Returns whether it does.
+/// A month in the place of the list needs more of its height.
+pub fn fit_home(mut h: Home, room: i32, most: i32) -> bool {
+    h.short = 0
+    h.tight = false
+    let less: i32 = if h.tabs.is_empty() { 0 } else if h.month { 54 } else { most }
+    if h.month && home_h(h) - less > room { h.tight = true }
+    let over = home_h(h) - room
+    h.short = std.num.clamp<i32>(over, 0, less)
+    over <= less
+}
+/// The same on this screen. Returns whether the panel floats.
+fn home_floats(mut s: State) -> bool needs { smooth.Layer } {
+    let screen: [i32; 2] = [0, 0]
+    smooth.Layer.screen(mut screen)
+    if smooth.prefs.on(s.prefs, smooth.prefs.FLOAT) && fit_home(mut s.home, screen[1] - 8 - H - 20, 100) { return true }
+    let _ = fit_home(mut s.home, screen[1] - 24, 140)
+    false
+}
+/// Where the list under the tabs begins.
+fn list_top(h: Home) -> i32 { 185 + below_timer(h) }
+/// Where the calendar begins.
+fn days_top(h: Home) -> i32 { if h.tabs.is_empty() { 141 + below_timer(h) } else if h.month { list_top(h) + 2 } else { 387 + below_timer(h) - h.short } }
+/// Whether there is a line to type in.
+fn can_add(h: Home) -> bool { !h.no_days || h.tabs.contains(1) }
+/// Whether what is typed is something to do, and not a plan.
+fn adds_todo(h: Home) -> bool { h.no_days || (h.tab == 1 && !h.tabs.is_empty()) }
+/// How high the panel is. A month without a list above it needs more than a week.
+fn home_h(h: Home) -> i32 {
+    let y = if h.no_days { if h.tabs.is_empty() { 141 + below_timer(h) } else { 387 + below_timer(h) - h.short } } else if h.tabs.is_empty() && h.month { days_top(h) + 292 } else if h.tabs.is_empty() { days_top(h) + 148 } else { 535 + below_timer(h) - h.short }
+    y + if can_add(h) { 55 } else { 10 }
+}
+fn line_h(h: Home) -> i32 { if h.tab == 2 { NOTE } else { LINE } }
+fn lines(h: Home) -> i32 { (if h.tab == 0 { h.copied.len() } else if h.tab == 1 { h.todos.len() } else { h.notes.len() }).to_i32() }
+
+/// The first day that the calendar shows, the first of a week.
+pub fn first_day(h: Home) -> i32 {
+    if !h.month { return h.day - week_place(h, h.day) }
+    let (y, m, _) = date_of(h.day)
+    let n = day_of(y, m, 1)
+    n - week_place(h, n)
+}
+
+/// The place of a day in the week, from 0.
+fn week_place(h: Home, n: i32) -> i32 { if h.sunday { (weekday(n) + 1) % 7 } else { weekday(n) } }
+
+/// The plans of the chosen day, by the clock.
+pub fn plans_of(h: Home, day: i32) -> Vec<i32> {
+    let v: Vec<i32> = []
+    for i in 0..h.plans.len() { if h.plans[i].day == day { v.push(i.to_i32()) } }
+    v.sort_by({ a, b => if h.plans[a.to_u64()].at < h.plans[b.to_u64()].at { .Less } else if h.plans[a.to_u64()].at > h.plans[b.to_u64()].at { .Greater } else { .Equal } })
+    move v
+}
+
+/// Puts down where everything is. What is drawn and what is clicked both follow it.
+pub fn set_spots(mut h: Home) {
+    let v: Vec<Spot> = []
+    let m = music_h(h)
+    v.push(Spot { what: .Gear, x: 417, y: 29, w: 30, h: 30 })
+    if m > 0 {
+        v.push(Spot { what: .Back, x: 315, y: 99, w: 34, h: 34 })
+        v.push(Spot { what: .Play, x: 353, y: 97, w: 38, h: 38 })
+        v.push(Spot { what: .Next, x: 395, y: 99, w: 34, h: 34 })
+    }
+    if !h.no_timer {
+        v.push(Spot { what: .Minus, x: 27, y: 90 + m, w: 32, h: 32 })
+        v.push(Spot { what: .Plus, x: 143, y: 90 + m, w: 32, h: 32 })
+        v.push(Spot { what: .Timer, x: 185, y: 88 + m, w: 100, h: 36 })
+        v.push(Spot { what: .Focus, x: 293, y: 88 + m, w: 136, h: 36 })
+    }
+    let n = h.tabs.len().to_i32()
+    for i in 0..n { let w = (419 - n * 3) / n; v.push(Spot { what: .Tab { i: h.tabs[i.to_u64()] }, x: 20 + i * (w + 3), y: 144 + below_timer(h), w: w, h: 30 }) }
+    let top = list_top(h)
+    if !h.month && n > 0 {
+        let step = line_h(h)
+        // The little buttons come first, because they lie on their lines.
+        for i in 0..lines(h) {
+            let y = top + i * step - h.scroll
+            if y + step <= top || y >= top + list_h_of(h) { continue }
+            if h.tab == 1 { v.push(Spot { what: .TodoDrop { i: i }, x: 401, y: y + 4, w: 32, h: 32 }) }
+            if h.tab == 2 { v.push(Spot { what: .NoteDrop { i: i }, x: 401, y: y + 6, w: 32, h: 32 }) }
+            v.push(Spot { what: if h.tab == 0 { .Copied { i: i } } else if h.tab == 1 { .Todo { i: i } } else { .Note { i: i } }, x: 17, y: y, w: 422, h: step - 2 })
+        }
+    }
+    let head = days_top(h)
+    if h.no_days { h.spots = move v; return }
+    v.push(Spot { what: .Month, x: 22, y: head, w: 240, h: 28 })
+    if h.tab == 2 && !h.month && !h.notes.is_empty() { v.push(Spot { what: .NotesDrop, x: 270, y: head, w: 96, h: 28 }) }
+    v.push(Spot { what: .Earlier, x: 374, y: head, w: 30, h: 28 })
+    v.push(Spot { what: .Later, x: 406, y: head, w: 30, h: 28 })
+    let first = first_day(h)
+    for i in 0i32..(if h.month { 42i32 } else { 7i32 }) {
+        v.push(Spot { what: .Day { n: first + i }, x: 27 + i % 7 * 61, y: head + 54 + i / 7 * 39, w: 36, h: 36 })
+    }
+    let mine = plans_of(h, h.day)
+    for i in 0..if h.month && n == 0 { 0u64 } else { std.num.min<u64>(mine.len(), 2) } {
+        let y = head + 95 + i.to_i32() * 24
+        if h.plans[mine[i].to_u64()].from < 0 { v.push(Spot { what: .PlanDrop { i: mine[i] }, x: 405, y: y, w: 26, h: 24 }) }
+        v.push(Spot { what: .Plan { i: mine[i] }, x: 17, y: y, w: 422, h: 24 })
+    }
+    h.spots = move v
+}
+
+pub fn spot_at(h: Home, x: i32, y: i32) -> What {
+    let top = list_top(h)
+    for s in h.spots {
+        if x < s.x || x >= s.x + s.w || y < s.y || y >= s.y + s.h { continue }
+        let listed = s.what is .Copied { .. } | .Todo { .. } | .TodoDrop { .. } | .Note { .. } | .NoteDrop { .. }
+        if listed && (y < top || y >= top + list_h_of(h)) { continue }
+        return s.what
+    }
+    .Nothing
+}
+
+// ---- What is kept between starts ----
+
+pub fn write_home(h: Home) -> str {
+    let all: Vec<str> = []
+    for t in h.todos { all.push("t\t${if t.done { "1" } else { "0" }}\t${t.text}") }
+    for p in h.plans { if p.from < 0 { all.push("p\t${p.day}\t${p.at}\t${p.text}") } }
+    std.text.join(all, "\n")
+}
+
+/// Reads what `write_home` wrote. Plans that are over for a month are left out.
+pub fn read_home(mut h: Home, text: str) {
+    for l in text.lines() {
+        let f = l.split("\t")
+        if f.len() == 3 && f[0] == "t" { h.todos.push(Todo { done: f[1] == "1", text: f[2].clone() }) }
+        if f.len() == 4 && f[0] == "p" {
+            let day = (std.num.parse_i64(f[1]) ?? 0).to_i32()
+            if day >= h.today - 31 { h.plans.push(Plan { day: day, at: (std.num.parse_i64(f[2]) ?? -1).to_i32(), text: f[3].clone() }) }
+        }
+    }
+}
+
+fn save_home(s: State) needs { smooth.Shell } { smooth.Shell.remember(1, std.bytes.of_str(write_home(s.home))) }
+
+fn load_home(mut s: State) needs { smooth.Shell } {
+    let buf = Vec.filled<u8>(65536, 0u8)
+    let n = smooth.Shell.recall(1, mut buf.items.slice_mut(0, 65536))
+    let text = text_of(buf, n)
+    read_home(mut s.home, text)
+}
+
+/// The latest copy first, each only once, and not too many.
+pub fn keep_copy(mut h: Home, file: bool, text: str) {
+    if text.trim().is_empty() { return }
+    let all: Vec<Kept> = [Kept { file: file, text: text.clone() }]
+    for k in h.copied { if all.len() < 12 && (k.file != file || k.text != text) { all.push(k.clone()) } }
+    h.copied = move all
+}
+
+/// A copied thing in one line: the first files by name, or the beginning of the text.
+pub fn copy_line(k: Kept) -> str {
+    if k.file {
+        let paths = k.text.trim().lines()
+        let parts = paths[0].split("\\")
+        let name: str = parts[parts.len() - 1].clone()
+        return if paths.len() > 1 { smooth.tr("{0} and {1} more", ["${name}", "${paths.len() - 1}"]) } else { name }
+    }
+    let flat = k.text.trim().replace("\r", "").replace("\n", " ").replace("\t", " ")
+    if flat.len() > 160 { flat[0..flat.floor_char_boundary(160)].clone() } else { flat }
+}
+
+pub fn parse_notes(text: str) -> Vec<Note> {
+    let all: Vec<Note> = []
+    for l in text.lines() {
+        let f = l.split("\t")
+        if f.len() < 7 || f[0] != "n" { continue }
+        all.push(Note { id: (std.num.parse_u64(f[1]) ?? 0).to_u32(), ago: std.num.parse_u64(f[2]) ?? 0, app: f[3].clone(), app_id: f[4].clone(), title: f[5].clone(), body: f[6].trim().clone() })
+    }
+    all.sort_by({ a, b => if a.ago < b.ago { .Less } else if a.ago > b.ago { .Greater } else { .Equal } })
+    move all
+}
+
+pub fn ago_text(minutes: u64) -> str {
+    if minutes < 1 { smooth.t("now") } else if minutes < 60 { smooth.tr("{0} min", ["${minutes}"]) } else if minutes < 1440 { smooth.tr("{0} h", ["${minutes / 60}"]) } else { smooth.tr("{0} d", ["${minutes / 1440}"]) }
+}
+
+// ---- News from Windows ----
+
+fn tell(mut s: State, say: Say, text: str, ticks: u32) { s.say = say; s.say_text = text.clone(); s.say_left = ticks }
+
+fn home_news(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    let buf = Vec.filled<u8>(120000, 0u8)
+    let n = smooth.Shell.home_news(mut buf.items.slice_mut(0, 120000))
+    let text = text_of(buf, n)
+    s.home.title = ""
+    s.home.artist = ""
+    s.home.playing = false
+    for l in text.lines() {
+        let f = l.split("\t")
+        if f.len() >= 4 && f[0] == "m" { s.home.playing = f[1] == "1"; s.home.title = f[2].clone(); s.home.artist = f[3].clone() }
+    }
+    s.home.art = smooth.Shell.home_art() == 1
+    let colour = s.accent
+    use_colour(mut s)
+    if s.accent != colour { s.only = [] }
+    let notes = parse_notes(text)
+    if s.home.notes_known && !s.home.open && !s.quick.quiet && smooth.prefs.on(s.prefs, smooth.prefs.PILL) {
+        for e in notes {
+            let old = e.ago > 1
+            for k in s.home.notes { if k.id == e.id { old = true } }
+            if old { continue }
+            s.code = if smooth.prefs.on(s.prefs, smooth.prefs.CODES) { code_in("${e.title} ${e.body}") } else { "" }
+            tell(mut s, .Note, if !s.code.is_empty() { smooth.tr("Copy code {0}", ["${s.code}"]) } else if e.title.is_empty() { e.app.clone() } else { "${e.app}: ${e.title}" }, if s.code.is_empty() { [2u32, 3, 5, 10][smooth.prefs.get(s.prefs, smooth.prefs.LONG).to_u64()] } else { 10 })
+            break
+        }
+    }
+    s.home.notes_known = true
+    s.home.notes = move notes
+    changed(mut s)
+}
+
+fn copied(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    if !smooth.prefs.on(s.prefs, smooth.prefs.CLIPS) { return }
+    let buf = Vec.filled<u8>(300000, 0u8)
+    let n = smooth.Shell.copied(mut buf.items.slice_mut(0, 300000))
+    if n < 2 { smooth.Shell.clip_picture(); return }
+    let text = text_of(buf, n)
+    if text.is_empty() { return }
+    let file = text.byte(0) == 'f'
+    let body: str = text[1..text.len()].clone()
+    keep_copy(mut s.home, file, body)
+    if !body.trim().is_empty() { new_clip(mut s, Clip { sort: if file { .Files } else { sort_of(body) }, text: body.clone(), at: seconds() }) }
+    if s.home.open { changed(mut s) }
+}
+
+/// Reads the clock. Lets the timer end and reminds of plans.
+fn pass_time(mut s: State) needs { smooth.Shell } {
+    let now: [i32; 5] = [1970, 1, 1, 0, 0]
+    smooth.Shell.now(mut now)
+    let today = day_of(now[0], now[1], now[2])
+    if s.home.day == s.home.today { s.home.day = today }
+    let minute = now[3] / 60
+    if s.home.minute >= 0 && (minute != s.home.minute || today != s.home.today) {
+        let from = if today == s.home.today { s.home.minute } else { -1 }
+        let (i, ahead) = due(s.home.plans, today, from, minute)
+        if i >= 0 {
+            let what = s.home.plans[i.to_u64()].text.clone()
+            tell(mut s, .Plan, if ahead > 0 { smooth.tr("{0} in {1} min", ["${what}", "${ahead}"]) } else { smooth.tr("{0} now", ["${what}"]) }, 8)
+            smooth.Shell.chime()
+        }
+    }
+    s.home.today = today
+    s.home.minute = minute
+    s.home.second = now[3]
+    s.home.uptime = now[4]
+    if s.home.ends > 0 && now[4] >= s.home.ends {
+        s.home.ends = 0
+        tell(mut s, .Done, if s.home.focus { smooth.t("Focus done, take a break") } else { smooth.t("Time is up") }, 8)
+        s.home.focus = false
+        smooth.Shell.tone(smooth.prefs.get(s.prefs, smooth.prefs.TONE).to_u32(), std.bytes.of_str(s.prefs.sound), 20, 1)
+    }
+}
+
+/// "24:59" for what is left of the timer.
+pub fn left_text(seconds: i32) -> str {
+    let n = std.num.max<i32>(seconds, 0)
+    if n >= 3600 { "${n / 3600}:${two(n / 60 % 60)}:${two(n % 60)}" } else { "${n / 60}:${two(n % 60)}" }
+}
+
+/// What was typed, with the names of days and months in English, as `parse_plan` reads them.
+fn in_english(text: str) -> str needs { smooth.Layer } {
+    if text.len() > 1500 { return text.clone() }
+    let buf = Vec.filled<u8>(4096, 0u8)
+    let n = smooth.Layer.words_days(std.bytes.of_str(text), mut buf.items.slice_mut(0, 4096))
+    if n == 0 { text.clone() } else { text_of(buf, n) }
+}
+
+fn start_timer(mut s: State, minutes: i32, focus: bool) needs { smooth.Layer } {
+    s.home.ends = s.home.uptime + minutes * 60
+    s.home.focus = focus
+    if s.say != .Greeting { s.say = .Greeting; s.say_left = 0 }
+    smooth.Layer.every(1000)
+}
+
+// ---- Opening, closing and typing ----
+
+/// After something in the panel is different: places and paints it again.
+fn changed(mut s: State) needs { smooth.Layer } {
+    if s.home.open {
+        let _ = home_floats(mut s)
+        let most = std.num.max<i32>(lines(s.home) * line_h(s.home) - list_h_of(s.home), 0)
+        s.home.scroll = std.num.clamp<i32>(s.home.scroll, 0, most)
+        set_spots(mut s.home)
+    }
+    arrange(mut s)
+}
+
+fn open_home(mut s: State, front: bool) needs { smooth.Shell, smooth.Layer } {
+    s.home.open = true
+    s.home.pressed = NONE
+    s.home.typed = ""
+    s.home.scroll = 0
+    s.home.month = false
+    s.home.day = s.home.today
+    s.home.hot = .Nothing
+    s.hot = .Nothing
+    smooth.Shell.peek_hide(1)
+    if front { smooth.Layer.focus(1) }
+    changed(mut s)
+    smooth.Shell.home_look()
+}
+
+fn close_home(mut s: State, back: bool) needs { smooth.Shell, smooth.Layer } {
+    if !s.home.open { return }
+    s.home.open = false
+    s.home.pressed = NONE
+    s.home.drop = false
+    s.home.by_drag = false
+    s.home.spots = []
+    s.hot = .Nothing
+    if back { smooth.Layer.focus(0) }
+    arrange(mut s)
+}
+
+fn enter_typed(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    let text: str = s.home.typed.trim().replace("\t", " ").clone()
+    if text.is_empty() { return }
+    if !can_add(s.home) { return }
+    if adds_todo(s.home) {
+        s.home.todos.push(Todo { text: text, done: false })
+        s.home.scroll = 100000
+    } else {
+        let .Some(p) = parse_plan(in_english(text), s.home.today, s.home.day) else { return }
+        s.home.day = p.day
+        s.home.plans.push(p.clone())
+    }
+    s.home.typed = ""
+    save_home(s)
+    changed(mut s)
+}
+
+fn home_key(mut s: State, code: i32, how: i32) needs { smooth.Shell, smooth.Layer } {
+    if code == 27 { if s.home.typed.is_empty() { close_home(mut s, true) } else { s.home.typed = ""; changed(mut s) }; return }
+    if code == 13 { enter_typed(mut s); return }
+    if code == 8 && !s.home.typed.is_empty() {
+        let end = if how & smooth.CTRL != 0 { 0 } else { s.home.typed.floor_char_boundary(s.home.typed.len() - 1) }
+        let left: str = s.home.typed[0..end].clone()
+        s.home.typed = left
+        changed(mut s)
+        return
+    }
+    if code == 'V' && how & smooth.CTRL != 0 {
+        let buf = Vec.filled<u8>(600, 0u8)
+        let n = smooth.Shell.clip_text(mut buf.items.slice_mut(0, 600))
+        let text = text_of(buf, n)
+        let all = text.lines()
+        if !all.is_empty() { s.home.typed = "${s.home.typed}${all[0]}"; changed(mut s) }
+        return
+    }
+    if s.home.typed.is_empty() && code >= 37 && code <= 40 {
+        s.home.day += if code == 37 { -1 } else if code == 39 { 1 } else if code == 38 { -7 } else { 7 }
+        changed(mut s)
+    }
+}
+
+fn home_char(mut s: State, code: u32) needs { smooth.Layer } {
+    if !can_add(s.home) || s.home.typed.len() > 180 || (code == 32 && s.home.typed.is_empty()) { return }
+    s.home.typed = "${s.home.typed}${char(code)}"
+    changed(mut s)
+}
+
+fn home_move(mut s: State, x: i32, y: i32) needs { smooth.Layer } {
+    let hot = spot_at(s.home, x, y)
+    if hot == s.home.hot { return }
+    s.home.hot = hot
+    smooth.Layer.repaint(0, s.lay.panel_h)
+}
+
+fn home_scroll(mut s: State, by: i32) needs { smooth.Layer } {
+    if s.home.month || s.home.tabs.is_empty() { return }
+    s.home.scroll += by
+    changed(mut s)
+}
+
+/// The same day in another month, or its last day when there is no such day.
+pub fn other_month(n: i32, by: i32) -> i32 {
+    let (y, m, d) = date_of(n)
+    let all = y * 12 + m - 1 + by
+    let first = day_of(all / 12, all % 12 + 1, 1)
+    let next = day_of((all + 1) / 12, (all + 1) % 12 + 1, 1)
+    first + std.num.min<i32>(d, next - first) - 1
+}
+
+fn copy_kept(mut s: State) needs { smooth.Shell, smooth.Files, smooth.Layer } {
+    let i = s.home.pressed.to_u64()
+    s.home.pressed = NONE
+    if !s.home.open || i >= s.home.copied.len() { return }
+    let k = s.home.copied[i].clone()
+    if k.file { let _ = smooth.Files.put(std.bytes.of_str(k.text.trim().clone()), 0) } else { smooth.Files.put_text(std.bytes.of_str(k.text)) }
+    tell(mut s, .Done, smooth.t("Copied"), 1)
+    close_home(mut s, true)
+}
+
+/// Lets kept files be dragged into another window.
+fn drag_kept(mut s: State, x: i32, y: i32) needs { smooth.Shell, smooth.Layer } {
+    let (fx, fy) = s.home.pressed_at
+    let i = s.home.pressed.to_u64()
+    if (x - fx) * (x - fx) + (y - fy) * (y - fy) < 36 || i >= s.home.copied.len() || !s.home.copied[i].file { return }
+    let paths = s.home.copied[i].text.clone()
+    s.home.pressed = NONE
+    let _ = smooth.Shell.drag_out(std.bytes.of_str(paths))
+    close_home(mut s, false)
+}
+
+/// Files over the pill open the panel, and it takes them wherever they are dropped.
+fn dragged_over(mut s: State, x: i32, y: i32, how: i32) needs { smooth.Shell, smooth.Layer } {
+    if how == 0 {
+        if s.home.by_drag { close_home(mut s, false) } else if s.home.drop { s.home.drop = false; changed(mut s) }
+        return
+    }
+    if how == 1 {
+        if s.home.open {
+            if !s.home.drop { s.home.drop = true; if s.home.tabs.contains(0) { s.home.tab = 0 }; s.home.month = false; changed(mut s) }
+        } else if at(s, x, y) == .Pill {
+            close_start(mut s, false)
+            close_quick(mut s, false)
+            close_sets(mut s, false); close_feed(mut s, false)
+            if s.home.tabs.contains(0) { s.home.tab = 0 }
+            open_home(mut s, false)
+            s.home.by_drag = true
+            s.home.drop = true
+        }
+        return
+    }
+    let buf = Vec.filled<u8>(60000, 0u8)
+    let n = smooth.Shell.dropped(mut buf.items.slice_mut(0, 60000))
+    keep_copy(mut s.home, true, text_of(buf, n))
+    s.home.drop = false
+    s.home.by_drag = false
+    if s.home.open { smooth.Layer.focus(1); changed(mut s) } else { tell(mut s, .Done, smooth.t("Kept in the stash"), 2); arrange(mut s) }
+}
+
+fn home_click(mut s: State, x: i32, y: i32) needs { smooth.Shell, smooth.Files, smooth.Layer } {
+    match spot_at(s.home, x, y) {
+        .Nothing | .Plan { .. } => return
+        .Gear => { close_home(mut s, false); open_sets(mut s, 3); return }
+        .Minus => { s.home.minutes = std.num.max<i32>(s.home.minutes - if s.home.minutes > 5 { 5 } else { 1 }, 1) }
+        .Plus => { s.home.minutes = std.num.min<i32>(s.home.minutes + if s.home.minutes >= 5 { 5 } else { 1 }, 180) }
+        .Timer => { if s.home.ends > 0 { s.home.ends = 0; s.home.focus = false } else { let m = s.home.minutes; start_timer(mut s, m, false) } }
+        .Focus => { if s.home.ends > 0 && s.home.focus { s.home.ends = 0; s.home.focus = false } else { let m = s.home.length; start_timer(mut s, m, true) } }
+        .Tab { i } => { s.home.tab = i; s.home.scroll = 0; s.home.month = false; s.home.typed = "" }
+        .Play => smooth.Shell.media(1)
+        .Next => smooth.Shell.media(2)
+        .Back => smooth.Shell.media(3)
+        // It is copied when the button comes up, because files can also be dragged away.
+        .Copied { i } => { s.home.pressed = i; s.home.pressed_at = (x, y); return }
+        .Todo { i } => { s.home.todos[i.to_u64()].done = !s.home.todos[i.to_u64()].done; save_home(s) }
+        .TodoDrop { i } => { let _ = s.home.todos.remove(i.to_u64()) ?? return; save_home(s) }
+        .Note { i } => {
+            let id = s.home.notes[i.to_u64()].app_id.clone()
+            if !id.is_empty() { smooth.Shell.launch(std.bytes.of_str("shell:AppsFolder\\${id}")); close_home(mut s, false); return }
+        }
+        .NoteDrop { i } => smooth.Shell.note_drop(s.home.notes[i.to_u64()].id)
+        .NotesDrop => smooth.Shell.note_drop(0)
+        .Month => { s.home.month = !s.home.month }
+        .Earlier => { s.home.day = if s.home.month { other_month(s.home.day, -1) } else { s.home.day - 7 } }
+        .Later => { s.home.day = if s.home.month { other_month(s.home.day, 1) } else { s.home.day + 7 } }
+        .Day { n } => { s.home.day = n }
+        .PlanDrop { i } => { let _ = s.home.plans.remove(i.to_u64()) ?? return; save_home(s) }
+    }
+    changed(mut s)
+}

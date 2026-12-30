@@ -1,0 +1,61 @@
+/// Texts in the language of the user. In the code they are English and only marked here. `native/words.c` puts the words
+/// of the language in their place when they are drawn, measured or said. Names of files, windows and people have no mark,
+/// so they always stay as they are. What comes after an "@" tells two meanings of one English word apart.
+namespace smooth
+
+/// A text without anything to fill in.
+pub fn t(key: str) -> str { "\u{e}${key}\u{f}" }
+
+/// A text with places like {0} for these parts. Forms for one and for many have a "¦" between them, and the first part
+/// is the number that decides.
+pub fn tr(key: str, parts: Vec<str>) -> str {
+    let all = "\u{e}${key}"
+    for p in parts { all = "${all}\u{10}${p}" }
+    "${all}\u{f}"
+}
+
+/// Names of keys, with "+" between them.
+pub fn keys(names: str) -> str { "\u{11}${names}\u{f}" }
+
+pub fn pct(n: str) -> str { tr("{0}%", [n.clone()]) }
+
+/// The text as it will be on the screen, for searching in it and for cutting it into lines.
+pub fn real(text: str) -> str needs { Layer } {
+    if !text.contains("\u{e}") && !text.contains("\u{11}") { return text.clone() }
+    let buf = Vec.filled<u8>(4096, 0u8)
+    let n = Layer.words(std.bytes.of_str(text), mut buf.items.slice_mut(0, 4096))
+    std.text.from_utf8_slice(buf.view_of()[0..n]) ?? text.clone()
+}
+
+/// The text in English, without asking the layer.
+pub fn plain(text: str) -> str {
+    let c = Marked { s: text.clone() }
+    let out = ""
+    while c.at < c.s.len() { out = "${out}${unmark(mut c)}"; c.at += 1 }
+    out
+}
+
+struct Marked { s: str, at: u64 = 0 }
+
+/// The text up to the end of the mark that is open, or up to its next part.
+fn unmark(mut c: Marked) -> str {
+    let out = std.bytes.Bytes.new()
+    while c.at < c.s.len() {
+        let b = c.s.byte(c.at)
+        if b == 15 || b == 16 { break }
+        c.at += 1
+        if b != 14 && b != 17 { out.push_byte(b); continue }
+        let key = unmark(mut c)
+        let parts: Vec<str> = []
+        while c.at < c.s.len() && c.s.byte(c.at) == 16 { c.at += 1; parts.push(unmark(mut c)) }
+        c.at += 1
+        if b == 14 {
+            let forms = key.split("¦")
+            let form: str = if forms.len() > 1 && parts.len() > 0 && parts[0] != "1" { forms[1].clone() } else { forms[0].clone() }
+            key = form[0..form.find("@") ?? form.len()].clone()
+            for i in 0..parts.len() { key = key.replace("{${i}}", parts[i]) }
+        }
+        out.push_str(key)
+    }
+    out.to_str() ?? ""
+}

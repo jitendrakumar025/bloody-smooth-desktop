@@ -1,0 +1,930 @@
+{0},{1} TB
+{0} GB
+{0},{1} GB
+Ztlumeno
+Hlasitost {0}
+Nabíjí se, {0}
+Na baterii, {0}
+Fokus {0}
+Odepnout z lišty
+Připnout na lištu
+Zavřít okno
+Zavřít všechna okna ({0})
+Nové okno
+Nastavení
+Správce úloh
+Nastavení Windows
+Ukončit Bloody Smooth
+Zkopírováno
+Zobrazit plochu
+Čas u obrazovky
+Tapeta
+{0} patří jinému programu
+Dobrou noc, {0}
+Dobré ráno, {0}
+Dobré odpoledne, {0}
+Dobrý večer, {0}
+Alt
+Mezerník
+aktivní
+volné
+dnes
+{0} KB/s
+{0} MB/s
+{0},{1} MB/s
+Snímek
+Obrázek
+teď
+{0} min
+{0} h
+{0} d
+Ponecháno
+{0} znak¦{0} znaky¦{0} znaků
+Nedávné
+Dalším stiskem seznam vyprázdníte. Ponechané zůstane.
+Hledat ve zkopírovaném
+Vše
+Obrázky
+Texty
+Soubory
+Tady se objeví, co zkopírujete
+Nic takového
+Vložit
+Jen kopírovat
+Ponechat
+Odstranit
+Zavřít
+{0} položka¦{0} položky¦{0} položek
+Enter
+Ctrl
+Del
+Esc
+{1}. {0}
+{0} {1}
+{0} {1}
+Zpět
+Zpět: {0}
+Zobrazení
+Velké ikony
+Střední ikony
+Malé ikony
+Uspořádat ikony automaticky
+Zarovnat ikony do mřížky
+Zobrazit ikony na ploše
+Seřadit podle
+Název
+Velikost
+Typ
+Datum změny
+Obnovit
+Vložit zástupce
+Nová složka
+Nový textový dokument
+Otevřít v Terminálu
+Otevřít PowerShell jako správce
+Nastavení zobrazení
+Přizpůsobit
+Nastavení Bloody Smooth
+Nabídka Windows
+Otevřít
+Spustit jako správce
+Otevřít v programu
+Vyjmout
+Kopírovat
+Vytvořit zástupce
+Přejmenovat
+Zabalit do archivu ZIP
+Rozbalit
+Kopírovat jako cestu
+Vlastnosti
+Ještě probíhá něco jiného
+Rozbaluje se
+Balí se
+Hotovo {0} %
+Hotovo
+Shift
+pravé tlačítko
+{0} s
+{0} min
+{0} h {1} min
+Dnes
+Včera
+Vlastní patří do složky Obrázky\Wallpapers.
+Počítání začíná teď
+Ten den nebylo nic zaznamenáno
+Čí příspěvky?
+Zadejte v nastavení uživatelské jméno
+Nikdo se nejmenuje {0}
+Zkontrolujte jméno v nastavení
+GitHub není dostupný
+Zkouší se znovu každých pár minut
+Zatím není co ukázat
+Stránka uživatele {0} nemá příspěvky
+Okamžik
+Čte se stránka uživatele {0}
+Otevřít profil
+Týden
+Série
+{0} za poslední rok
+Volné: {0}
+Síťová jednotka
+Jednotka
+Počítač
+Sdílené
+Tento počítač
+Nový název
+Hledat v této složce
+Adresa
+Název nesmí končit tečkou ani obsahovat \ / : * ? " < > |
+Složka {0} neexistuje
+Windows nedovoluje v této složce nic vytvářet
+Co je v Koši, je nutné před otevřením obnovit
+Složka
+Textový dokument
+kopírování
+přesun
+odstranění
+přejmenování
+obnovení
+vytvoření
+Není co opakovat
+Není co vrátit
+Zopakováno: {0}
+Vráceno: {0}
+Otevřít na nové kartě
+Nahlédnout
+Ukázat ve složce
+Přejmenovat vše
+Znovu
+Rozbalit vybrané
+Vybrat vše
+Zobrazení a pořadí
+Plocha
+Stažené soubory
+Dokumenty
+Hudba
+Videa
+Koš
+Domovská složka
+Nepodařilo se vrátit vše
+Síť
+Vráceno na své místo
+{0} položka vrácena na místo¦{0} položky vráceny na místo¦{0} položek vráceno na místo
+Vyprázdnit Koš?
+Trvale odstranit tuto položku?
+Trvale odstranit {0} položku?¦Trvale odstranit {0} položky?¦Trvale odstranit {0} položek?
+1 položka zmizí navždy.
+{0} položka zmizí navždy.¦{0} položky zmizí navždy.¦{0} položek zmizí navždy.
+Nelze to vrátit.
+Zrušit
+Vyprázdnit Koš
+Trvale odstranit
+Obnovit
+Obnovit vše
+Připojit síťovou jednotku
+Kopíruje se
+Přesouvá se
+Odstraňuje se
+Přejmenovává se
+Pracuje se
+Obnovuje se
+{0}   {1} %   |   Esc zastaví
+1 položka
+{0} položka¦{0} položky¦{0} položek
+{0}   |   Prohledávají se podsložky
+{0}   |   vybráno {1}
+{0}   |   vybráno {1}   {2}
+Nové
+Volné místo
+Odstraněno
+Soubory s heslem byly vynechány, protože je zde nelze rozbalit
+Některé soubory byly vynechány, protože způsob jejich zabalení zde není znám
+Něco v tomto archivu je poškozené a bylo vynecháno
+Není už místo, nebo Windows nedovoluje sem zapisovat
+Zastaveno
+Jeden ze souborů nelze přečíst
+Na to je archiv příliš velký. Nejprve ho rozbalte
+Zkopírováno. Teď to lze vložit do libovolné složky
+{0} KB
+Soubor
+Soubor {0}
+Složka
+{0} MB
+{0} TB
+{0},{1} MB
+Složka souborů   1 položka   {0}   {1}
+Složka souborů   Položky: {0}   {1}   {2}
+Tento soubor je prázdný
+Windows neumí tento soubor přehrát
+Název nesmí být prázdný, končit tečkou ani obsahovat \ / : ? " < > |
+Více souborů by se jmenovalo {0}
+{0} už existuje
+Některé názvy by si jen vyměnily místo. Zvolte nejprve jiné
+Přejmenovat {0} položku¦Přejmenovat {0} položky¦Přejmenovat {0} položek
+za
+Nahradit
+*  starý název      #  číslo      ###  číslo jako 001
+Nic by se nezměnilo
+Změní se 1 název
+Změní se {0} název¦Změní se {0} názvy¦Změní se {0} názvů
+Hledají se počítače
+Čeká se na odpověď
+Tento archiv nelze otevřít
+Tento počítač vás nepustí dovnitř
+Je potřeba jméno a heslo. F5 se zeptá znovu
+Tento počítač neodpovídá nebo takovou složku nemá
+Tato jednotka neodpovídá
+Tuto složku nelze otevřít
+Prohledávají se podsložky
+Nic zde to nemá v názvu
+Nic v Koši to nemá v názvu
+Nic zde ani v podsložkách to nemá v názvu
+Žádné počítače nenalezeny. Hledání může být ve Windows vypnuté
+Tento počítač nesdílí žádné složky
+Koš je prázdný
+Tato složka je prázdná
+Umístění
+Vybrána {0} položka¦Vybrány {0} položky¦Vybráno {0} položek
+Soubor ZIP
+Rozlišení
+Bylo v
+Pro podrobnosti okno rozšiřte
+Zpět
+Vpřed
+Nahoru
+Otevřít zde terminál
+Více
+Terminál jako správce
+Podokno podrobností
+Podrobnosti
+Zavřít kartu {0}
+Nová karta
+Hledat v této složce, {0}
+Přejít na {0}
+Adresa, {0}
+Místa
+{0}, síťová jednotka
+{0}, volné {1} z {2}
+složka
+vyjmuto
+skryté
+{0}, sestupně
+{0}, vzestupně
+{0} Navždy zmizí: {1}. Nelze to vrátit.
+Nový název. Hvězdička je starý název, křížek číslo
+Nahradit čím
+{0} se změní na {1}
+Pozastavit
+Přehrát
+Poloha
+{0} z {1}
+Dříve tento týden
+Minulý týden
+Dříve tento měsíc
+Minulý měsíc
+Dříve tento rok
+Dávno
+Extra velké ikony
+Seřadit podle názvu
+Seřadit podle data
+Seřadit podle typu
+Seřadit podle velikosti
+Největší nebo poslední první
+Seskupit podle data
+Seskupit podle typu
+Menší mezery mezi položkami
+Skryté položky
+Chráněné soubory Windows
+{0} a ještě {1}
+Kopírovat kód {0}
+{0} za {1} min
+{0} právě teď
+Soustředění skončilo, dejte si pauzu
+Čas vypršel
+Uloženo v odkladišti
+Zatím tu nic není
+Co zkopírujete nebo sem pustíte, tu počká
+Nic na práci
+Níže napište, co přidat
+Žádná oznámení
+Nic vám neuniklo
+Stop
+Spustit
+Ukončit
+Odkladiště
+Úkoly
+Oznámení
+Oznámení  {0}
+Vymazat vše
+po
+út
+st
+čt
+pá
+so
+ne
+Nic v plánu
+a ještě {0}
+Přidat úkol
+Na {0}: oběd 13:00
+Pusťte, uloží se to sem
+Kamera a mikrofon
+Kamera
+Mikrofon
+Zpomaleno: {0}
+{0} využívá {1} CPU
+Čte se
+Na této adrese není žádný kalendář
+Teď nelze přečíst
+Odebrat
+Žádný výstup
+Úspora energie
+Vyvážený
+Výkon
+Vlastní
+Vypnuto
+Není
+Zapnuto
+Připojeno: {0}
+Připojuje se
+Nepřipojeno
+{0} zkopírováno
+Režim spánku
+Restartovat
+Vypnout
+Zvuk
+Napájení
+Klid
+Soustředění
+Tmavý
+Kapátko
+Noční světlo
+Promítání
+Usnadnění
+Skryté ikony
+Režim napájení
+Hledají se sítě
+Wi-Fi je vypnutá
+Žádná spárovaná zařízení
+Bluetooth je vypnutý
+Žádné ikony
+Žádný zvukový výstup
+Více v nastavení Windows
+Hlasitost aplikací
+Připojeno
+Uloženo
+Zabezpečeno
+Otevřená
+Spárováno
+Nejlepší shoda
+Aplikace
+Nástroje Windows
+Web
+Hledat
+Obecné
+Vzhled
+Lišta
+Domovský panel
+Start a hledání
+Zkratky
+Počasí
+Soukromí
+O aplikaci
+Základy
+Jak vás oslovovat
+Malá
+Normální
+Velká
+Větší
+Hodiny
+Automaticky
+Jazyk
+Této aplikace, okna složek a správce úloh
+Podle Windows
+Týden začíná pondělím
+Spouštět s Windows
+Nahradit Správce úloh
+Ctrl+Shift+Esc otevře ten zdejší
+Nabídka na ploše
+Pro pravé tlačítko a Ctrl+V na ploše; se Shiftem ukáže Windows svou
+Nahradit Průzkumníka souborů
+Složky a jednotky se otevřou ve zdejším okně, dokud Bloody Smooth neukončíte
+Otevírat archivy zde
+Soubory ZIP se otevřou jako složky; jinak v aplikaci Windows
+Sklo
+Motiv
+Světlý
+Podle Windows
+Pozadí
+Živé rozostří, co je vzadu
+Živé
+Plné
+Odstín
+Jak silně je sklo zbarvené
+Zvýraznění
+Automaticky podle tapety
+Písmo
+Název nainstalovaného písma; prázdné pro systémové
+Pohyb
+Povaha
+Pružná
+Klidná
+Rychlost
+Pohodová
+Svižná
+Posouvat dlouhé názvy
+Barva podle obalu alba
+Když hraje hudba
+Místo na obrazovce
+Dole
+Nahoře
+Sama se skrývá
+Zastavte u okraje a vrátí se
+Nikdy
+Když překáží
+Vždy
+Na každé obrazovce
+S jednou obrazovkou v tom není rozdíl
+Plovoucí panely
+Otevírat panely bez posunu ikon na liště
+Nechat místo pro lištu
+Maximalizovaná okna končí nad ní
+Ostrovy
+Uspořádání
+Uprostřed: hodiny jdou na konec
+Obvyklé
+Aplikace uprostřed
+Nebo ostrovy přetáhněte po liště.
+Hodiny zvlášť
+Držet aplikace uprostřed obrazovky
+Disky
+Na ostrově disku
+Aktivita
+Paměť
+Procesor
+Počítá, která aplikace je vpředu, jen když je zapnuto
+Aktivita na GitHubu
+Uživatelské jméno na GitHubu
+Ukazuje veřejné příspěvky tohoto uživatele
+Šipka ukáže všechny; připněte ty, které chcete na liště
+Otevřené aplikace
+S více obrazovkami
+Na každé liště
+Na své obrazovce
+Prostřední tlačítko zavře aplikaci
+Zavře všechna její okna, místo aby otevřelo nové
+Velikost ikon aplikací
+Zvětšovat ikony
+Názvy při ukázání
+Co otevře pilulka
+Časovač a soustředění
+Pamatuje si, co jste zkopírovali
+Kalendář
+Délka
+Když časovač skončí
+Tón
+Zvonkohra
+Budík
+Zvonění
+Vlastní
+Můj vlastní tón
+Soubor WAV, MP3 nebo WMA
+Vybrat
+Kalendáře
+Přidat kalendář
+Soukromá adresa .ics z Googlu, Outlooku nebo Applu, pak Enter
+Rychlé hledání (Alt+Mezerník)
+Hledat na webu pomocí
+Hledat soubory
+Používá rejstřík, který si Windows už vedou
+Start
+Zobrazovat nedávné soubory
+Zobrazovat všechny aplikace
+Jinak jen připnuté; hledání dál najde vše
+Dobré vědět
+Napište příklad a spočítá se, „timer 10“ spustí časovač, „yt“ nebo „gh“ a pár slov hledá tam.
+Nerušit
+Nová tiše čekají v domovském panelu
+Ukázat v pilulce
+Jak dlouho
+Nabízet přihlašovací kódy
+Kód ze zprávy zkopírujete jedním kliknutím
+Snímky obrazovky
+Chvíli počkají v pilulce, abyste je mohli přetáhnout, kam potřebujete
+Mikrofon a kamera
+Znamení, když je program používá, a na začátku jeho název
+Z jiných programů
+Windows ukazují i vlastní oznámení
+Vypnout je můžete tam
+Otevřít nastavení
+Převzato od Windows
+Klávesa Windows
+Start, Win+1…9, Win+A, Win+N, Win+B, Win+S
+Vaše složky ve zdejším okně místo Průzkumníka souborů
+Živé přepínání oken; psaní filtruje, Del zavírá
+Rychlé hledání uprostřed obrazovky, v každém programu
+Klávesy hlasitosti
+Hlasitost ukáže pilulka místo bubliny Windows
+Vyžaduje „Pamatovat si, co kopíruji“ v části Soukromí
+Zdejší správce úloh
+Všechny zkratky
+Rychlé hledání
+Otevřít výsledek jako správce
+Otevřít aplikaci na liště nebo na ni přepnout
+Nové okno této aplikace
+Rychlé nastavení
+Složky
+Hlasitost každé aplikace
+Co jste zkopírovali
+Přepnout okno
+Nechat přepínač otevřený
+Správce úloh
+Když je vpředu okno spuštěné jako správce, nechávají si Windows tyto klávesy pro sebe.
+Co zůstává zde
+Žádný účet, žádné sledování. Úkoly, ponechané položky, čas u obrazovky a historie jsou v jedné složce v tomto počítači.
+Pamatovat si, co kopíruji
+Hesla ze správců hesel se vždy vynechají
+Historie aplikací
+Co každý program spotřeboval za 30 dní; vypnutím se smaže
+Co jde na internet
+Jen co si nastavíte: GitHub pro jméno, Open-Meteo pro město, vaše kalendáře. Hledání na webu se otevře v prohlížeči.
+Vaše data
+Otevřít složku
+Verze
+Napsáno v jazyce Blood. Nezávislý projekt bez spojení s Microsoftem.
+Ukončit
+Windows hned dostanou své zkratky zpět
+Win
+Tab
+{0} px
+Uživatelské jméno
+Hledat město
+Jasno
+Polojasno
+Zataženo
+Mlha
+Déšť
+Sníh
+Bouřka
+Město
+Počasí poskytne Open-Meteo, jakmile vyberete město
+Použít
+Město s tímto názvem nebylo nalezeno.
+Open-Meteo teď není dostupné.
+Teplota
+Počasí od Open-Meteo.com (CC BY 4.0). Dostane, co napíšete při hledání města, a jeho polohu.
+Pocitově
+Vítr
+{0} km/h
+Vlhkost
+Žádná síť
+, baterie {0}{1}
+, nabíjí se
+Disk, aktivní {0}
+Disk, volné {0}
+Paměť, {0}, využito {1}
+Procesor, {0}
+Počasí, {0}, {1}
+Rychlé nastavení, {0}, {1}{2}
+Síť, stahování {0}, odesílání {1}
+Čas u obrazovky, {0}
+GitHub, dnes {0} příspěvek¦GitHub, dnes {0} příspěvky¦GitHub, dnes {0} příspěvků
+{0}, {1} používá {2}
+kamera
+mikrofon
+, 1 okno
+, {0} okno¦, {0} okna¦, {0} oken
+, vpředu
+Hledat aplikace, soubory a na webu
+Aplikace a nedávné soubory
+Výsledky
+Zamknout
+Zapnutí a vypnutí
+, 1 událost
+, {0} událost¦, {0} události¦, {0} událostí
+, dnes
+Časovač, zbývá {0}
+Časovač, {0} minuta¦Časovač, {0} minuty¦Časovač, {0} minut
+Zatím tu nic není. Co zkopírujete nebo sem pustíte, tu počká
+Přidat událost, třeba oběd 13:00
+Nastavení domovského panelu
+Méně času
+Více času
+Zastavit časovač
+Spustit časovač
+Soustředit se {0} minutu¦Soustředit se {0} minuty¦Soustředit se {0} minut
+Předchozí skladba
+Další skladba
+Oznámení, {0}
+Vymazat všechna oznámení
+Předchozí měsíc
+Předchozí týden
+Další měsíc
+Další týden
+soubor
+text
+Odebrat {0}
+Odebrat oznámení od {0}
+Nic tu není
+Sítě Wi-Fi, {0}
+Zařízení Bluetooth, {0}
+Zvukové výstupy, {0}
+Další režim napájení, teď {0}
+Režimy napájení, {0}
+Jas
+Hlasitost
+Hlasitost: {0}
+Nechat {0} na liště
+{0}, {1}, signál {2}
+Schránka
+Vyprázdnit seznam
+, ponecháno
+Okna
+Pište a najdete okno
+Zavřít {0}
+Podle tapety
+Modrá
+Fialová
+Růžová
+Tmavě růžová
+Oranžová
+Žlutá
+Zelená
+Tyrkysová
+Předchozí den
+Další den
+1~{0}, dnes {1} příspěvek¦{0}, dnes {1} příspěvky¦{0}, dnes {1} příspěvků
+{0} tento týden
+{0} den v řadě¦{0} dny v řadě¦{0} dní v řadě
+Pro {0} není co ukázat
+Pocitově {0}
+Vítr {0} km/h
+Vlhkost {0}
+{0}, {1}, {2}, možnost deště {3}
+{0}, {1}, {2} až {3}
+Nastavení zvuku
+Bluetooth a zařízení
+Nastavení Wi-Fi
+Síť a internet
+Nastavení VPN
+Přizpůsobení
+Barvy
+Zamykací obrazovka
+Nainstalované aplikace
+Výchozí aplikace
+Aplikace po spuštění
+Napájení a baterie
+Úložiště
+Nastavení oznámení
+Datum a čas
+Jazyk a oblast
+Tiskárny a skenery
+Nastavení myši
+Touchpad
+Účty
+Možnosti přihlášení
+Soukromí a zabezpečení
+O tomto počítači
+Příkazový řádek
+Správa počítače
+Ovládací panely
+Správce zařízení
+Diagnostika DirectX
+Vyčištění disku
+Správa disků
+Proměnné prostředí
+Prohlížeč událostí
+Editor zásad skupiny
+Místní zásady zabezpečení
+Síťová připojení
+Optimalizovat jednotky
+Sledování výkonu
+Možnosti napájení
+Programy a funkce
+Editor registru
+Sledování prostředků
+Spustit
+Služby
+Zvuková zařízení
+Konfigurace systému
+Systémové informace
+Vlastnosti systému
+Plánovač úloh
+Brána Windows Firewall
+Verze Windows
+Hledat na {0}: {1}
+Spustit časovač na {0} min
+Hledat na webu: {0}
+Připnuté
+Všechny aplikace
+Průzkumník
+Hra
+Aplikace
+Nastavení
+Nástroj Windows
+Enter zkopíruje
+Časovač
+Disk
+Čas CPU
+Nejvíc paměti
+Program
+Pravidlo
+Právě běží
+Vydavatel
+Spouští
+Stav
+Uživatel
+Procesy
+Vlákna
+Popisovače
+Popis
+Spuštění
+{0},{1} %
+{0},{1} Gbps
+{0},{1} Mbps
+{0},{1} Kbps
+{0},{1}{2} GHz
+Využití
+Doba provozu
+Základní rychlost
+Jádra
+Logické procesory
+Využito
+K dispozici
+Potvrzeno
+V mezipaměti
+Stránkovaný fond
+Nestránkovaný
+{0} z {1} ({2})
+Disk {0} ({1})
+Disk {0}
+Doba aktivity
+Čtení
+Zápis
+Příjem
+Odesílání
+Rychlost linky
+GPU {0}
+0 MB/s
+Procesy na pozadí
+Procesy Windows
+Pozastaveno
+Běží
+Složka Po spuštění
+Aplikace ze Storu
+Registr
+Povoleno
+Zakázáno
+Mění se
+nízká
+nižší než normální
+normální
+vyšší než normální
+vysoká
+Vždy {0} priorita
+Vždy v úsporném režimu
+Jen polovina jader
+{0} při více než {1} CPU po {2} s
+Snížit prioritu
+Upozornit mě
+Poslední {0} den¦Poslední {0} dny¦Posledních {0} dní
+Smazat pravidlo
+Zakázat
+Ukončit úlohu
+Povolit
+{0}. Pravidla platí, dokud Bloody Smooth běží
+Pravidlo smazáno: {0}
+Pravidlo přidáno: {0}, {1}
+Posledních 7 dní
+Posledních 30 dní
+Windows nedovolily ukončit celý {0}
+Windows potřebují {0} k běhu, proto zůstává
+Nepodařilo se to změnit
+Windows to mění jako správce
+{0} se nepodařilo změnit
+Otevřít umístění souboru
+Zapomenout tento program
+Zapomenout všechny programy
+Pravidlo změněno: {0}, vždy {1} priorita
+Windows to nedovolily
+Priorita platí, dokud {0} neskončí
+{0} zůstává beze změny, protože se nesmí zastavit
+{0} pokračuje
+{0} stojí, dokud nezvolíte Pokračovat
+{0} zase běží jako obvykle
+Platí to, dokud {0} neskončí
+Příkazový řádek je ve schránce
+Windows neprozradí příkazový řádek {0}
+Ukončit se vším, co spustil
+Priorita
+Nízká
+Nižší než normální
+Vyšší než normální
+Vysoká
+Vždy ponechat tuto prioritu
+Pravidla
+Snížit prioritu při více než 25 % CPU po 60 s
+Upozornit mě při více než 25 % CPU po 60 s
+Vždy jen polovina jader
+Úsporný režim
+Jen polovina jader
+Pokračovat
+Pozastavit
+Kopírovat příkazový řádek
+Hledat na webu
+Uživatelé
+Propustnost
+Využitá paměť
+60 sekund
+Okamžik…
+Zatím žádná pravidla. Nabídne je pravé tlačítko na procesu.
+Zatím nic. Plní se, dokud Bloody Smooth běží.
+Historie aplikací je vypnutá. Zapnete ji v Nastavení, Soukromí.
+Nic to nemá v názvu
+{0} proces¦{0} procesy¦{0} procesů
+Pište a hledejte
+{0} aplikace¦{0} aplikace¦{0} aplikací
+{0} uživatel¦{0} uživatelé¦{0} uživatelů
+{0} program¦{0} programy¦{0} programů
+{0} pravidlo¦{0} pravidla¦{0} pravidel
+{0} služba¦{0} služby¦{0} služeb
+{0} řádek¦{0} řádky¦{0} řádků
+, seřazeno
+{0} okno¦{0} okna¦{0} oken
+Žádné okno není otevřené
+{0} %
+Obsazeno
+Jednotka USB
+Místní disk
+Aktivní
+Odpojeno
+Ručně
+Zvuky
+Tón pro časovač
+ddd d.
+{0}. {1} {2}
+led
+úno
+bře
+dub
+kvě
+čvn
+čvc
+srp
+zář
+říj
+lis
+pro
+Archiv
+pondělí
+úterý
+středa
+čtvrtek
+pátek
+sobota
+neděle
+ledna
+února
+března
+dubna
+května
+června
+července
+srpna
+září
+října
+listopadu
+prosince
+Leden
+Únor
+Březen
+Duben
+Květen
+Červen
+Červenec
+Srpen
+Září
+Říjen
+Listopad
+Prosinec
+zítra
+dnes
+Nastavení
+{0}/s
+Zastaveno
+Aplikace po spuštění
+Seřadit
+Připnuté soubory
+Aktualizováno na verzi {0}
+GitHub je dotazován na nové verze, bez jakýchkoli údajů o vás. Vypnout to lze v části O aplikaci.
+Aktualizovat automaticky
+Každých šest hodin hledá novou verzi a nainstaluje ji, když nejste u počítače
+Hledá se nová verze…
+Máte nejnovější verzi
+Verze {0} je připravena
+Nová verze dorazila poškozená a byla zahozena
+Do složky programu nelze zapisovat
+Verze {0} se nespustila, proto zůstala ta stará
+Nová verze
+Nainstalovat
+Zkontrolovat

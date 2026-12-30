@@ -1,0 +1,576 @@
+namespace smooth.folder
+
+const SAMPLE: str = "\nF\t12\t5\tToday, 10:00\tb10.txt\nD\t0\t1\tToday, 09:00\tsub\nbroken\nF\t3000\t9\tToday, 11:00\tB9.zip\nF\t5\t7\tToday, 10:30\ta\n"
+
+fn sample() -> State {
+    let s = State { tabs: [Tab { path: "C:\\x" }] }
+    s.entries = parse(SAMPLE, "")
+    sort(mut s.entries, .Name, false)
+    move s
+}
+fn names(s: State) -> str {
+    let v: Vec<str> = []
+    for e in s.entries { v.push(e.name.clone()) }
+    std.text.join(v, " ")
+}
+
+test "sizes read well" {
+    assert smooth.plain(human(0)) == "0 KB"
+    assert smooth.plain(human(1)) == "1 KB"
+    assert smooth.plain(human(1025)) == "2 KB"
+    assert smooth.plain(human(1572864)) == "1.5 MB"
+    assert smooth.plain(human(214748364800)) == "200 GB"
+}
+test "going up ends at This PC" {
+    assert smooth.plain(above("C:\\Users\\Ada")) == "C:\\Users"
+    assert smooth.plain(above("C:\\Users")) == "C:\\"
+    assert smooth.plain(above("C:\\")) == ""
+}
+test "going down adds one separator" {
+    assert smooth.plain(below("C:\\", "a")) == "C:\\a"
+    assert smooth.plain(below("C:\\a", "b")) == "C:\\a\\b"
+    assert smooth.plain(below("", "D:\\")) == "D:\\"
+}
+test "the parts of a path run from the drive down" {
+    let c = chain("C:\\a\\b")
+    assert c.len() == 3
+    assert smooth.plain(c[0]) == "C:\\" && smooth.plain(c[1]) == "C:\\a" && smooth.plain(c[2]) == "C:\\a\\b"
+    assert smooth.plain(last("C:\\a\\b")) == "b" && smooth.plain(last("")) == "This PC"
+}
+test "numbers in names count as numbers, and case does not count" {
+    assert order("File 9", "file 10") == .Less
+    assert order("a", "B") == .Less
+    assert order("x007", "X7") == .Equal
+    assert order("ab", "a") == .Greater
+}
+test "folders come first, bad lines are skipped, and every column orders" {
+    let s = sample()
+    assert smooth.plain(names(s)) == "sub a B9.zip b10.txt"
+    sort(mut s.entries, .Size, true)
+    assert smooth.plain(names(s)) == "sub B9.zip b10.txt a"
+    sort(mut s.entries, .Date, false)
+    assert smooth.plain(names(s)) == "sub b10.txt a B9.zip"
+    assert smooth.plain(s.entries[3].type) == "ZIP file" && smooth.plain(s.entries[2].type) == "File" && smooth.plain(s.entries[0].type) == "File folder"
+}
+test "the filter finds parts of names in any case" {
+    assert parse(SAMPLE, "B").len() == 3
+    assert parse(SAMPLE, "zip").len() == 1
+}
+test "picking works alone, one by one and as a range" {
+    let s = sample()
+    pick(mut s, 1, 0)
+    pick(mut s, 3, smooth.CTRL)
+    assert smooth.plain(paths(s)) == "C:\\x\\a\nC:\\x\\b10.txt"
+    pick(mut s, 1, 0)
+    pick(mut s, 3, smooth.SHIFT)
+    assert picked(s) == 3
+    pick(mut s, 2, smooth.CTRL)
+    assert smooth.plain(paths(s)) == "C:\\x\\a\nC:\\x\\b10.txt"
+    pick(mut s, -1, 0)
+    assert smooth.plain(paths(s)) == ""
+}
+test "rows out of sight do not stay picked" {
+    let s = sample()
+    s.raw = SAMPLE.clone()
+    pick(mut s, 1, 0)
+    pick(mut s, 2, smooth.CTRL)
+    s.filter = "zip"
+    arrange(mut s)
+    assert smooth.plain(paths(s)) == "C:\\x\\B9.zip"
+    s.filter = ""
+    arrange(mut s)
+    assert smooth.plain(paths(s)) == "C:\\x\\B9.zip"
+}
+test "nothing on This PC can be changed" {
+    let s = sample()
+    s.tabs[0].path = ""
+    pick(mut s, 1, 0)
+    assert smooth.plain(paths(s)) == ""
+}
+test "names that Windows refuses are refused" {
+    assert allowed("a b.txt") && allowed("ä")
+    assert !allowed("") && !allowed("a/b") && !allowed("..") && !allowed("a:b") && !allowed("x ")
+}
+test "typed paths are tidied" {
+    assert smooth.plain(tidy(" \"C:/Users/\" ")) == "C:\\Users"
+    assert smooth.plain(tidy("d:")) == "d:\\"
+    assert smooth.plain(tidy("C:\\")) == "C:\\"
+}
+test "the list stops scrolling at its last row" {
+    let s = sample()
+    assert furthest(s) == 0
+    for i in 0..96 { s.entries.push(Entry { name: "x${i}" }) }
+    assert furthest(s) == 100 * ROW - (660 - LIST - STATUS)
+}
+test "a point finds what is drawn there" {
+    let s = sample()
+    assert at(s, 30, 65) == .Tool { id: BACK }
+    assert at(s, 20, 20) == .Tab { i: 0 }
+    assert at(s, 265, 20) == .NewTab
+    assert at(s, 300, LIST + 5) == .Row { i: 0 }
+    assert at(s, 300, LIST + ROW + 5) == .Row { i: 1 }
+    assert at(s, 300, 500) == .List
+    assert at(s, 300, TOP + 5) == .Head { by: .Name }
+    assert at(s, 600, CRUMBS + 10) == .Address
+}
+
+fn tiled() -> State {
+    let s = sample()
+    s.view = LARGE
+    s.w = 700
+    move s
+}
+test "tiles lie beside each other, and a point finds them" {
+    let s = tiled()
+    assert across(s) == 3
+    let b = place(s, 3)
+    assert b.x == left(s) + 10 && b.y == TOP + 6 + TILE_H
+    assert at(s, left(s) + 10 + TILE_W + 5, TOP + 20) == .Row { i: 1 }
+    assert at(s, left(s) + 12, TOP + TILE_H + 20) == .Row { i: 3 }
+    assert at(s, left(s) + 10 + TILE_W + 5, TOP + TILE_H + 20) == .List
+    s.tabs[0].path = ""
+    assert !tiles(s) && across(s) == 1
+}
+test "a folder of pictures becomes tiles unless somebody chose" {
+    let s = sample()
+    assert wanted_view(s, SAMPLE) == DETAILS
+    let pictures = "\nF\t1\t1\tToday\ta.jpg\nF\t1\t1\tToday\tb.PNG\nF\t1\t1\tToday\tnotes.txt\nD\t0\t1\tToday\tx.jpg\n"
+    assert wanted_view(s, pictures) == LARGE
+    s.views = read_views("list\tC:\\x\nbroken\ntiles\tD:\\y")
+    assert s.views.len() == 2 && smooth.plain(write_views(s.views)) == "list\tC:\\x\ntiles\tD:\\y"
+    assert wanted_view(s, pictures) == DETAILS
+}
+test "a frame picks what it touches" {
+    let s = tiled()
+    s.band_x = left(s) + 20
+    s.band_y = 30
+    frame(mut s, left(s) + 10 + TILE_W + 40, TOP + 60)
+    assert smooth.plain(paths(s)) == "C:\\x\\sub\nC:\\x\\a"
+    frame(mut s, left(s) + 60, TOP + TILE_H + 60)
+    assert smooth.plain(paths(s)) == "C:\\x\\sub\nC:\\x\\b10.txt"
+}
+test "files go to the folder they are dropped on" {
+    let s = sample()
+    assert smooth.plain(goal(s, .Row { i: 0 })) == "C:\\x\\sub"
+    assert smooth.plain(goal(s, .Row { i: 1 })) == "C:\\x"
+    assert smooth.plain(goal(s, .List)) == "C:\\x"
+    assert smooth.plain(goal(s, .Tool { id: BACK })) == ""
+    s.tabs[0].path = ""
+    assert smooth.plain(goal(s, .List)) == ""
+}
+test "the card over the list has its places" {
+    let s = sample()
+    s.look = Look { kind: FILM }
+    assert look_hit(s, 10, 300) == .Outside
+    assert look_hit(s, 944, 60) == .Close
+    assert look_hit(s, 904, 60) == .Open
+    assert look_hit(s, 400, 300) == .Play
+    assert look_hit(s, 400, 620) == .Line
+    assert look_hit(s, 50, 620) == .Play
+    s.look.kind = PICTURE
+    assert look_hit(s, 400, 620) == .Card
+}
+test "times read as on a clock" {
+    assert smooth.plain(clock(0)) == "0:00" && smooth.plain(clock(65999)) == "1:05" && smooth.plain(clock(3725000)) == "1:02:05"
+}
+test "what can be undone has a name" {
+    assert smooth.plain(deed(1)) == "copying" && smooth.plain(deed(3)) == "deleting" && smooth.plain(deed(5)) == "making something new"
+}
+
+test "an operation says how far it is" {
+    assert smooth.plain(working(1043)) == "Copying   43 %   |   Esc stops it"
+    assert smooth.plain(working(3000)) == "Deleting   0 %   |   Esc stops it"
+}
+test "parts of names are replaced in any case" {
+    assert smooth.plain(swap("IMG_1 img", "img", "Trip")) == "Trip_1 Trip"
+    assert smooth.plain(swap("abc", "", "x")) == "abc"
+    assert smooth.plain(swap("aaa", "aa", "b")) == "ba"
+}
+test "a pattern makes new names" {
+    assert smooth.plain(renamed("IMG_12.JPG", false, "*", "img_", "Goa ", 1)) == "Goa 12.JPG"
+    assert smooth.plain(renamed("a.txt", false, "Trip ###", "", "", 7)) == "Trip 007.txt"
+    assert smooth.plain(renamed("a.b", true, "* #", "", "", 12)) == "a.b 12"
+    assert smooth.plain(renamed("x\\y.txt", false, "*", "", "", 1)) == "x\\y.txt"
+}
+fn many(old: [str]) -> Many {
+    let m = Many { on: true }
+    for o in old { m.old.push(o.clone()); m.dirs.push(false) }
+    move m
+}
+test "many files get their names" {
+    let m = many(["a.txt", "b.txt", "sub\\c.txt"])
+    let there = Set.new<str>()
+    for n in ["A.TXT", "B.TXT", "OTHER 1.TXT"] { let _ = there.insert(n.clone()) }
+    m.pattern = "Trip"
+    many_names(mut m, there)
+    assert m.wrong.is_empty() && smooth.plain(m.new[0]) == "Trip (1).txt" && smooth.plain(m.new[2]) == "Trip (3).txt" && many_count(m) == 3
+    m.pattern = "other #"
+    many_names(mut m, there)
+    assert smooth.plain(m.wrong) == "There is a other 1.txt already"
+    m.pattern = "*"
+    many_names(mut m, there)
+    assert m.wrong.is_empty() && many_count(m) == 0
+    m.find = "b"
+    m.put = "a"
+    many_names(mut m, there)
+    assert smooth.plain(m.wrong) == "More than one file would be called a.txt"
+    m.put = "a/"
+    many_names(mut m, there)
+    assert smooth.plain(m.wrong).starts_with("A name cannot")
+}
+test "new names are free when their turn comes" {
+    let m = many(["p1.txt", "p2.txt", "p3.txt", "sub\\p2.txt"])
+    m.new = ["p2.txt", "p3.txt", "p4.txt", "p5.txt"]
+    let o = many_order(m)
+    assert o.len() == 4
+    assert smooth.plain(o[0].0) == "sub\\p2.txt" && smooth.plain(o[1].0) == "p3.txt" && smooth.plain(o[2].0) == "p2.txt" && smooth.plain(o[3].0) == "p1.txt"
+    m.new = ["p2.txt", "p1.txt", "p3.txt", "p2.txt"]
+    assert many_order(m).is_empty()
+    m.new = ["P1.txt", "p2.txt", "p3.txt", "p2.txt"]
+    assert many_order(m).len() == 1
+}
+test "what is further down keeps its folder and goes by its name" {
+    assert smooth.plain(tail("a\\b\\c.txt")) == "c.txt" && smooth.plain(tail("c.txt")) == "c.txt"
+    assert smooth.plain(beside("a\\b.txt", "c.txt")) == "a\\c.txt" && smooth.plain(beside("b.txt", "c.txt")) == "c.txt"
+    assert smooth.plain(kind("v1.2\\readme")) == "File" && smooth.plain(kind("x\\y.txt")) == "TXT file"
+    let s = sample()
+    s.raw = SAMPLE
+    s.filter = "b"
+    s.found = "\nF\t9\t1\tToday, 10:00\tb-folder\\none\nF\t9\t1\tToday, 10:00\tsub\\B9a.txt\n"
+    arrange(mut s)
+    assert smooth.plain(names(s)) == "sub B9.zip sub\\B9a.txt b10.txt"
+}
+test "sizes of folders are shown, and asked for again on the next visit" {
+    let s = sample()
+    s.raw = SAMPLE
+    s.visit = 1
+    assert smooth.plain(unsized(s)) == "sub"
+    let _ = s.sized.insert("C:\\x\\sub", Sized { when: 1, bytes: 2097152, visit: 1 })
+    arrange(mut s)
+    assert smooth.plain(s.entries[0].size) == "2.0 MB" && s.entries[0].known && smooth.plain(unsized(s)) == ""
+    s.visit = 2
+    assert smooth.plain(unsized(s)) == "sub"
+    pick(mut s, 0, 0)
+    assert smooth.plain(status(s)) == "4 items   |   1 selected   2.0 MB"
+}
+test "archives are told by their names, and nothing goes into them" {
+    assert is_zip("a.ZIP") && !is_zip(".zip") && !is_zip("a.zip.txt")
+    assert packed("C:\\a.zip\\b") && packed("C:\\a.zip") && !packed("C:\\azip\\b")
+    let s = sample()
+    s.tabs[0].path = "C:\\a.zip"
+    assert smooth.plain(goal(s, .List)) == "" && smooth.plain(goal(s, .Row { i: 0 })) == ""
+    assert smooth.plain(working(6010)) == "Packing   10 %   |   Esc stops it" && smooth.plain(working(7099)) == "Unpacking   99 %   |   Esc stops it"
+}
+test "the card for many names has its places" {
+    let s = sample()
+    s.many = many(["a", "b"])
+    let c = many_card(s)
+    assert many_hit(s, 5, 5) == .Outside && many_hit(s, c.x + 5, c.y + 5) == .Card
+    let a = many_field(s, MANY_PUT)
+    assert many_hit(s, a.x + 3, a.y + 3) == (.Field { i: MANY_PUT }) && a.x + a.w == c.x + c.w - 20
+    let b = many_button(s, 1)
+    assert many_hit(s, b.x + 3, b.y + 3) == .Rename && b.x + b.w == c.x + c.w - 20
+    let n = many_button(s, 0)
+    assert many_hit(s, n.x + 3, n.y + 3) == .Cancel && n.x + n.w == b.x - 10
+}
+
+/// Six files of three days and two types, in groups.
+fn grouped(by: i32) -> State {
+    let s = sample()
+    s.manner.group = by
+    // Wednesday is day 9 from the Monday that is day 7.
+    s.days = [9, 1, -30, -200]
+    s.w = 700
+    let day: u64 = 864000000000
+    s.entries = [Entry { name: "a.txt", type: "TXT file", when: 9 * day + 5 }, Entry { name: "b.txt", type: "TXT file", when: 9 * day }, Entry { name: "c.jpg", type: "JPG file", when: 9 * day }
+        Entry { name: "d.jpg", type: "JPG file", when: 9 * day }, Entry { name: "e.txt", type: "TXT file", when: 8 * day }, Entry { name: "f", type: "File folder", dir: true, when: 2 * day }]
+    let all = s.entries.clone()
+    s.entries = into_groups(mut s, move all)
+    move s
+}
+test "days belong to the time they were in" {
+    let days: [i32; 4] = [9, 1, -30, -200]
+    assert span_of_time(9, days) == 0 && span_of_time(12, days) == 0
+    assert span_of_time(8, days) == 1 && span_of_time(7, days) == 2
+    assert span_of_time(6, days) == 3 && span_of_time(0, days) == 3
+    assert span_of_time(-1, days) == 5 && span_of_time(-31, days) == 6 && span_of_time(-201, days) == 7
+    assert span_of_time(3, [30, 1, -30, -200]) == 4
+}
+test "groups by date and by type keep the order within" {
+    let s = grouped(BY_DATE)
+    assert smooth.plain(names(s)) == "a.txt b.txt c.jpg d.jpg e.txt f"
+    assert s.groups.len() == 3 && smooth.plain(s.groups[0].name) == "Today" && s.groups[0].count == 4 && smooth.plain(s.groups[1].name) == "Yesterday" && s.groups[2].from == 5
+    let t = grouped(BY_TYPE)
+    assert smooth.plain(names(t)) == "f c.jpg d.jpg a.txt b.txt e.txt"
+    assert t.groups.len() == 3 && smooth.plain(t.groups[0].name) == "File folder" && t.groups[2].count == 3
+    t.manner.group = NO_GROUPS
+    let all = t.entries.clone()
+    t.entries = into_groups(mut t, move all)
+    assert t.groups.is_empty()
+}
+test "each entry of a group is found where it is drawn, in every view" {
+    for v in [DETAILS, EXTRA, LARGE, MEDIUM, SMALL] {
+        for by in [NO_GROUPS, BY_DATE, BY_TYPE] {
+            for compact in [false, true] {
+                let s = grouped(by)
+                if by == NO_GROUPS { s.groups.clear() }
+                s.view = v
+                s.manner.compact = compact
+                for i in 0i32..6 {
+                    let b = place(s, i)
+                    assert entry_at(s, b.x + 1, b.y + 1) == i
+                    assert entry_at(s, b.x + b.w - 1, b.y + b.h - 1) == i
+                }
+                let end = place(s, 5)
+                assert tall(s) == end.y + end.h - start(s) + pad(s)
+                assert entry_at(s, SIDE + 20, start(s) + tall(s) + 5) == NONE
+                if by != NO_GROUPS { assert entry_at(s, SIDE + 20, start(s) + pad(s) + 10) == NONE }
+            }
+        }
+    }
+}
+test "arrows up and down go on in the next group" {
+    let s = grouped(BY_DATE)
+    s.view = LARGE
+    // Three beside each other: a b c, d, then e, then f.
+    assert beyond(s, 0, 1) == 3 && beyond(s, 2, 1) == 3 && beyond(s, 3, 1) == 4 && beyond(s, 4, 1) == 5 && beyond(s, 5, 1) == 5
+    assert beyond(s, 5, -1) == 4 && beyond(s, 4, -1) == 3 && beyond(s, 3, -1) == 0 && beyond(s, 1, -1) == 1
+    s.view = DETAILS
+    assert beyond(s, 3, 1) == 4 && beyond(s, 4, -1) == 3
+}
+test "a closer list has lower lines" {
+    let s = sample()
+    s.manner.compact = true
+    assert place(s, 1).y == LIST + 24
+    assert at(s, 300, LIST + 30) == .Row { i: 1 }
+}
+test "what is chosen for folders can be kept and read again" {
+    let v = read_views("all\tcompact date hidden \nextra\tC:\\a\nsmall\tC:\\b\nmedium\tC:\\c\nodd\tC:\\d")
+    assert v.len() == 3 && v[0].view == EXTRA && v[1].view == SMALL && v[2].view == MEDIUM
+    let m = read_manner("all\tcompact date hidden \nextra\tC:\\a")
+    assert m.compact && m.group == BY_DATE && m.hidden && !m.protected
+    let n = read_manner(write_manner(Manner { compact: false, group: BY_TYPE, hidden: true, protected: true }))
+    assert !n.compact && n.group == BY_TYPE && n.hidden && n.protected
+    assert read_manner("list\tC:\\compact").compact == false
+}
+test "hidden items have a small letter" {
+    let v = parse("\nf\t1\t1\tToday\tdesktop.ini\nd\t0\t1\tToday\tAppData\nF\t1\t1\tToday\ta", "")
+    assert v.len() == 3 && v[0].hidden && !v[0].dir && v[1].hidden && v[1].dir && !v[2].hidden
+}
+
+const DELETED: str = "\nF\t5\t9\tToday, 10:00\tC:\\$$Recycle.Bin\\S-1\\$$RAB12.txt\\notes.txt\tC:\\Users\\a\nD\t7\t8\tToday, 09:00\tD:\\$$Recycle.Bin\\S-1\\$$RCD34\\old\tD:\\\n"
+fn bin_state() -> State {
+    let s = State { tabs: [Tab { path: BIN.clone() }] }
+    s.raw = DELETED.clone()
+    s.entries = parse(DELETED, "")
+    move s
+}
+test "the bin shows real names and knows the real paths" {
+    let s = bin_state()
+    assert s.entries.len() == 2 && smooth.plain(tail(s.entries[0].name)) == "notes.txt" && smooth.plain(s.entries[0].was) == "C:\\Users\\a" && smooth.plain(s.entries[0].type) == "TXT file"
+    assert smooth.plain(real(s, s.entries[0])) == "C:\\$$Recycle.Bin\\S-1\\$$RAB12.txt" && smooth.plain(real(s, s.entries[1])) == "D:\\$$Recycle.Bin\\S-1\\$$RCD34"
+    assert smooth.plain(last(BIN)) == "Recycle Bin" && smooth.plain(above(BIN)) == "" && chain(BIN).len() == 1 && tidy("recycle bin") == BIN
+    assert parse(DELETED, "RAB").is_empty() && parse(DELETED, "note").len() == 1
+    let (all, n) = bin_paths(s, true)
+    assert n == 2 && smooth.plain(all) == "C:\\$$Recycle.Bin\\S-1\\$$RAB12.txt\nD:\\$$Recycle.Bin\\S-1\\$$RCD34"
+}
+test "in the bin things are only put back or deleted" {
+    let s = bin_state()
+    for id in [CUT, COPY, PASTE, RENAME, TERMINAL] { assert !bin_can(s, id) }
+    assert bin_can(s, NEW) && !bin_can(s, TRASH)
+    pick(mut s, 1, 0)
+    assert bin_can(s, TRASH) && !bin_can(s, CUT) && !bin_can(s, COPY) && !bin_can(s, RENAME) && !bin_can(s, PASTE)
+    let (one, n) = bin_paths(s, false)
+    assert n == 1 && smooth.plain(one) == "D:\\$$Recycle.Bin\\S-1\\$$RCD34"
+}
+test "the question has two buttons that do not touch" {
+    let s = bin_state()
+    let (a, b) = (ask_button(s, 0), ask_button(s, 1))
+    assert a.x + a.w < b.x && ask_hit(s, a.x + 5, a.y + 5) == 0 && ask_hit(s, b.x + 5, b.y + 5) == 1 && ask_hit(s, 5, 5) == NONE
+}
+test "the side pane leaves out what is not there" {
+    let v = with_places([], "C:\\u\\OneDrive\\Desktop\nC:\\u\\Downloads\nC:\\u\\Pictures\nC:\\u\\Documents\n\nC:\\u\\Videos\n\n")
+    let all: Vec<str> = []
+    for p in v { all.push(p.name.clone()) }
+    assert smooth.plain(std.text.join(all, " ")) == "Desktop Downloads Pictures Documents Videos"
+    assert smooth.plain(v[0].path) == "C:\\u\\OneDrive\\Desktop" && v[4].icon == 14
+}
+
+test "computers and what they share have paths of their own" {
+    assert smooth.plain(below(NET, "ALPHA")) == "\\\\ALPHA" && smooth.plain(below("\\\\ALPHA", "Films")) == "\\\\ALPHA\\Films"
+    assert smooth.plain(above("\\\\ALPHA\\Films\\old")) == "\\\\ALPHA\\Films" && smooth.plain(above("\\\\ALPHA\\Films")) == "\\\\ALPHA" && above("\\\\ALPHA") == NET && smooth.plain(above(NET)) == ""
+    assert smooth.plain(last(NET)) == "Network" && smooth.plain(last("\\\\ALPHA")) == "ALPHA" && smooth.plain(last("\\\\ALPHA\\Films")) == "Films"
+    let c = chain("\\\\ALPHA\\Films")
+    assert c.len() == 3 && c[0] == NET && smooth.plain(c[1]) == "\\\\ALPHA"
+    assert is_computer("\\\\ALPHA") && !is_computer("\\\\ALPHA\\Films") && !is_computer("\\\\") && !is_computer("C:\\")
+    assert tidy(" Network ") == NET && smooth.plain(tidy("\\\\ALPHA\\")) == "\\\\ALPHA" && smooth.plain(tidy("//ALPHA/Films")) == "\\\\ALPHA\\Films"
+}
+test "nothing can be dropped on a computer or on the lines of the network" {
+    let s = sample()
+    s.entries = [Entry { name: "Films", dir: true }]
+    s.tabs[0].path = NET.clone()
+    assert smooth.plain(goal(s, .Row { i: 0 })) == "" && smooth.plain(goal(s, .List)) == ""
+    s.tabs[0].path = "\\\\ALPHA"
+    assert smooth.plain(goal(s, .Row { i: 0 })) == "\\\\ALPHA\\Films" && smooth.plain(goal(s, .List)) == ""
+    let v = side(s)
+    for i in 0..v.len() { if v[i].path == NET || v[i].path == MAP { assert goal(s, .Side { i: i.to_i32() }) == "" } }
+    assert v[v.len() - 1].kind == .Map && v[v.len() - 2].path == NET
+    s.net_open = false
+    assert side(s).len() == v.len() - 1
+}
+test "why nothing is listed" {
+    let s = sample()
+    s.entries = []
+    s.tabs[0].path = NET.clone()
+    s.reaching = true
+    assert smooth.plain(nothing(s)) == "Looking for computers"
+    s.reaching = false
+    assert smooth.plain(nothing(s)).starts_with("No computers")
+    s.tabs[0].path = "\\\\ALPHA"
+    s.readable = false
+    s.refused = DENIED
+    assert smooth.plain(nothing(s)) == "This computer does not let you in"
+    s.refused = SILENT
+    assert smooth.plain(nothing(s)).starts_with("This computer does not answer")
+    s.tabs[0].path = "C:\\x"
+    s.refused = 0
+    assert smooth.plain(nothing(s)) == "This folder cannot be opened"
+}
+test "dates in the pane" {
+    assert smooth.plain(stamp(0)) == ""
+    assert smooth.plain(stamp(864000000000)) == "1601-01-02 00:00"
+    let day: u64 = 864000000000
+    assert smooth.plain(stamp(day * 145731)) == "2000-01-01 00:00"
+    assert smooth.plain(stamp(day * (145731 + 59))) == "2000-02-29 00:00"
+    assert smooth.plain(stamp(day * (145731 + 60) + 600000000 * 754)) == "2000-03-01 12:34"
+    assert smooth.plain(stamp(day * (145731 + 365))) == "2000-12-31 00:00" && smooth.plain(stamp(day * (145731 + 366))) == "2001-01-01 00:00"
+}
+fn with_pane() -> State {
+    let s = sample()
+    s.manner.pane = true
+    s.w = 1000
+    move s
+}
+test "the pane takes its room from the list, but not in narrow windows" {
+    let s = with_pane()
+    assert edge(s) == 700 && columns(s).size == 592 && place(s, 0).w == 700 - SIDE - 24
+    assert at(s, 710, LIST + 5) == .Pane && at(s, 690, LIST + 5) != .Pane && at(s, 300, LIST + 5) == .Row { i: 0 }
+    let b = props(s)
+    assert at(s, b.x + 5, b.y + 5) == .Props && at(s, b.x + 5, b.y - 5) == .Pane
+    s.w = 799
+    assert !paned(s) && edge(s) == 799 && props(s).w == 0
+    assert read_manner(write_manner(Manner { pane: true })).pane && !read_manner(write_manner(Manner {})).pane
+}
+test "what the pane tells" {
+    let s = with_pane()
+    for i in 0..s.entries.len() { s.entries[i].picked = false }
+    let (name, lines) = tells(s)
+    assert name == last(path(s).to_owned()) && smooth.plain(lines[0].1) == "File folder" && subject(s) == path(s)
+    s.entries[1].picked = true
+    let one = tells(s)
+    assert one.0 == s.entries[1].name && smooth.plain(one.1[0].0) == "Type"
+    assert subject(s) == below(path(s), s.entries[1].name)
+    s.pane = Pane { asked: subject(s), w: 640, h: 360 }
+    let with = tells(s)
+    let found = false
+    for l in with.1 { if smooth.plain(l.0) == "Resolution" && l.1 == "640 \u{D7} 360" { found = true } }
+    assert found
+    s.entries[2].picked = true
+    assert smooth.plain(tells(s).0) == "2 items selected" && smooth.plain(subject(s)) == ""
+    s.tabs[0].path = "\\\\ALPHA"
+    s.entries[2].picked = false
+    assert smooth.plain(subject(s)) == "" && props(s).w == 0
+}
+test "the preview is as high as the picture needs" {
+    assert preview_height(600, 400) == 120 && preview_height(400, 600) == 180 && preview_height(0, 0) == 180 && preview_height(5000, 10) == 24
+}
+test "long paths break behind a separator" {
+    assert cut_at("C:\\Code\\Long name", 10) == 8
+    assert cut_at("short", 9) == 5 && cut_at("abcdefgh", 4) == 4 && cut_at("two words", 4) == 4 && cut_at("x", 0) == 1
+}
+test "programs can be started as administrator" {
+    assert may_admin("Setup.EXE") && may_admin("a.b.cmd") && !may_admin("a.txt") && !may_admin("exe") && !may_admin("notes.exe.txt")
+}
+
+test "a screen reader hears of every entry, and of the one with the keyboard" {
+    let s = sample()
+    s.w = 1000
+    s.h = 700
+    s.at = 1
+    s.entries[1].picked = true
+    let can: Vec<bool> = []
+    for _ in tools(s) { can.push(true) }
+    let all = spoken(s, can, "4 items")
+    let heard = ""
+    let entries: i32 = 0
+    for i in 0..all.len() {
+        assert !all[i].name.trim().is_empty()
+        for j in 0..i { assert all[i].id != all[j].id }
+        if all[i].id >= 100000 { entries += 1 }
+        if all[i].state & smooth.IS_HERE != 0 { heard = all[i].name.clone() }
+    }
+    assert entries == 4
+    assert heard.starts_with(s.entries[1].name) && smooth.plain(heard).contains("Today")
+}
+test "a card over the window is all that a screen reader hears of" {
+    let s = sample()
+    s.w = 1000
+    s.h = 700
+    s.ask.on = true
+    s.ask.count = 2
+    let all = spoken(s, [], "")
+    assert all.len() == 3 && smooth.plain(all[0].name).starts_with("Delete 2 items permanently?") && smooth.plain(all[2].name) == "Delete permanently"
+    s.ask.on = false
+    s.many = many(["a.txt", "b.txt"])
+    many_names(mut s.many, Set.new<str>())
+    s.many.on = true
+    let more = spoken(s, [], "")
+    let heard = false
+    for t in more { assert !t.name.trim().is_empty(); if smooth.plain(t.name) == "a.txt becomes a.txt" { heard = true } }
+    assert heard
+}
+
+test "what is pinned comes in the order of Windows, with the icons of the known places" {
+    let s = sample()
+    s.places = with_places([], "C:\\u\\Desktop\nC:\\u\\Downloads\n\n\n\n\n\n")
+    set_pins(mut s, "\nD\t1\tC:\\work\nD\t1\tc:\\U\\desktop\nF\t1\tC:\\work\\plan.txt\nD\t0\tC:\\often\nbroken\n")
+    assert s.pins.len() == 4 && s.files_open
+    assert smooth.plain(s.pins[0].name) == "work" && s.pins[0].icon == 1 && s.pins[0].pinned
+    assert smooth.plain(s.pins[1].name) == "Desktop" && s.pins[1].icon == 9
+    assert !s.pins[2].dir && !s.pins[3].pinned
+    let v = side(s)
+    let (files, downloads): (i32, i32) = (0, 0)
+    for i in 0..v.len() {
+        if v[i].kind == .File { files += 1; assert goal(s, .Side { i: i.to_i32() }) == "" }
+        if v[i].icon == 10 { downloads += 1 }
+    }
+    // What somebody unpinned is not there, as in Windows.
+    assert files == 1 && downloads == 0
+    s.files_open = false
+    assert side(s).len() == v.len() - 1
+}
+test "every width has room for its parts" {
+    let s = sample()
+    let labels_wide: [i32; 2] = [30, 80]
+    for wide in labels_wide {
+        for i in 0u64..6u64 { s.wide[i] = wide }
+        for step in 0..310 {
+            s.w = 400 + step.to_i32() * 5
+            let (a, f) = (address_box(s), search_box(s))
+            assert a.w >= 150 && a.x + a.w <= f.x && f.x + f.w <= s.w
+            let all = tools(s)
+            for k in 0..all.len() {
+                assert all[k].x >= 0 && all[k].x + all[k].w <= s.w
+                for m in 0..k { assert all[m].y != all[k].y || all[m].x + all[m].w <= all[k].x || all[k].x + all[k].w <= all[m].x }
+                assert at(s, all[k].x + 5, all[k].y + 5) == .Tool { id: all[k].id }
+            }
+            let c = columns(s)
+            assert c.date - left(s) >= 180 && c.date <= c.type && c.type <= c.size && c.size < edge(s)
+            assert tabs_end(s) <= s.w - 3 * CAPTION
+        }
+    }
+    s.w = 640
+    assert left(s) > 0 && at(s, 639, 5) == .Caption { i: 0 } && at(s, s.w - 3 * CAPTION - 5, 20) == .Nothing
+    s.w = 420
+    assert left(s) == 0 && place(s, 0).x == 6
+}

@@ -1,0 +1,611 @@
+/// The bar on the screen: where the islands are, what is at a point, and how they are painted.
+namespace smooth.bar
+
+const H: i32 = 46
+/// Islands are 40 points high; the pill is as high as the bar.
+const TOP: i32 = 3
+const TALL: i32 = 40
+const GAP: i32 = 8
+const STEP: i32 = 42
+
+const WHITE: u32 = 0xFFF4F4F6
+const SOFT: u32 = 0xFFB4B2B8
+
+fn nowhere() -> (i32, i32) { (0, 0) }
+
+/// Where each island starts and how wide it is.
+pub struct Layout {
+    disk: (i32, i32) = nowhere()
+    memory: (i32, i32) = nowhere()
+    cpu: (i32, i32) = nowhere()
+    status: (i32, i32) = nowhere()
+    day: (i32, i32) = nowhere()
+    net: (i32, i32) = nowhere()
+    desk: (i32, i32) = nowhere()
+    tray: (i32, i32) = nowhere()
+    time_used: (i32, i32) = nowhere()
+    hub: (i32, i32) = nowhere()
+    wall: (i32, i32) = nowhere()
+    /// The part with date and time, in the status island or in one of its own.
+    clock: i32 = 0
+    /// Where the time starts, after the date.
+    time: i32 = 0
+    battery: i32 = 0
+    /// How much of the status island, at its left, is the weather.
+    sky: i32 = 0
+    pill: (i32, i32) = nowhere()
+    apps: (i32, i32) = nowhere()
+    /// How far down the row of islands is, and how high the window. More than nothing only while Start is open.
+    off: i32 = 0
+    tall: i32 = 46
+    wide: i32 = 0
+    /// The room at the left that keeps the apps in the middle.
+    pad: i32 = 0
+    /// The panel floats above the bar, or below it at the top, and all islands stay.
+    float: bool = false
+    /// Where Start is, and how high.
+    panel: i32 = 0
+    panel_h: i32 = 0
+}
+
+fn wide(s: str, weight: i32) -> i32 needs { smooth.Layer } { smooth.Layer.measure(std.bytes.of_str(s), 13, weight).to_i32() }
+
+/// Arranges the bars of all screens, or only the one that is being visited.
+fn arrange(mut s: State) needs { smooth.Layer } {
+    arrange_one(mut s)
+    if s.visiting { return }
+    for i in 0..s.sides.len() {
+        if i == s.side { continue }
+        let v = visit(mut s, i)
+        arrange_one(mut s)
+        leave(mut s, v)
+    }
+}
+
+/// Places the islands beside each other and gives the bar its size.
+fn arrange_one(mut s: State) needs { smooth.Layer } {
+    // Nothing may move away while the pointer holds a slider.
+    if s.quick.open && s.quick.held != .Nothing { smooth.Layer.repaint(0, s.lay.tall); return }
+    let l = Layout {}
+    let p = s.prefs
+    let w: Vec<i32> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    if smooth.prefs.on(p, smooth.prefs.DISK) {
+        w[0] = if smooth.prefs.on(p, smooth.prefs.DISK_BUSY) { 47 + busy_w(s) + wide(smooth.t("active"), smooth.REGULAR) + 16 } else { 42 + wide(gb(s.disk_free), smooth.SEMIBOLD) + 5 + wide(smooth.t("free"), smooth.REGULAR) + 16 }
+    }
+    if smooth.prefs.on(p, smooth.prefs.MEMORY) { w[1] = 42 + wide(smooth.pct("${percent(s.mem_used, s.mem_all)}"), smooth.SEMIBOLD) + 7 + wide(gb(s.mem_used), smooth.REGULAR) + 16 }
+    if smooth.prefs.on(p, smooth.prefs.CPU) { w[2] = 135 }
+    l.sky = sky_w(s)
+    let clock: i32 = l.sky + if s.battery < 512 { 77 + wide(smooth.pct("${s.battery & 255}"), smooth.REGULAR) + 16 } else { 66 }
+    let time = 9 + wide(s.date, smooth.REGULAR) + 9
+    let alone = smooth.prefs.on(p, smooth.prefs.OWN_CLOCK)
+    let day = time + wide(s.time, smooth.SEMIBOLD)
+    w[3] = if alone { clock + 6 } else { clock + day + 13 }
+    if alone { w[6] = 7 + day + 16 }
+    if smooth.prefs.on(p, smooth.prefs.NETWORK) { w[7] = 167 }
+    if smooth.prefs.on(p, smooth.prefs.DESKTOP) { w[8] = TALL }
+    if smooth.prefs.on(p, smooth.prefs.TRAY) && !s.quick.icons.is_empty() { w[9] = TALL + pinned(s.quick).len().to_i32() * 26 }
+    if smooth.prefs.on(p, smooth.prefs.SCREEN) {
+        let n = top_apps(s).len().to_i32()
+        w[10] = if n == 0 { 16 } else { 14 + n * 23 } + wide(span(time_on(s.feed.days, s.home.today)), smooth.SEMIBOLD) + 16
+    }
+    if smooth.prefs.on(p, smooth.prefs.HUB) {
+        w[11] = 33 + if hub_there(s) { wide("${hub_on(s.feed, s.home.today).count}", smooth.SEMIBOLD) + 6 + wide(smooth.t("today"), smooth.REGULAR) + 11 + 88 + 14 } else { wide("GitHub", smooth.REGULAR) + 16 }
+    }
+    if smooth.prefs.on(p, smooth.prefs.WALL) { w[12] = 83 }
+    w[4] = if music_shown(s) { 44 + music_width(s) + 10 + 24 + 17 } else { 35 + std.num.min<i32>(wide(greeting(s), smooth.SEMIBOLD), 230) + 22 + if s.say == .Shot { 32 } else { 0 } } + uses_w(s)
+    w[5] = 27 + s.apps.len().to_i32() * STEP + 25
+    let row = p.order.clone()
+    let screen: [i32; 2] = [0, 0]
+    smooth.Layer.screen(mut screen)
+    l.float = floats(mut s, screen[1])
+    if l.float {}
+    else if s.quick.open { w[PLACE] = QUICK; row = replaced(row, if s.quick.tray { 9 } else { 3 }, NONE) }
+    else if s.home.open { w[PLACE] = HOME; row = replaced(row, 4, 5) }
+    else if s.start.open { w[PLACE] = PANEL; row = replaced(row, 5, 4) }
+    let end = line_up(mut l, row, w, screen[0] - 32)
+    if s.carry != NONE { move_all(mut l, s.lay.pad); l.pad = s.lay.pad; end = std.num.max<i32>(end + l.pad, s.lay.wide) }
+    else if smooth.prefs.on(p, smooth.prefs.CENTRE) { end = centre_apps(mut l, end, screen[0] - 32) }
+    l.clock = if alone { l.day.0 + 7 } else { l.status.0 + clock }
+    l.time = l.clock + time
+    let top = smooth.prefs.on(p, smooth.prefs.AT_TOP)
+    if s.carry != NONE { carry(mut l, s.carry, std.num.clamp<i32>(s.carry_x, 0, end - w[s.carry.to_u64()])) }
+    let shapes: Vec<i32> = []
+    if l.float {
+        let width = side_w(s)
+        if end < width { end = make_middle(mut l, end, width) }
+        let from: (i32, i32) = if s.quick.open { if s.quick.tray && l.tray.1 > 0 { l.tray } else { l.status } } else if s.home.open { l.pill } else { (l.apps.0, 54) }
+        l.panel = std.num.clamp<i32>(from.0 + from.1 / 2 - width / 2, 0, std.num.max<i32>(end - width, 0))
+        l.panel_h = if s.quick.open { QUICK_H } else { std.num.min<i32>(screen[1] - 8 - H - 20, if s.home.open { home_h(s.home) } else { 696 }) / 2 * 2 }
+        let gap = 10 + l.panel_h % 2
+        l.tall = l.panel_h + gap + H
+        l.off = if top { 0 - gap - H } else { l.panel_h + gap }
+        outline(mut shapes, l.panel, 0, width, l.panel_h, 28)
+    }
+    else if s.quick.open {
+        l.panel_h = QUICK_H
+        l.tall = QUICK_H
+        l.off = if top { 0 } else { QUICK_H - H }
+        outline(mut shapes, l.panel, 0, QUICK, QUICK_H, 28)
+    }
+    if s.clips.open || s.seek.open || s.turn.open || s.sets.open {
+        let width = middle_w(s)
+        end = make_middle(mut l, end, width)
+        // There is always room for the bar between the panel and the edge.
+        let room = screen[1] - 8 - H - 12
+        l.panel_h = if s.turn.open { s.turn.h } else if s.sets.open { std.num.min<i32>(SETS_H, room - 12) / 2 * 2 } else if s.clips.open { std.num.min<i32>(CLIPS_H, room - 12) / 2 * 2 } else { s.seek.h }
+        let y = panel_top(screen[1], l.panel_h, s.seek.open, top)
+        // The panel begins at 0, so a bar at the top is above that.
+        l.tall = if top { y - 8 + l.panel_h } else { (screen[1] - 8 - y) / 2 * 2 }
+        l.off = if top { 8 - y } else { l.tall - H }
+        outline(mut shapes, l.panel, 0, width, l.panel_h, 28)
+    }
+    if s.feed.open > 0 {
+        // The panel is above its island, as far as the bar goes.
+        let width = feed_w(s.feed.open)
+        let from = if s.feed.open == SKY { (l.status.0, l.sky) } else { place_of(l, feed_island(s.feed.open)) }
+        l.panel = std.num.clamp<i32>(from.0 + from.1 / 2 - width / 2, 0, std.num.max<i32>(end - width, 0))
+        l.panel_h = std.num.min<i32>(feed_h(s.feed.open), screen[1] - 8 - H - 20)
+        l.tall = l.panel_h + 10 + H
+        l.off = if top { 0 - 10 - H } else { l.panel_h + 10 }
+        outline(mut shapes, l.panel, 0, width, l.panel_h, 28)
+    }
+    if (s.start.open || s.home.open) && !l.float {
+        // An even height keeps the row of islands on whole pixels at the usual scales.
+        l.panel_h = std.num.min<i32>(screen[1] - 24, if s.home.open { home_h(s.home) } else { 696 }) / 2 * 2
+        l.tall = std.num.max<i32>(l.panel_h, H)
+        l.off = if top { 0 } else { l.tall - H }
+        outline(mut shapes, l.panel, 0, if s.home.open { HOME } else { PANEL }, l.panel_h, 28)
+    } else {
+        outline(mut shapes, l.pill.0, l.off, l.pill.1, H, H / 2)
+        outline(mut shapes, l.apps.0, l.off + TOP, l.apps.1, TALL, TALL / 2)
+    }
+    for i in [l.disk, l.memory, l.cpu, l.status, l.day, l.net, l.desk, l.tray, l.time_used, l.hub, l.wall] { if i.1 > 0 { outline(mut shapes, i.0, l.off + TOP, i.1, TALL, TALL / 2) } }
+    l.wide = end
+    // When everything keeps its place, only the islands with new figures are painted.
+    if !s.only.is_empty() && !panel_open(s) && s.gone == 0 && s.carry == NONE && smooth.prefs.get(p, smooth.prefs.HIDE) == 0 && same_places(l, s.lay) {
+        for i in s.only { let at = place_of(l, i); if at.1 > 0 { smooth.Layer.repaint_at(at.0, at.1) } }
+        return
+    }
+    let tall = l.tall
+    let above = if l.off < 0 { 0 - l.off } else { 0 }
+    s.lay = move l
+    if panel_open(s) && s.gone > 0 { s.gone = 0; s.going = false; smooth.Layer.slide(0) }
+    s.glass = smooth.Layer.place(end, tall, above, shapes.view_of()) == 1
+    // The sound is only listened to while its wave is on a screen.
+    let wave = s.home.playing && (s.sides.len() > 1 || s.gone < 1000) && (s.home.open || (music_shown(s) && (!s.start.open || s.lay.float)))
+    if !s.visiting && wave != s.waving { s.waving = wave; s.wave = [0, 0, 0, 0, 0]; smooth.Layer.wave(if wave { 1 } else { 0 }) }
+    if !s.visiting { roll_or_not(mut s, wave) }
+    if smooth.prefs.get(p, smooth.prefs.HIDE) > 0 || s.gone > 0 { smooth.Layer.rest(500) }
+}
+
+/// The place of an open panel in the row of islands, after the thirteen of them.
+const PLACE: u64 = 13
+
+/// Whether the open panel floats. Where the screen is not high enough for that, it takes the place of an island as usual.
+/// The list in the home panel is made to fit either way.
+fn floats(mut s: State, screen: i32) -> bool needs { smooth.Layer } {
+    let above = screen - 8 - H - 20
+    let wanted = smooth.prefs.on(s.prefs, smooth.prefs.FLOAT)
+    if s.quick.open { return wanted && above >= QUICK_H }
+    if s.home.open {
+        let was = (s.home.short, s.home.tight)
+        let float = home_floats(mut s)
+        if (s.home.short, s.home.tight) != was { set_spots(mut s.home) }
+        return float
+    }
+    s.start.open && wanted && above >= 460
+}
+
+fn panel_open(s: State) -> bool { s.quick.open || s.home.open || s.start.open || s.clips.open || s.seek.open || s.turn.open || s.sets.open || s.feed.open > 0 }
+
+/// How far down on the screen a panel in the middle begins: the search in the upper part, others in the middle.
+pub fn panel_top(screen: i32, h: i32, search: bool, top: bool) -> i32 {
+    let room = screen - 8 - H - 12
+    if !top { return if search { std.num.min<i32>(screen / 5, std.num.max<i32>(room - 560, 12)) } else { std.num.min<i32>((screen - h) / 2, room - h) } }
+    let y = if search { std.num.min<i32>(screen / 5, screen - 12 - 560) } else { (screen - h) / 2 }
+    std.num.max<i32>(y, 8 + H + 12) / 2 * 2
+}
+
+/// The row with a panel in the place of one island, and without another.
+fn replaced(row: Vec<i32>, by_panel: i32, without: i32) -> Vec<i32> {
+    let v: Vec<i32> = []
+    for i in row { if i == by_panel { v.push(PLACE.to_i32()) } else if i != without { v.push(i) } }
+    move v
+}
+
+fn set_place(mut l: Layout, which: i32, x: i32, w: i32) {
+    if which == 0 { l.disk = (x, w) } else if which == 1 { l.memory = (x, w) } else if which == 2 { l.cpu = (x, w) }
+    else if which == 3 { l.status = (x, w) } else if which == 4 { l.pill = (x, w) } else if which == 5 { l.apps = (x, w) }
+    else if which == 6 { l.day = (x, w) } else if which == 7 { l.net = (x, w) } else if which == 8 { l.desk = (x, w) } else if which == 9 { l.tray = (x, w) }
+    else if which == 10 { l.time_used = (x, w) } else if which == 11 { l.hub = (x, w) } else if which == 12 { l.wall = (x, w) } else { l.panel = x }
+}
+
+/// Puts the islands beside each other in their order. Disk, memory, processor, network, wallpaper, GitHub and screen time are left out,
+/// one after the other, until all fits into `most` points. An island without a width is not there. Returns how wide all is.
+pub fn line_up(mut l: Layout, row: Vec<i32>, widths: Vec<i32>, most: i32) -> i32 {
+    let w = widths.clone()
+    let all: i32 = 0 - GAP
+    for i in row { if w[i.to_u64()] > 0 { all += w[i.to_u64()] + GAP } }
+    for i in [0u64, 1, 2, 7, 12, 11, 10] { if i < w.len() && all > most && w[i] > 0 { all -= w[i] + GAP; w[i] = 0 } }
+    let x: i32 = 0
+    for i in row {
+        let one = w[i.to_u64()]
+        if one == 0 { continue }
+        set_place(mut l, i, x, one)
+        x += one + GAP
+    }
+    all
+}
+
+fn place_of(l: Layout, which: i32) -> (i32, i32) {
+    if which == 0 { l.disk } else if which == 1 { l.memory } else if which == 2 { l.cpu } else if which == 3 { l.status } else if which == 4 { l.pill } else if which == 5 { l.apps }
+    else if which == 6 { l.day } else if which == 7 { l.net } else if which == 8 { l.desk } else if which == 9 { l.tray }
+    else if which == 10 { l.time_used } else if which == 11 { l.hub } else { l.wall }
+}
+
+/// Moves all islands that are there, and an open panel among them.
+pub fn same_places(a: Layout, b: Layout) -> bool {
+    for i in 0i32..13i32 { if place_of(a, i) != place_of(b, i) { return false } }
+    a.wide == b.wide && a.clock == b.clock && a.time == b.time && a.sky == b.sky && a.tall == b.tall && a.off == b.off
+}
+
+fn move_all(mut l: Layout, by: i32) {
+    for i in 0i32..PLACE.to_i32() { let (x, w) = place_of(l, i); if w > 0 { set_place(mut l, i, x + by, w) } }
+    l.panel += by
+}
+
+/// Leaves room at one side, so that the apps are in the middle, as far as the screen is wide enough. Returns how wide all is.
+pub fn centre_apps(mut l: Layout, end: i32, most: i32) -> i32 {
+    if l.apps.1 == 0 { return end }
+    let room = std.num.max<i32>(most - end, 0)
+    let by = std.num.clamp<i32>(end - 2 * l.apps.0 - l.apps.1, 0 - room, room)
+    if by <= 0 { return end - by }
+    move_all(mut l, by)
+    l.pad = by
+    end + by
+}
+
+/// Puts an island that is dragged where the pointer has it.
+fn carry(mut l: Layout, which: i32, x: i32) {
+    let (from, w) = place_of(l, which)
+    set_place(mut l, which, x, w)
+    if which == (if l.day.1 > 0 { 6 } else { 3 }) { l.clock += x - from; l.time += x - from }
+}
+
+/// The order after an island was dragged to `x`: it changes places with a neighbour as soon as its edge is over the middle of that one.
+pub fn carried(row: Vec<i32>, l: Layout, which: i32, x: i32) -> Vec<i32> {
+    let v: Vec<i32> = []
+    for i in row { if place_of(l, i).1 > 0 { v.push(i) } }
+    let w = place_of(l, which).1
+    let at: u64 = 0
+    for i in 0..v.len() { if v[i] == which { at = i } }
+    // Where each one is when all are in their places.
+    let from = l.pad
+    for i in 0..at { from += place_of(l, v[i]).1 + GAP }
+    while at + 1 < v.len() && x + w > from + w + GAP + place_of(l, v[at + 1]).1 / 2 { from += place_of(l, v[at + 1]).1 + GAP; v.swap(at, at + 1); at += 1 }
+    while at > 0 && x < from - GAP - place_of(l, v[at - 1]).1 / 2 { from -= place_of(l, v[at - 1]).1 + GAP; v.swap(at, at - 1); at -= 1 }
+    // Islands that are not there keep their places between the others.
+    let out: Vec<i32> = []
+    let next: u64 = 0
+    for i in row { if place_of(l, i).1 > 0 { out.push(v[next]); next += 1 } else { out.push(i) } }
+    move out
+}
+
+fn middle_w(s: State) -> i32 { if s.feed.open > 0 { feed_w(s.feed.open) } else if s.turn.open { s.turn.w } else if s.sets.open { SETS } else if s.clips.open { CLIPS } else { SEEK } }
+
+fn outline(mut all: Vec<i32>, x: i32, y: i32, w: i32, h: i32, radius: i32) { for v in [x, y, w, h, radius] { all.push(v) } }
+
+/// Puts a panel over the middle of the bar. When it is the wider one, the islands move in. Returns how wide both are.
+pub fn make_middle(mut l: Layout, end: i32, width: i32) -> i32 {
+    let all = std.num.max<i32>(end, width)
+    let by = (all - end) / 2
+    move_all(mut l, by)
+    l.panel = (all - width) / 2
+    l.clock += by
+    l.time += by
+    all
+}
+
+/// The room for how busy the disk is. One and two digits have the same, so that the bar does not twitch.
+fn busy_w(s: State) -> i32 needs { smooth.Layer } { wide(if s.disk_busy > 99 { smooth.pct("100") } else { smooth.pct("88") }, smooth.SEMIBOLD) }
+
+/// Whether the pill shows what plays.
+fn music_shown(s: State) -> bool { s.say == .Greeting && s.home.ends == 0 && s.home.playing }
+
+fn music_width(s: State) -> i32 needs { smooth.Layer } {
+    let title = wide(s.home.title, smooth.SEMIBOLD)
+    let artist = smooth.Layer.measure(std.bytes.of_str(s.home.artist), 11, smooth.REGULAR).to_i32()
+    std.num.clamp<i32>(std.num.max<i32>(title, artist), 60, 170) + 2
+}
+
+/// The middle of an app's icon.
+fn app_x(s: State, i: u64) -> i32 { s.lay.apps.0 + 27 + STEP + i.to_i32() * STEP }
+
+/// The place in the row that x is over.
+fn place_at(s: State, x: i32) -> i32 { std.num.clamp<i32>((x - app_x(s, 0) + STEP / 2) / STEP, 0, s.apps.len().to_i32() - 1) }
+
+fn in_it(x: i32, place: (i32, i32)) -> bool { place.1 > 0 && x >= place.0 && x < place.0 + place.1 }
+
+pub fn at(s: State, x: i32, y: i32) -> Hit {
+    let l = s.lay
+    if y < l.off || y >= l.off + H || x < 0 { return .Nothing }
+    if in_it(x, l.disk) { return .Disk }
+    if in_it(x, l.memory) { return .Memory }
+    if in_it(x, l.cpu) { return .Cpu }
+    if in_it(x, l.status) { return if l.day.1 == 0 && x >= l.clock { .Clock } else if x < l.status.0 + l.sky { .Sky } else { .Status } }
+    if in_it(x, l.day) { return .Clock }
+    if in_it(x, l.net) { return .Net }
+    if in_it(x, l.desk) { return .Desk }
+    if in_it(x, l.tray) { return .Tray { i: std.num.min<i32>((x - l.tray.0 - 7) / 26, pinned(s.quick).len().to_i32()) - 1 } }
+    if in_it(x, l.time_used) { return .Time }
+    if in_it(x, l.hub) { return .Hub }
+    if in_it(x, l.wall) { return .Wall }
+    if in_it(x, l.pill) { return .Pill }
+    if !in_it(x, l.apps) { return .Nothing }
+    let i = (x - l.apps.0 - 27 + STEP / 2) / STEP
+    if x < l.apps.0 + 27 + STEP / 2 { return .Start }
+    if i >= 1 && i <= s.apps.len().to_i32() { .App { i: i - 1 } } else { .Apps }
+}
+
+fn show_apps(s: State) needs { smooth.Layer } { smooth.Layer.repaint_at(s.lay.apps.0, s.lay.apps.1) }
+
+fn write(x: i32, s: str, weight: i32, color: u32) needs { smooth.Layer } {
+    smooth.Layer.text(x, 14, 400, std.bytes.of_str(s), 13, weight, 0, color)
+}
+
+fn sign(x: i32, size: i32, glyph: str, color: u32) needs { smooth.Layer } {
+    smooth.Layer.text(x - size / 2, 23 - size / 2, size + 6, std.bytes.of_str(glyph), size, smooth.ICONS, 0, color)
+}
+
+fn island(s: State, place: (i32, i32), y: i32, h: i32, hot: bool) needs { smooth.Layer } {
+    // Without glass the island must be dark by itself.
+    smooth.Layer.fill(place.0, y, place.1, h, h / 2, glass_ink(s, 0))
+    if hot { smooth.Layer.fill(place.0, y, place.1, h, h / 2, 0x12FFFFFF) }
+    smooth.Layer.edge(place.0, y, place.1, h, 0x24FFFFFF)
+}
+
+/// The points of the graph, in sixteenths of a point, in a box 52 wide and 15 high. The newest value is at the right end.
+pub fn graph(load: Vec<u32>, x: i32) -> Vec<i32> {
+    let v: Vec<i32> = []
+    let n = load.len().to_i32()
+    let first = x * 16 + 52 * 16 - (n - 1) * 52 * 16 / (POINTS.to_i32() - 1)
+    if first > x * 16 { v.push(x * 16); v.push(32 * 16) }
+    if first > x * 16 + 16 { v.push(first - 16); v.push(32 * 16) }
+    for i in 0..load.len() {
+        v.push(first + i.to_i32() * 52 * 16 / (POINTS.to_i32() - 1))
+        v.push(32 * 16 - std.num.min<i32>(load[i].to_i32(), 100) * 15 * 16 / 100)
+    }
+    move v
+}
+
+/// The sign for a battery with this charge.
+pub fn battery_sign(power: u32) -> str {
+    let i = ((power & 255) / 10).to_u64()
+    let plain = ["\u{E850}", "\u{E851}", "\u{E852}", "\u{E853}", "\u{E854}", "\u{E855}", "\u{E856}", "\u{E857}", "\u{E858}", "\u{E859}", "\u{E83F}"]
+    let plugged = ["\u{E85A}", "\u{E85B}", "\u{E85C}", "\u{E85D}", "\u{E85E}", "\u{E85F}", "\u{E860}", "\u{E861}", "\u{E862}", "\u{E83E}", "\u{EA93}"]
+    let k = std.num.min<u64>(i, 10)
+    if power & 256 != 0 { plugged[k].clone() } else { plain[k].clone() }
+}
+
+pub fn sound_sign(volume: u32) -> str {
+    if volume >= 256 { return "\u{E74F}" }
+    if volume == 0 { "\u{E992}" } else if volume < 34 { "\u{E993}" } else if volume < 67 { "\u{E994}" } else { "\u{E995}" }
+}
+
+fn half(v: u32) -> u32 { v + (255 - v) * 55 / 100 }
+
+/// A paler shade of a colour.
+fn light(c: u32) -> u32 {
+    0xFF000000 | half(c >> 16 & 255) << 16 | half(c >> 8 & 255) << 8 | half(c & 255)
+}
+
+/// The lighter shade of the accent colour, or the deeper one in the light theme.
+fn pale(s: State) -> u32 {
+    if !s.light { return light(s.accent) }
+    let c = s.accent
+    0xFF000000 | (c >> 16 & 255) * 3 / 4 << 16 | (c >> 8 & 255) * 3 / 4 << 8 | (c & 255) * 3 / 4
+}
+
+/// The colour over the glass, as strong as the settings say. Without glass nothing shines through.
+fn glass_ink(s: State, more: u32) -> u32 {
+    if !s.glass { return 0xFF201C22 }
+    let a = 54 + more + smooth.prefs.get(s.prefs, smooth.prefs.TINT).to_u32() * 2 + if s.light { 24 } else { 0 }
+    std.num.min<u32>(a, 252) << 24 | 0x181519
+}
+fn pane(s: State) -> u32 { glass_ink(s, 10) }
+
+fn draw_apps(s: State) needs { smooth.Layer } {
+    let (x, _) = s.lay.apps
+    let soft = pale(s)
+    if s.hot == .Start { smooth.Layer.fill(x + 10, TOP + 4, 34, 32, 9, 0x1CFFFFFF) }
+    let c = x + 27
+    smooth.Layer.fill(c - 9, 14, 8, 8, 3, s.accent)
+    smooth.Layer.fill(c + 1, 14, 8, 8, 3, soft)
+    smooth.Layer.fill(c - 9, 24, 8, 8, 3, soft)
+    smooth.Layer.fill(c + 1, 24, 8, 8, 3, s.accent)
+    for i in 0..s.apps.len() {
+        let a = s.apps[i]
+        let mid = app_x(s, i) * 16
+        if s.drag_x >= 0 && s.pressed == i.to_i32() { mid = std.num.clamp<i32>(s.drag_x, app_x(s, 0) - 8, app_x(s, s.apps.len() - 1) + 8) * 16 }
+        smooth.Layer.app(mid, 22 * 16 - a.grown * 24 / 1000, smooth.prefs.get(s.prefs, smooth.prefs.ICON) * 16 + a.grown * 6 * 16 / 1000, std.bytes.of_str(a.key), 1)
+        let m = mid / 16
+        if a.alert { smooth.Layer.fill(m - 8, 38, 16, 3, 2, 0xFFFFB02E) }
+        else if a.front { smooth.Layer.fill(m - 8, 38, 16, 3, 2, s.accent) }
+        else if !a.windows.is_empty() { smooth.Layer.fill(m - 2, 38, 4, 4, 2, 0xFF98969C) }
+    }
+}
+
+/// The first letter, as a capital when it has one here.
+fn upper(s: str) -> str {
+    for c in s.chars() { return char(if c >= 'a' && c <= 'z' { c - 32 } else { c }) }
+    ""
+}
+
+pub fn draw(s: State) needs { smooth.Layer } {
+    let l = s.lay
+    let line = graph(s.load, l.cpu.0 + 69)
+    let left = percent(s.disk_free, s.disk_all)
+    let first = if s.user.is_empty() { "" } else { upper(s.user[0..s.user.floor_char_boundary(std.num.min<u64>(s.user.len(), 4))].clone()) }
+    while smooth.Layer.strip(0) == 1 {
+        if s.quick.open {
+            draw_quick(s)
+            if s.quick.page > 0 { smooth.Layer.view(0, ROWS_TOP, ROWS_H); draw_rows(s) }
+            smooth.Layer.view(l.off, 0, 0)
+        }
+        if s.clips.open {
+            draw_clips(s)
+            smooth.Layer.view(LTOP - s.clips.scroll, LTOP, list_h(s))
+            draw_clip_lines(s)
+            smooth.Layer.view(l.off, 0, 0)
+        }
+        if s.sets.open {
+            draw_sets(s)
+            smooth.Layer.view(SETS_TOP - s.sets.scroll, SETS_TOP, sets_view(s))
+            draw_rows_of(s)
+            smooth.Layer.view(l.off, 0, 0)
+        }
+        if s.feed.open > 0 {
+            draw_feed(s)
+            let top = feed_top(s.feed.open)
+            if s.feed.open != GITHUB && s.feed.open != SKY { smooth.Layer.view(top - s.feed.scroll, top, feed_view(s.feed.open)); draw_feed_rows(s) }
+            smooth.Layer.view(l.off, 0, 0)
+        }
+        if s.turn.open { draw_turn(s); smooth.Layer.view(l.off, 0, 0) }
+        if s.seek.open { draw_seek(s); smooth.Layer.view(l.off, 0, 0) }
+        if s.home.open {
+            draw_home(s)
+            smooth.Layer.view(0, list_top(s.home), list_h_of(s.home))
+            draw_list(s)
+            smooth.Layer.view(l.off, 0, 0)
+        }
+        if s.start.open {
+            draw_start(s, first)
+            smooth.Layer.view(HEAD - s.start.scroll, HEAD, view_height(s))
+            draw_items(s)
+            smooth.Layer.view(l.off, 0, 0)
+        }
+        if l.disk.1 > 0 {
+            island(s, l.disk, TOP, TALL, s.hot == .Disk)
+            let x = l.disk.0
+            smooth.Layer.ring(x + 22, 23, 12, 36, 1000, 0x30FFFFFF)
+            sign(x + 22, 11, "\u{EDA2}", SOFT)
+            if smooth.prefs.on(s.prefs, smooth.prefs.DISK_BUSY) {
+                smooth.Layer.ring(x + 22, 23, 12, 36, s.disk_busy * 10, 0xFFFFBB1E)
+                write(x + 42, smooth.pct("${s.disk_busy}"), smooth.SEMIBOLD, WHITE)
+                write(x + 47 + wide(smooth.pct("${s.disk_busy}"), smooth.SEMIBOLD), smooth.t("active"), smooth.REGULAR, SOFT)
+            } else {
+                // The ring shows how full the disk is, in amber, and in red when little is left.
+                smooth.Layer.ring(x + 22, 23, 12, 36, (1000 - left * 10).to_u32(), if left < 5 { 0xFFF0564A } else { 0xFFFFBB1E })
+                write(x + 42, gb(s.disk_free), smooth.SEMIBOLD, WHITE)
+                write(x + 47 + wide(gb(s.disk_free), smooth.SEMIBOLD), smooth.t("free"), smooth.REGULAR, SOFT)
+            }
+        }
+
+        if l.memory.1 > 0 {
+            island(s, l.memory, TOP, TALL, s.hot == .Memory)
+            let x = l.memory.0
+            let used = percent(s.mem_used, s.mem_all)
+            smooth.Layer.ring(x + 22, 23, 12, 36, 1000, 0x30FFFFFF)
+            smooth.Layer.ring(x + 22, 23, 12, 36, (used * 10).to_u32(), s.accent)
+            sign(x + 22, 11, "\u{EEA0}", SOFT)
+            write(x + 42, smooth.pct("${used}"), smooth.SEMIBOLD, WHITE)
+            write(x + 49 + wide(smooth.pct("${used}"), smooth.SEMIBOLD), gb(s.mem_used), smooth.REGULAR, SOFT)
+        }
+
+        if l.cpu.1 > 0 {
+            island(s, l.cpu, TOP, TALL, s.hot == .Cpu)
+            let x = l.cpu.0
+            sign(x + 18, 16, "\u{EEA1}", SOFT)
+            write(x + 34, smooth.pct("${s.cpu}"), smooth.SEMIBOLD, WHITE)
+            smooth.Layer.path(line.view_of(), 26, s.accent)
+        }
+
+        if l.status.1 > 0 {
+            island(s, l.status, TOP, TALL, s.hot == .Status)
+            draw_sky_part(s)
+            let x = l.status.0 + l.sky
+            if l.day.1 == 0 { smooth.Layer.fill(l.clock, TOP + 3, l.status.0 + l.status.1 - l.clock - 3, TALL - 6, 17, if s.hot == .Clock { 0x24FFFFFF } else { 0x0EFFFFFF }); draw_clock(s) }
+            sign(x + 21, 15, if s.net == 1 { "\u{E701}" } else if s.net == 2 { "\u{E839}" } else { "\u{F384}" }, WHITE)
+            sign(x + 45, 15, sound_sign(s.volume), WHITE)
+            if s.battery < 512 {
+                sign(x + 71, 16, battery_sign(s.battery), WHITE)
+                write(x + 85, smooth.pct("${s.battery & 255}"), smooth.REGULAR, SOFT)
+            }
+        }
+
+        if l.day.1 > 0 { island(s, l.day, TOP, TALL, s.hot == .Clock); draw_clock(s) }
+        if l.net.1 > 0 {
+            island(s, l.net, TOP, TALL, s.hot == .Net)
+            let x = l.net.0
+            sign(x + 16, 11, "\u{E74B}", s.accent)
+            write(x + 27, rate(s.came), smooth.REGULAR, WHITE)
+            sign(x + 92, 11, "\u{E74A}", s.accent)
+            write(x + 103, rate(s.went), smooth.REGULAR, WHITE)
+        }
+        if l.desk.1 > 0 { island(s, l.desk, TOP, TALL, s.hot == .Desk); sign(l.desk.0 + 20, 16, "\u{E7F4}", WHITE) }
+        if l.tray.1 > 0 {
+            island(s, l.tray, TOP, TALL, s.hot == (.Tray { i: NONE }))
+            sign(l.tray.0 + 20, 11, if smooth.prefs.on(s.prefs, smooth.prefs.AT_TOP) { "\u{E70D}" } else { "\u{E70E}" }, WHITE)
+            for i in pinned(s.quick) {
+                let k = pin_place(s.quick, i)
+                if s.hot == (.Tray { i: k }) { smooth.Layer.fill(tray_x(s, k) - 13, TOP + 7, 26, 26, 8, 0x24FFFFFF) }
+                smooth.Layer.app(tray_x(s, k) * 16, 23 * 16, 16 * 16, std.bytes.of_str("tray:${s.quick.icons[i].id}"), 0)
+            }
+        }
+
+        draw_feed_islands(s)
+        if (s.start.open || s.home.open) && !l.float { continue }
+        island(s, l.pill, 0, H, s.hot == .Pill)
+        let x = l.pill.0
+        let signs = use_signs(s)
+        for i in 0..signs.len() { sign(x + l.pill.1 - 24 - (signs.len() - 1 - i).to_i32() * 20, 14, signs[i], 0xFFFB923C) }
+        if music_shown(s) {
+            if s.home.art { smooth.Layer.app((x + 23) * 16, 23 * 16, 28 * 16, std.bytes.of_str("cover"), 0) } else { sign(x + 23, 17, "\u{E8D6}", s.accent) }
+            let w = l.pill.1 - 44 - 51 - uses_w(s)
+            let one = s.home.artist.is_empty()
+            draw_title(s, x + 44, if one { 14 } else { 6 }, w + 2)
+            if !one { smooth.Layer.text(x + 44, 23, w + 2, std.bytes.of_str(s.home.artist), 11, smooth.REGULAR, 0, SOFT) }
+            draw_wave(s.wave, wave_x(s), 23, pale(s))
+            island_end(s)
+            continue
+        }
+        if s.say == .Shot {
+            smooth.Layer.picture(x + 8, 8, 52, 30, 9, std.bytes.of_str(s.shot), 1)
+            smooth.Layer.text(x + 67, 14, 200, std.bytes.of_str(greeting(s)), 13, smooth.SEMIBOLD, 0, WHITE)
+            island_end(s)
+            continue
+        }
+        if s.say == .Greeting && s.home.ends == 0 { smooth.Layer.fill(x + 18, 20, 7, 7, 4, s.accent) }
+        else {
+            let g = match s.say { .Volume => sound_sign(s.volume), .Power => battery_sign(s.battery), .Note => "\u{EA8F}", .Plan => "\u{E787}", .Done => "\u{E73E}", .Use => if s.say_text.contains("Camera") { "\u{E722}" } else { "\u{E720}" }, .Rule => "\u{E9D9}", .Shot => "\u{E722}", .Greeting => "\u{E916}" }
+            sign(x + 21, 15, g, s.accent)
+        }
+        smooth.Layer.text(x + 35, 14, 234, std.bytes.of_str(greeting(s)), 13, smooth.SEMIBOLD, 0, WHITE)
+
+        island_end(s)
+    }
+}
+
+fn island_end(s: State) needs { smooth.Layer } {
+    island(s, s.lay.apps, TOP, TALL, false)
+    draw_apps(s)
+}
+
+/// Where the wave is in the pill.
+fn wave_x(s: State) -> i32 { s.lay.pill.0 + s.lay.pill.1 - 41 - uses_w(s) }
+
+fn draw_clock(s: State) needs { smooth.Layer } {
+    write(s.lay.clock + 9, s.date, smooth.REGULAR, SOFT)
+    write(s.lay.time, s.time, smooth.SEMIBOLD, WHITE)
+}
+
+/// "12 KB/s", and tenths of megabytes from a thousand on.
+pub fn rate(bytes: u64) -> str {
+    let kb = (bytes + 512) / 1024
+    if kb < 1000 { return smooth.tr("{0} KB/s", ["${kb}"]) }
+    let tenths = bytes / 1024 * 10 / 1024
+    if tenths >= 1000 { smooth.tr("{0} MB/s", ["${tenths / 10}"]) } else { smooth.tr("{0}.{1} MB/s", ["${tenths / 10}", "${tenths % 10}"]) }
+}
+
+/// The middle of an icon in the tray island.
+fn tray_x(s: State, i: i32) -> i32 { s.lay.tray.0 + 20 + 26 * (i + 1) }

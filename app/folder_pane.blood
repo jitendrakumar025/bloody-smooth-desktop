@@ -1,0 +1,204 @@
+/// The pane at the right that tells about what is picked, or about the folder when nothing is.
+namespace smooth.folder
+
+const PANE_W: i32 = 300
+/// Narrower windows leave the pane out.
+const PANE_FROM: i32 = 800
+
+pub struct Pane {
+    /// What was asked for, and what Windows says about it: the date, the size, and how large a picture is.
+    asked: str = ""
+    when: u64 = 0
+    w: u64 = 0
+    h: u64 = 0
+    /// How high the preview is. The next one has this height too until its own is known, so that nothing jumps twice.
+    high: i32 = 180
+}
+
+pub fn paned(s: State) -> bool { s.manner.pane && s.w >= PANE_FROM }
+
+/// Where the list ends at the right.
+pub fn edge(s: State) -> i32 { if paned(s) { s.w - PANE_W } else { s.w } }
+
+/// The row that the pane is about, or NONE when there is not exactly one.
+fn only(s: State) -> i32 {
+    let at = NONE
+    for i in 0..s.entries.len() { if s.entries[i].picked { if at != NONE { return NONE }; at = i.to_i32() } }
+    at
+}
+
+/// The file or folder the pane is about, as far as Windows knows it by a path.
+pub fn subject(s: State) -> str {
+    if netted(s) || s.inside || binned(s) || !s.readable { return "" }
+    let i = only(s)
+    if i != NONE { real(s, s.entries[i.to_u64()]) } else if picked(s) == 0 { path(s).to_owned() } else { "" }
+}
+
+/// A date as year, month and day, with the time. It counts tenths of a millionth of a second from 1601.
+pub fn stamp(when: u64) -> str {
+    if when == 0 { return "" }
+    let minutes = (when / 600000000 % 1440).to_i32()
+    // Counted from a first of March, a leap day is always the last day of a year.
+    let day = (when / 864000000000).to_i64() + 584694
+    let era = day / 146097
+    let d = day - era * 146097
+    let y = (d - d / 1460 + d / 36524 - d / 146096) / 365
+    let left = d - (365 * y + y / 4 - y / 100)
+    let m = (5 * left + 2) / 153
+    let month = if m < 10 { m + 3 } else { m - 9 }
+    let year = y + era * 400 + if month <= 2 { 1 } else { 0 }
+    "${year}-${two(month.to_i32())}-${two((left - (153 * m + 2) / 5 + 1).to_i32())} ${two(minutes / 60)}:${two(minutes % 60)}"
+}
+
+/// The name on top of the pane, and what is under it: what it is called, and what it is.
+pub fn tells(s: State) -> (str, Vec<(str, str)>) {
+    let v: Vec<(str, str)> = []
+    let k = picked(s)
+    if k > 1 {
+        let bytes: u64 = 0
+        let all = true
+        for e in s.entries { if e.picked { bytes += e.bytes; if e.dir && !e.known { all = false } } }
+        if all { v.push((smooth.t("Size"), human(bytes))) }
+        if !path(s).is_empty() { v.push((smooth.t("Location"), called(s, ""))) }
+        return (smooth.tr("{0} items selected", ["${k}"]), move v)
+    }
+    let i = only(s)
+    if i == NONE {
+        if path(s).is_empty() { return (smooth.t("This PC"), move v) }
+        if path(s) == NET { v.push((smooth.t("Type"), smooth.t("Network"))); return (smooth.t("Network"), move v) }
+        if binned(s) { return (smooth.t("Recycle Bin"), move v) }
+        let up = above(path(s))
+        v.push((smooth.t("Type"), if is_computer(path(s)) { smooth.t("Computer") } else if up.is_empty() { smooth.t("Drive") } else if s.inside && is_zip(path(s)) { smooth.t("ZIP file") } else { smooth.t("File folder") }))
+        if !up.is_empty() && up != NET { v.push((smooth.t("Location"), move up)) }
+        if s.pane.asked == path(s) && s.pane.when > 0 { v.push((smooth.t("Date modified"), stamp(s.pane.when))) }
+        let here = path(s).to_owned()
+        return (last(here), move v)
+    }
+    let e = s.entries[i.to_u64()]
+    v.push((smooth.t("Type"), e.type.clone()))
+    if path(s).is_empty() {
+        for d in s.drives { if d.path == e.name { if d.all > 0 { v.push((smooth.t("Free space"), size(d.free))); v.push((smooth.t("Size"), size(d.all))) }; return (d.name.clone(), move v) } }
+        return (e.name.clone(), move v)
+    }
+    if !e.size.is_empty() { v.push((smooth.t("Size"), e.size.clone())) }
+    if s.pane.asked == real(s, e) && s.pane.w > 0 && s.pane.h > 0 { v.push((smooth.t("Resolution"), "${s.pane.w} \u{D7} ${s.pane.h}")) }
+    if binned(s) { v.push((smooth.t("Was in"), e.was.clone())) } else { v.push((smooth.t("Location"), above(below(path(s), e.name)))) }
+    if e.when > 0 { v.push((if binned(s) { smooth.t("Date deleted") } else { smooth.t("Date modified") }, stamp(e.when))) }
+    (tail(e.name), move v)
+}
+
+/// Asks Windows about what the pane shows now, when it was something else before.
+fn pane_ask(mut s: State) needs { smooth.Files } {
+    if !paned(s) { if !s.pane.asked.is_empty() { s.pane = Pane {}; smooth.Files.detail(std.bytes.of_str("")) }; return }
+    let to = subject(s)
+    if to == s.pane.asked { return }
+    smooth.Files.detail(std.bytes.of_str(to))
+    s.pane = Pane { asked: move to, high: s.pane.high }
+}
+
+fn pane_news(mut s: State) needs { smooth.Layer, smooth.Files } {
+    let n: [u64; 4] = [0, 0, 0, 0]
+    if smooth.Files.detail_news(mut n) == 0 || s.pane.asked.is_empty() { return }
+    s.pane.when = n[0]
+    s.pane.w = n[2]
+    s.pane.h = n[3]
+    s.pane.high = preview_height(n[2], n[3])
+    all_of()
+}
+
+/// How high a picture is in the square of 180 points that it gets. Those that nothing is known of get all of it.
+pub fn preview_height(w: u64, h: u64) -> i32 { if w == 0 || h == 0 || h >= w { 180 } else { std.num.max<i32>((h * 180 / w).to_i32(), 24) } }
+
+fn pane_turn(mut s: State) needs { smooth.Layer, smooth.Shell } {
+    stop_typing(mut s)
+    s.manner.pane = !s.manner.pane
+    keep_views(s)
+    s.hot = .Nothing
+    if s.manner.pane && !paned(s) { s.note = smooth.t("Make the window wider to see the details") }
+    if s.at >= 0 { let i = s.at; show(mut s, i) }
+    scroll_to(mut s, s.top)
+    all_of()
+}
+
+/// Whether there is a button for the properties, and where.
+pub fn props(s: State) -> Area {
+    let y = s.h - STATUS - 48
+    if paned(s) && !subject(s).is_empty() && y > TOP + 200 { Area { x: s.w - PANE_W + 16, y, w: 120, h: 32 } } else { Area { x: 0, y: 0, w: 0, h: 0 } }
+}
+
+/// Where a line has to end so that it fits. Paths break behind a separator if they can.
+pub fn cut_at(text: str, fits: u64) -> u64 {
+    if fits >= text.len() { return text.len() }
+    if fits > 0 && text.byte(fits - 1) == ' ' { return fits }
+    let i = fits
+    while i > 0 && text.byte(i - 1) != '\\' { i -= 1 }
+    if i > 0 { i } else { std.num.max<u64>(fits, 1) }
+}
+
+/// Writes a text over at most `most` lines, and returns how high it is.
+fn write_long(x: i32, y: i32, w: i32, text: str, size: i32, weight: i32, step: i32, most: i32) -> i32 needs { smooth.Layer } {
+    let rest = text.clone()
+    let n: i32 = 0
+    while !rest.is_empty() && n < most {
+        let end = if n + 1 == most { rest.len() } else { cut_at(rest, smooth.Layer.fit(std.bytes.of_str(rest), w, size)) }
+        let part: str = rest[0..end].clone()
+        smooth.Layer.text(x, y + n * step, w, std.bytes.of_str(part), size, weight, 0, smooth.TEXT)
+        rest = rest[end..rest.len()].clone()
+        n += 1
+    }
+    n * step
+}
+
+fn draw_pane(s: State) needs { smooth.Layer } {
+    if !paned(s) { return }
+    let x = s.w - PANE_W
+    fill(x, TOP, PANE_W, s.h - TOP - STATUS, 0, PANE)
+    fill(x, TOP, 1, s.h - TOP - STATUS, 0, LINE)
+    let (left, w) = (x + 16, PANE_W - 32)
+    let y = TOP + 16
+    let i = only(s)
+    let high = pane_picture(s, i, left, y, w)
+    y += high + 14
+    let (name, lines) = tells(s)
+    y += write_long(left, y, w, name, 15, smooth.REGULAR, 21, 3) + 8
+    let end = if props(s).w > 0 { props(s).y - 8 } else { s.h - STATUS - 8 }
+    for l in lines {
+        if y + 36 > end { break }
+        smooth.Layer.text(left, y, w, std.bytes.of_str(l.0), 12, smooth.REGULAR, 0, smooth.MUTED)
+        y += 17 + write_long(left, y + 17, w, l.1, 13, smooth.REGULAR, 18, std.num.clamp<i32>((end - y - 17) / 18, 1, 5)) + 5
+    }
+    let b = props(s)
+    if b.w > 0 {
+        fill(b.x, b.y, b.w, b.h, 5, FIELD)
+        if s.hot == .Props { fill(b.x, b.y, b.w, b.h, 5, HOVER) }
+        smooth.Layer.edge_round(b.x, b.y, b.w, b.h, 5, 0x24FFFFFF)
+        smooth.Layer.text(b.x, b.y + 7, b.w, std.bytes.of_str(smooth.t("Properties")), 13, smooth.REGULAR, 2, smooth.TEXT)
+    }
+}
+
+/// The picture on top of the pane. Returns how high it is.
+fn pane_picture(s: State, i: i32, x: i32, y: i32, w: i32) -> i32 needs { smooth.Layer } {
+    if i == NONE {
+        if picked(s) > 1 { smooth.Layer.icon(x, y, 48, std.bytes.of_str(""), 0) }
+        
+        else { smooth.Layer.icon(x, y, 48, std.bytes.of_str(""), icon_of(s, path(s))) }
+        return 48
+    }
+    let e = s.entries[i.to_u64()]
+    if e.dir || s.inside { smooth.Layer.icon(x, y, 48, std.bytes.of_str(tail(e.name)), folder_icon(s, e)); return 48 }
+    let look = ((e.when ^ e.bytes) % 4294967291).to_u32()
+    if is_picture(tail(e.name)) {
+        // It is in the middle of its square, so the square begins higher than the picture.
+        smooth.Layer.thumb(x + (w - 180) / 2, y - (180 - s.pane.high) / 2, 180, std.bytes.of_str(real(s, e)), look)
+        return s.pane.high
+    }
+    smooth.Layer.thumb(x, y, 48, std.bytes.of_str(real(s, e)), look)
+    48
+}
+
+/// Which picture of the system an entry has: see `sb_icon`.
+pub fn folder_icon(s: State, e: Entry) -> u32 {
+    if path(s) == NET { 4 } else if is_computer(path(s)) { 5 }
+    else if path(s).is_empty() { if e.type == smooth.t("Network drive") { 6 } else { 2 } }
+    else if e.dir { 1 } else { 0 }
+}

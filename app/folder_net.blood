@@ -1,0 +1,86 @@
+/// The network in the folder window: the computers in it, what they share, and folders on them. `native/far.c` asks for
+/// them on a thread of its own, so the window shows what it has and goes on until the answer is there.
+namespace smooth.folder
+
+/// The path of all computers, and of the line that connects a drive. No folder can have these.
+pub const NET: str = "::net"
+pub const MAP: str = "::map"
+
+/// How asking went, as `native/far.c` says it.
+const SILENT: u32 = 1
+const DENIED: u32 = 2
+const GIVEN_UP: u32 = 3
+
+/// A path like \\NAME, which stands for all that this computer shares.
+pub fn is_computer(path: str) -> bool { path.len() > 2 && path.starts_with("\\\\") && !path[2..path.len()].contains("\\") }
+
+/// Whether the entries are computers or what they share. Nothing can be made, moved or deleted there.
+pub fn netted(s: State) -> bool { path(s) == NET || is_computer(path(s)) }
+
+/// Whether a path is on another computer, so that asking for it can take long. Archives there are still read at once.
+fn is_far(path: str) -> bool needs { smooth.Files } { path == NET || !packed(path) && smooth.Files.far(std.bytes.of_str(path)) == 1 }
+
+/// Asks for the folder. With `sign`, Windows may ask for a name and a password in its own window.
+fn reach(mut s: State, sign: u32) needs { smooth.Files } {
+    s.reaching = true
+    s.refused = 0
+    smooth.Files.far_ask(std.bytes.of_str(if path(s) == NET { "" } else { path(s).to_owned() }), sign)
+}
+
+fn far_news() -> str needs { smooth.Files } {
+    let cap: u64 = 65536
+    loop {
+        let buf = Vec.filled<u8>(cap, 0u8)
+        let n = smooth.Files.far_news(mut buf.items.slice_mut(0, cap))
+        if n > cap { cap = n + 65536; continue }
+        return std.text.from_utf8_slice(buf.view_of()[0..n]) ?? ""
+    }
+}
+
+/// Another computer answered, or a drive that is one of its folders did.
+fn on_reached(mut s: State) needs { smooth.Layer, smooth.Files } {
+    if smooth.Files.far_drives() == 1 {
+        read_drives(mut s)
+        if path(s).is_empty() { arrange(mut s) }
+        all_of()
+    }
+    if smooth.Files.far_state() & 2 == 0 { return }
+    let text = far_news()
+    let now = smooth.Files.far_state()
+    if !s.far { return }
+    s.reaching = now & 1 != 0
+    if text.is_empty() {
+        if s.reaching { return }
+        s.raw = ""
+        s.readable = false
+        s.refused = now >> 4
+    } else {
+        s.raw = move text
+        s.readable = true
+        if s.fresh {
+            s.fresh = false
+            if !netted(s) { s.view = wanted_view(s, s.raw); smooth.Files.far_watch() }
+        }
+    }
+    // A name that is being typed keeps its row.
+    if s.typing == .Rename { s.stale = true; return }
+    settle(mut s)
+    if !s.reaching { s.awaited = "" }
+}
+
+/// What stands in the place of the entries when there are none.
+pub fn nothing(s: State) -> str {
+    if s.reaching { return if path(s) == NET { smooth.t("Looking for computers") } else { smooth.t("Waiting for an answer") } }
+    if !s.readable {
+        if s.inside { return smooth.t("This archive cannot be opened") }
+        if s.refused == DENIED { return smooth.t("This computer does not let you in") }
+        if s.refused == GIVEN_UP { return smooth.t("This needs a name and a password. F5 asks for them again") }
+        if s.refused == SILENT { return if path(s).starts_with("\\\\") { smooth.t("This computer does not answer, or has no such folder") } else { smooth.t("This drive does not answer") } }
+        return smooth.t("This folder cannot be opened")
+    }
+    if s.seeking { return smooth.t("Looking further down") }
+    if !s.filter.is_empty() { return if netted(s) { smooth.t("Nothing here has that in its name") } else if binned(s) { smooth.t("Nothing in the Recycle Bin has that in its name") } else { smooth.t("Nothing here or further down has that in its name") } }
+    if path(s) == NET { return smooth.t("No computers were found. Finding them may be turned off in Windows") }
+    if netted(s) { return smooth.t("This computer shares no folders") }
+    if binned(s) { smooth.t("The Recycle Bin is empty") } else { smooth.t("This folder is empty") }
+}

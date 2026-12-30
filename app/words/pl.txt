@@ -1,0 +1,930 @@
+{0},{1} TB
+{0} GB
+{0},{1} GB
+Wyciszono
+Głośność {0}
+Ładowanie, {0}
+Na baterii, {0}
+Skupienie {0}
+Odepnij od paska
+Przypnij do paska
+Zamknij okno
+Zamknij wszystkie okna ({0})
+Nowe okno
+Ustawienia
+Menedżer zadań
+Ustawienia Windows
+Zakończ Bloody Smooth
+Skopiowano
+Pokaż pulpit
+Czas przed ekranem
+Tapeta
+{0} należy do innego programu
+Dobranoc, {0}
+Dzień dobry, {0}
+Dzień dobry, {0}
+Dobry wieczór, {0}
+Alt
+Spacja
+aktywny
+wolne
+dziś
+{0} KB/s
+{0} MB/s
+{0},{1} MB/s
+Zrzut ekranu
+Obraz
+teraz
+{0} min
+{0} godz.
+{0} d
+Zachowane
+{0} znak¦{0} znaki¦{0} znaków
+Ostatnie
+Naciśnij ponownie, aby opróżnić listę. Zachowane zostaną.
+Szukaj w skopiowanych
+Wszystko
+Obrazy
+Teksty
+Pliki
+Tutaj pojawi się to, co skopiujesz
+Nic takiego
+Wklej
+Tylko kopiuj
+Zachowaj
+Usuń
+Zamknij
+{0} element¦{0} elementy¦{0} elementów
+Enter
+Ctrl
+Del
+Esc
+{1} {0}
+{0}, {1}
+{0} {1}
+Cofnij
+Cofnij: {0}
+Widok
+Duże ikony
+Średnie ikony
+Małe ikony
+Rozmieść ikony automatycznie
+Wyrównaj ikony do siatki
+Pokaż ikony pulpitu
+Sortuj według
+Nazwa
+Rozmiar
+Typ
+Zmieniono
+Odśwież
+Wklej skrót
+Nowy folder
+Nowy dokument tekstowy
+Otwórz w Terminalu
+Otwórz PowerShell jako administrator
+Ustawienia ekranu
+Personalizuj
+Ustawienia Bloody Smooth
+Menu systemu Windows
+Otwórz
+Uruchom jako administrator
+Otwórz za pomocą
+Wytnij
+Kopiuj
+Utwórz skrót
+Zmień nazwę
+Spakuj do archiwum ZIP
+Rozpakuj
+Kopiuj jako ścieżkę
+Właściwości
+Trwa jeszcze coś innego
+Rozpakowywanie
+Pakowanie
+Ukończono {0} %
+Gotowe
+Shift
+prawy przycisk
+{0} s
+{0} min
+{0} h {1} min
+Dzisiaj
+Wczoraj
+Własne umieść w folderze Obrazy\Wallpapers.
+Liczenie zaczyna się teraz
+Tego dnia nic nie zapisano
+Czyj wkład?
+Wpisz nazwę użytkownika w ustawieniach
+Nikt nie nazywa się {0}
+Sprawdź nazwę w ustawieniach
+GitHub jest nieosiągalny
+Kolejna próba co kilka minut
+Na razie nie ma czego pokazać
+Strona użytkownika {0} nie ma wkładu
+Chwileczkę
+Odczytywanie strony użytkownika {0}
+Otwórz profil
+Tydzień
+Seria
+{0} w ostatnim roku
+Wolne: {0}
+Dysk sieciowy
+Dysk
+Komputer
+Wspólny
+Ten komputer
+Nowa nazwa
+Szukaj w tym folderze
+Adres
+Nazwa nie może kończyć się kropką ani zawierać \ / : * ? " < > |
+Nie ma folderu {0}
+Windows nie pozwala nic tworzyć w tym folderze
+To, co jest w Koszu, trzeba przywrócić przed otwarciem
+Folder
+Dokument tekstowy
+kopiowanie
+przenoszenie
+usuwanie
+zmiana nazwy
+przywracanie
+tworzenie
+Nie ma czego ponowić
+Nie ma czego cofnąć
+Ponowiono: {0}
+Cofnięto: {0}
+Otwórz w nowej karcie
+Zajrzyj
+Pokaż w folderze
+Zmień wszystkie nazwy
+Ponów
+Rozpakuj zaznaczone
+Zaznacz wszystko
+Widok i kolejność
+Pulpit
+Pobrane
+Dokumenty
+Muzyka
+Wideo
+Kosz
+Folder domowy
+Nie wszystko udało się przywrócić
+Sieć
+Wróciło na swoje miejsce
+{0} element wrócił na miejsce¦{0} elementy wróciły na miejsce¦{0} elementów wróciło na miejsce
+Opróżnić Kosz?
+Trwale usunąć ten element?
+Trwale usunąć {0} element?¦Trwale usunąć {0} elementy?¦Trwale usunąć {0} elementów?
+1 element zniknie na zawsze.
+{0} element zniknie na zawsze.¦{0} elementy znikną na zawsze.¦{0} elementów zniknie na zawsze.
+Tego nie można cofnąć.
+Anuluj
+Opróżnij Kosz
+Usuń trwale
+Przywróć
+Przywróć wszystko
+Mapuj dysk sieciowy
+Kopiowanie
+Przenoszenie
+Usuwanie
+Zmiana nazwy
+Trwa praca
+Przywracanie
+{0}   {1} %   |   Esc zatrzymuje
+1 element
+{0} element¦{0} elementy¦{0} elementów
+{0}   |   Szukanie w podfolderach
+{0}   |   zaznaczono {1}
+{0}   |   zaznaczono {1}   {2}
+Nowy
+Wolne miejsce
+Usunięto
+Pominięto pliki z hasłem, bo nie da się ich tu rozpakować
+Pominięto niektóre pliki, bo sposób ich spakowania nie jest tu znany
+Coś w tym archiwum jest uszkodzone i zostało pominięte
+Nie ma już miejsca albo Windows nie pozwala tu zapisywać
+Zatrzymano
+Jednego z plików nie da się odczytać
+To za duże, aby zrobić to tutaj. Najpierw rozpakuj archiwum
+Skopiowano. Można teraz wkleić w dowolnym folderze
+{0} KB
+Plik
+Plik {0}
+Folder
+{0} MB
+{0} TB
+{0},{1} MB
+Folder plików   1 element   {0}   {1}
+Folder plików   Elementy: {0}   {1}   {2}
+Ten plik jest pusty
+Windows nie może odtworzyć tego pliku
+Nazwa nie może być pusta, kończyć się kropką ani zawierać \ / : ? " < > |
+Więcej niż jeden plik nazywałby się {0}
+{0} już istnieje
+Niektóre nazwy tylko zamieniłyby się miejscami. Wybierz najpierw inne
+Zmień nazwę {0} elementu¦Zmień nazwy {0} elementów¦Zmień nazwy {0} elementów
+na
+Zamień
+*  stara nazwa      #  liczba      ###  liczba taka jak 001
+Nic by się nie zmieniło
+Zmieni się 1 nazwa
+Zmieni się {0} nazwa¦Zmienią się {0} nazwy¦Zmieni się {0} nazw
+Szukanie komputerów
+Oczekiwanie na odpowiedź
+Nie można otworzyć tego archiwum
+Ten komputer nie chce cię wpuścić
+Potrzebna jest nazwa i hasło. F5 zapyta ponownie
+Ten komputer nie odpowiada albo nie ma takiego folderu
+Ten dysk nie odpowiada
+Nie można otworzyć tego folderu
+Szukanie w podfolderach
+Nic tutaj nie ma tego w nazwie
+Nic w Koszu nie ma tego w nazwie
+Nic tutaj ani w podfolderach nie ma tego w nazwie
+Nie znaleziono komputerów. Szukanie może być wyłączone w Windows
+Ten komputer nie udostępnia folderów
+Kosz jest pusty
+Ten folder jest pusty
+Lokalizacja
+Zaznaczono {0} element¦Zaznaczono {0} elementy¦Zaznaczono {0} elementów
+Plik ZIP
+Rozdzielczość
+Było w
+Poszerz okno, aby zobaczyć szczegóły
+Wstecz
+Dalej
+W górę
+Otwórz tu terminal
+Więcej
+Terminal jako administrator
+Okienko szczegółów
+Szczegóły
+Zamknij kartę {0}
+Nowa karta
+Szukaj w tym folderze, {0}
+Przejdź do {0}
+Adres, {0}
+Miejsca
+{0}, dysk sieciowy
+{0}, wolne {1} z {2}
+folder
+wycięte
+ukryte
+{0}, malejąco
+{0}, rosnąco
+{0} Zniknie na zawsze: {1}. Tego nie można cofnąć.
+Nowa nazwa. Gwiazdka to stara nazwa, krzyżyk to liczba
+Zamień na
+{0} zmieni się na {1}
+Wstrzymaj
+Odtwórz
+Położenie
+{0} z {1}
+Wcześniej w tym tygodniu
+W zeszłym tygodniu
+Wcześniej w tym miesiącu
+W zeszłym miesiącu
+Wcześniej w tym roku
+Dawno temu
+Bardzo duże ikony
+Sortuj według nazwy
+Sortuj według daty
+Sortuj według typu
+Sortuj według rozmiaru
+Największe lub ostatnie najpierw
+Grupuj według daty
+Grupuj według typu
+Mniejsze odstępy
+Ukryte elementy
+Chronione pliki Windows
+{0} i jeszcze {1}
+Kopiuj kod {0}
+{0} za {1} min
+{0} teraz
+Koniec skupienia, zrób przerwę
+Czas minął
+Odłożone na później
+Jeszcze nic tu nie ma
+To, co skopiujesz lub upuścisz, poczeka tutaj
+Nic do zrobienia
+Wpisz poniżej, co dodać
+Brak powiadomień
+Jesteś na bieżąco
+Stop
+Start
+Zakończ
+Na później
+Do zrobienia
+Powiadomienia
+Powiadomienia  {0}
+Wyczyść
+pon
+wt
+śr
+czw
+pt
+sob
+niedz
+Nic w planach
+jeszcze {0}
+Dodaj zadanie
+Na {0}: obiad 13:00
+Upuść, aby tu zachować
+Kamera i mikrofon
+Kamera
+Mikrofon
+Spowolniono: {0}
+{0} zużywa {1} CPU
+Odczytywanie
+Pod tym adresem nie ma kalendarza
+Nie można teraz odczytać
+Usuń
+Brak wyjścia
+Oszczędny
+Zrównoważony
+Wydajność
+Własny
+Wyłączone
+Brak
+Włączone
+Połączono: {0}
+Łączenie
+Nie połączono
+Skopiowano {0}
+Uśpij
+Uruchom ponownie
+Zamknij system
+Dźwięk
+Zasilanie
+Cisza
+Skupienie
+Ciemny
+Pipeta
+Światło nocne
+Przesyłanie
+Ułatwienia
+Ikony zasobnika
+Tryb zasilania
+Szukanie sieci
+Wi-Fi jest wyłączone
+Brak sparowanych urządzeń
+Bluetooth jest wyłączony
+Brak ikon zasobnika
+Brak wyjścia dźwięku
+Więcej w ustawieniach Windows
+Głośność aplikacji
+Połączono
+Zapisana
+Zabezpieczona
+Otwarta
+Sparowane
+Najlepszy wynik
+Aplikacje
+Narzędzia Windows
+Internet
+Szukaj
+Ogólne
+Wygląd
+Pasek
+Panel główny
+Start i szukanie
+Skróty
+Pogoda
+Prywatność
+Informacje
+Podstawy
+Jak się do ciebie zwracać
+Mały
+Normalny
+Duży
+Większy
+Zegar
+Automatycznie
+Język
+Tej aplikacji, okna folderów i menedżera zadań
+Jak Windows
+Tydzień zaczyna się w poniedziałek
+Uruchamiaj z Windows
+Zastąp Menedżera zadań
+Ctrl+Shift+Esc otwiera tutejszy
+Menu na pulpicie
+Dla prawego przycisku i Ctrl+V na pulpicie; z Shift Windows pokazuje swoje
+Zastąp Eksplorator plików
+Foldery i dyski otwierają się w tutejszym oknie, dopóki nie zakończysz Bloody Smooth
+Otwieraj archiwa tutaj
+Pliki ZIP otwierają się jak foldery; inaczej w aplikacji Windows
+Szkło
+Motyw
+Jasny
+Jak Windows
+Tło
+Na żywo rozmywa to, co jest z tyłu
+Na żywo
+Jednolite
+Odcień
+Jak mocno zabarwione jest szkło
+Akcent
+Automatyczny pasuje do tapety
+Krój pisma
+Nazwa zainstalowanej czcionki; puste oznacza systemową
+Ruch
+Charakter
+Sprężysty
+Spokojny
+Tempo
+Swobodne
+Żwawe
+Przewijaj długie tytuły
+Kolor z okładki albumu
+Gdy gra muzyka
+Miejsce na ekranie
+Na dole
+Na górze
+Chowa się sam
+Zatrzymaj wskaźnik przy krawędzi, a wróci
+Nigdy
+Gdy zawadza
+Zawsze
+Na każdym ekranie
+Przy jednym ekranie nie ma różnicy
+Pływające panele
+Otwieraj panele bez przesuwania ikon na pasku
+Zostaw miejsce na pasek
+Zmaksymalizowane okna kończą się nad nim
+Wyspy
+Układ
+Na środku: zegar przechodzi na koniec
+Zwykły
+Aplikacje na środku
+Albo przeciągnij wyspy wzdłuż paska.
+Zegar osobno
+Trzymaj aplikacje na środku ekranu
+Dyski
+Na wyspie dysku
+Aktywność
+Pamięć
+Procesor
+Liczy, która aplikacja jest na wierzchu, tylko gdy to włączone
+Aktywność w GitHub
+Nazwa użytkownika GitHub
+Pokazuje publiczny wkład tego użytkownika
+Strzałka pokazuje wszystkie; przypnij te, które chcesz mieć na pasku
+Otwarte aplikacje
+Przy kilku ekranach
+Na każdym pasku
+Na swoim ekranie
+Środkowy przycisk zamyka aplikację
+Zamyka wszystkie jej okna, zamiast otwierać nowe
+Rozmiar ikon aplikacji
+Powiększaj ikony
+Nazwy przy wskazaniu
+Co otwiera pigułka
+Minutnik i skupienie
+Pamięta, co skopiowano
+Kalendarz
+Długość
+Gdy minutnik się skończy
+Dźwięk
+Kurant
+Alarm
+Dzwonek
+Własny
+Mój własny dźwięk
+Plik WAV, MP3 lub WMA
+Wybierz
+Kalendarze
+Dodaj kalendarz
+Prywatny adres .ics z Google, Outlook lub Apple, potem Enter
+Szybkie szukanie (Alt+Spacja)
+Szukaj w internecie przez
+Szukaj plików
+Korzysta z indeksu, który Windows już prowadzi
+Start
+Pokazuj ostatnie pliki
+Pokazuj wszystkie aplikacje
+Inaczej tylko przypięte; szukanie nadal znajduje wszystko
+Warto wiedzieć
+Wpisz działanie, aby je obliczyć, „timer 10”, aby włączyć minutnik, „yt” lub „gh” i kilka słów, aby tam szukać.
+Nie przeszkadzać
+Nowe czekają cicho w panelu głównym
+Pokaż w pigułce
+Jak długo
+Proponuj kody logowania
+Kod z wiadomości skopiujesz jednym kliknięciem
+Zrzuty ekranu
+Chwilę czekają w pigułce, aby przeciągnąć je tam, gdzie są potrzebne
+Mikrofon i kamera
+Znak, gdy program ich używa, i jego nazwa na początku
+Z innych programów
+Windows też pokazuje własne powiadomienia
+Możesz je tam wyłączyć
+Otwórz ustawienia
+Przejęte od Windows
+Klawisz Windows
+Start, Win+1…9, Win+A, Win+N, Win+B, Win+S
+Twoje foldery w tutejszym oknie zamiast w Eksploratorze plików
+Przełączanie okien na żywo; pisanie filtruje, Del zamyka
+Szybkie szukanie na środku ekranu, w każdym programie
+Klawisze głośności
+Głośność pokazuje pigułka zamiast dymka Windows
+Wymaga „Pamiętaj, co kopiuję” w sekcji Prywatność
+Tutejszy menedżer zadań
+Wszystkie skróty
+Szybkie szukanie
+Otwórz wynik jako administrator
+Otwórz aplikację z paska lub przejdź do niej
+Nowe okno tej aplikacji
+Szybkie ustawienia
+Foldery
+Głośność każdej aplikacji
+Co skopiowano
+Przełącz okno
+Zostaw przełącznik otwarty
+Menedżer zadań
+Gdy na wierzchu jest okno uruchomione jako administrator, Windows zatrzymuje te klawisze dla siebie.
+Co zostaje tutaj
+Bez konta i bez śledzenia. Zadania, zachowane elementy, czas przed ekranem i historia są w jednym folderze na tym komputerze.
+Pamiętaj, co kopiuję
+Hasła z menedżerów haseł są zawsze pomijane
+Historia aplikacji
+Co zużył każdy program w 30 dni; wyłączenie to usuwa
+Co trafia do internetu
+Tylko to, co ustawisz: GitHub dla nazwy, Open-Meteo dla miasta, twoje kalendarze. Szukanie otwiera się w przeglądarce.
+Twoje dane
+Otwórz folder
+Wersja
+Napisane w języku Blood. Niezależny projekt, niezwiązany z Microsoft.
+Zakończ
+Windows od razu odzyskuje swoje skróty
+Win
+Tab
+{0} px
+Nazwa użytkownika
+Szukaj miasta
+Bezchmurnie
+Małe zachmurzenie
+Pochmurno
+Mgła
+Deszcz
+Śnieg
+Burza
+Miasto
+Pogoda pochodzi z Open-Meteo, gdy wybierzesz miasto
+Użyj
+Nie znaleziono miasta o tej nazwie.
+Open-Meteo jest teraz nieosiągalne.
+Temperatura
+Pogoda z Open-Meteo.com (CC BY 4.0). Otrzymuje to, co wpiszesz, szukając miasta, oraz jego położenie.
+Odczuwalna
+Wiatr
+{0} km/h
+Wilgotność
+Brak sieci
+, bateria {0}{1}
+, ładowanie
+Dysk, aktywny {0}
+Dysk, wolne {0}
+Pamięć, {0}, w użyciu {1}
+Procesor, {0}
+Pogoda, {0}, {1}
+Szybkie ustawienia, {0}, {1}{2}
+Sieć, pobieranie {0}, wysyłanie {1}
+Czas przed ekranem, {0}
+GitHub, wkład dzisiaj: {0}
+{0}, {1} w użyciu przez {2}
+kamera
+mikrofon
+, 1 okno
+, {0} okno¦, {0} okna¦, {0} okien
+, na wierzchu
+Szukaj aplikacji, plików i w internecie
+Aplikacje i ostatnie pliki
+Wyniki
+Zablokuj
+Włącz/Wyłącz
+, 1 plan
+, {0} plan¦, {0} plany¦, {0} planów
+, dziś
+Minutnik, zostało {0}
+Minutnik, {0} minuta¦Minutnik, {0} minuty¦Minutnik, {0} minut
+Jeszcze nic tu nie ma. To, co skopiujesz lub upuścisz, poczeka tutaj
+Dodaj plan, na przykład obiad 13:00
+Ustawienia panelu głównego
+Mniej czasu
+Więcej czasu
+Zatrzymaj minutnik
+Uruchom minutnik
+Skupienie przez {0} minutę¦Skupienie przez {0} minuty¦Skupienie przez {0} minut
+Poprzedni utwór
+Następny utwór
+Powiadomienia, {0}
+Wyczyść wszystkie powiadomienia
+Poprzedni miesiąc
+Poprzedni tydzień
+Następny miesiąc
+Następny tydzień
+plik
+tekst
+Usuń {0}
+Usuń powiadomienie od {0}
+Nic tu nie ma
+Sieci Wi-Fi, {0}
+Urządzenia Bluetooth, {0}
+Wyjścia dźwięku, {0}
+Następny tryb zasilania, teraz {0}
+Tryby zasilania, {0}
+Jasność
+Głośność
+Głośność: {0}
+Zostaw {0} na pasku
+{0}, {1}, sygnał {2}
+Schowek
+Opróżnij listę
+, zachowane
+Okna
+Pisz, aby znaleźć okno
+Zamknij {0}
+Jak tapeta
+Niebieski
+Fioletowy
+Różowy
+Ciemnoróżowy
+Pomarańczowy
+Żółty
+Zielony
+Turkusowy
+Poprzedni dzień
+Następny dzień
+{0}, wkład dzisiaj: {1}
+{0} w tym tygodniu
+{0} dzień z rzędu¦{0} dni z rzędu¦{0} dni z rzędu
+Brak danych dla {0}
+Odczuwalna {0}
+Wiatr {0} km/h
+Wilgotność {0}
+{0}, {1}, {2}, szansa deszczu {3}
+{0}, {1}, od {2} do {3}
+Ustawienia dźwięku
+Bluetooth i urządzenia
+Ustawienia Wi-Fi
+Sieć i internet
+Ustawienia VPN
+Personalizacja
+Kolory
+Ekran blokady
+Zainstalowane aplikacje
+Aplikacje domyślne
+Autostart
+Zasilanie i bateria
+Pamięć masowa
+Ustawienia powiadomień
+Data i godzina
+Język i region
+Drukarki i skanery
+Ustawienia myszy
+Płytka dotykowa
+Konta
+Opcje logowania
+Prywatność i zabezpieczenia
+Informacje o tym komputerze
+Wiersz polecenia
+Zarządzanie komputerem
+Panel sterowania
+Menedżer urządzeń
+Narzędzie diagnostyczne DirectX
+Oczyszczanie dysku
+Zarządzanie dyskami
+Zmienne środowiskowe
+Podgląd zdarzeń
+Edytor zasad grupy
+Zasady zabezpieczeń lokalnych
+Połączenia sieciowe
+Optymalizuj dyski
+Monitor wydajności
+Opcje zasilania
+Programy i funkcje
+Edytor rejestru
+Monitor zasobów
+Uruchamianie
+Usługi
+Urządzenia dźwiękowe
+Konfiguracja systemu
+Informacje o systemie
+Właściwości systemu
+Harmonogram zadań
+Zapora systemu Windows
+Wersja Windows
+Szukaj w {0}: {1}
+Włącz minutnik na {0} min
+Szukaj w internecie: {0}
+Przypięte
+Wszystkie aplikacje
+Eksplorator
+Gra
+Aplikacja
+Ustawienie
+Z Windows
+Enter kopiuje
+Minutnik
+Dysk
+Czas CPU
+Najwięcej pamięci
+Program
+Reguła
+Teraz działa
+Wydawca
+Uruchamia
+Stan
+Użytkownik
+Procesy
+Wątki
+Dojścia
+Opis
+Uruchamianie
+{0},{1}%
+{0},{1} Gbps
+{0},{1} Mbps
+{0},{1} Kbps
+{0},{1}{2} GHz
+Użycie
+Czas pracy
+Szybkość bazowa
+Rdzenie
+Procesory logiczne
+W użyciu
+Dostępne
+Zadeklarowana
+W pamięci podręcznej
+Pula stronicowana
+Niestronicowana
+{0} z {1} ({2})
+Dysk {0} ({1})
+Dysk {0}
+Czas aktywności
+Odczyt
+Zapis
+Odbieranie
+Wysyłanie
+Szybkość łącza
+GPU {0}
+0 MB/s
+Procesy w tle
+Procesy Windows
+Wstrzymany
+Działa
+Folder Autostart
+Ze sklepu
+Rejestr
+Włączone
+Wyłączone
+Zmienia się
+niski
+poniżej normalnego
+normalny
+powyżej normalnego
+wysoki
+Zawsze priorytet {0}
+Zawsze w trybie wydajności
+Tylko połowa rdzeni
+{0} przy ponad {1} CPU przez {2} s
+Obniż priorytet
+Powiadom mnie
+Ostatni {0} dzień¦Ostatnie {0} dni¦Ostatnie {0} dni
+Usuń regułę
+Wyłącz
+Zakończ zadanie
+Włącz
+{0}. Reguły działają, dopóki działa Bloody Smooth
+Usunięto regułę: {0}
+Dodano regułę: {0}, {1}
+Ostatnie 7 dni
+Ostatnie 30 dni
+Windows nie pozwolił zakończyć całego {0}
+Windows potrzebuje {0} do działania, więc zostaje
+Nie udało się tego zmienić
+Windows zmienia to jako administrator
+Nie udało się zmienić {0}
+Otwórz lokalizację pliku
+Zapomnij ten program
+Zapomnij wszystkie programy
+Zmieniono regułę: {0}, zawsze priorytet {1}
+Windows na to nie pozwolił
+Priorytet obowiązuje, dopóki {0} działa
+{0} zostaje bez zmian, bo nie może stanąć
+{0} działa dalej
+{0} stoi, dopóki nie wybierzesz Wznów
+{0} znów działa jak zwykle
+Obowiązuje, dopóki {0} działa
+Wiersz polecenia jest w schowku
+Windows nie podaje wiersza polecenia {0}
+Zakończ ze wszystkim, co uruchomił
+Priorytet
+Niski
+Poniżej normalnego
+Powyżej normalnego
+Wysoki
+Zawsze zachowuj ten priorytet
+Reguły
+Obniż priorytet przy ponad 25% CPU przez 60 s
+Powiadom mnie przy ponad 25% CPU przez 60 s
+Zawsze tylko połowa rdzeni
+Tryb wydajności
+Tylko połowa rdzeni
+Wznów
+Wstrzymaj
+Kopiuj wiersz polecenia
+Szukaj w internecie
+Użytkownicy
+Przepływność
+Pamięć w użyciu
+60 sekund
+Chwileczkę…
+Nie ma jeszcze reguł. Oferuje je prawy przycisk na procesie.
+Jeszcze nic. Lista wypełnia się, gdy Bloody Smooth działa.
+Historia aplikacji jest wyłączona. Włączysz ją w Ustawienia, Prywatność.
+Nic nie ma tego w nazwie
+{0} proces¦{0} procesy¦{0} procesów
+Pisz, aby szukać
+{0} aplikacja¦{0} aplikacje¦{0} aplikacji
+{0} użytkownik¦{0} użytkowników¦{0} użytkowników
+{0} program¦{0} programy¦{0} programów
+{0} reguła¦{0} reguły¦{0} reguł
+{0} usługa¦{0} usługi¦{0} usług
+{0} wiersz¦{0} wiersze¦{0} wierszy
+, posortowane
+{0} okno¦{0} okna¦{0} okien
+Żadne okno nie jest otwarte
+{0}%
+Zajęty
+Dysk USB
+Dysk lokalny
+Aktywny
+Rozłączony
+Ręcznie
+Dźwięki
+Dźwięk minutnika
+ddd d
+{0} {1} {2}
+sty
+lut
+mar
+kwi
+maj
+cze
+lip
+sie
+wrz
+paź
+lis
+gru
+Archiwum
+poniedziałek
+wtorek
+środa
+czwartek
+piątek
+sobota
+niedziela
+stycznia
+lutego
+marca
+kwietnia
+maja
+czerwca
+lipca
+sierpnia
+września
+października
+listopada
+grudnia
+Styczeń
+Luty
+Marzec
+Kwiecień
+Maj
+Czerwiec
+Lipiec
+Sierpień
+Wrzesień
+Październik
+Listopad
+Grudzień
+jutro
+dziś
+Ustawienia
+{0}/s
+Zatrzymano
+Autostart
+Sortuj
+Przypięte pliki
+Zaktualizowano do wersji {0}
+GitHub jest pytany o nowe wersje, bez żadnych danych o Tobie. Można to wyłączyć w sekcji Informacje.
+Aktualizuj automatycznie
+Co sześć godzin szuka nowej wersji i instaluje ją pod Twoją nieobecność
+Szukanie nowej wersji…
+Masz najnowszą wersję
+Wersja {0} jest gotowa
+Nowa wersja była uszkodzona i została usunięta
+Nie można zapisywać w folderze programu
+Wersja {0} nie uruchomiła się, więc została stara
+Nowa wersja
+Zainstaluj
+Sprawdź teraz

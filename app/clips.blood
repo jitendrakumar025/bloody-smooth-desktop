@@ -1,0 +1,511 @@
+/// The list of what was copied, which Win+V opens in the middle of the screen. `clips_draw.blood` paints it.
+/// The list lives in memory, and pictures as files until the bar ends. Only what is kept with the pin stays for good.
+namespace smooth.bar
+
+@derive(Copy, Eq)
+pub enum Sort { Text, Link, Colour, Files, Picture }
+
+pub struct Clip {
+    sort: Sort
+    /// The text, the paths with one in each line, or the file of the picture.
+    text: str
+    kept: bool = false
+    /// Seconds since Windows started, or NONE when it is from an earlier time.
+    at: i32 = -1
+    w: i32 = 0
+    h: i32 = 0
+    shot: bool = false
+}
+
+/// A line of the list: the clip it shows, and how far down it is.
+pub struct Line { clip: u64, y: i32 }
+
+@derive(Copy, Eq)
+pub enum Knob { Nothing, Clear, Tab { i: i32 }, Line { i: i32 }, Copy, Keep, Delete, Paste, Copy2, Open, Keep2, Delete2 }
+
+pub struct Clips {
+    open: bool = false
+    query: str = ""
+    /// 0 all, 1 pictures, 2 texts, 3 files.
+    tab: i32 = 0
+    all: Vec<Clip> = []
+    lines: Vec<Line> = []
+    heads: Vec<(i32, str)> = []
+    tall: i32 = 0
+    scroll: i32 = 0
+    picked: i32 = -1
+    /// The text of the picked one, cut into lines for the preview.
+    shown: Vec<str> = []
+    hot: Knob = .Nothing
+    /// The button that empties the list was pressed once.
+    sure: bool = false
+    /// Where the pointer was last. Only a pointer that moves picks something.
+    last: (i32, i32) = nowhere()
+    now: i32 = 0
+}
+
+const CLIPS: i32 = 880
+const CLIPS_H: i32 = 620
+const LTOP: i32 = 82
+const LINE_H: i32 = 62
+const MOST: u64 = 60
+
+/// What kind of thing a text is.
+pub fn sort_of(text: str) -> Sort {
+    let t: str = text.trim().clone()
+    if t.is_empty() || t.len() > 2000 { return .Text }
+    for i in 0..t.len() { if t.byte(i) <= ' ' { return .Text } }
+    if t.starts_with("https://") || t.starts_with("http://") || (t.starts_with("www.") && t.len() > 7) { return .Link }
+    if t.byte(0) == '#' && (t.len() == 4 || t.len() == 7) {
+        for i in 1..t.len() { if nibble(t.byte(i)) < 0 { return .Text } }
+        return .Colour
+    }
+    .Text
+}
+
+fn nibble(b: u8) -> i32 {
+    if b >= '0' && b <= '9' { (b - '0').to_i32() } else if b >= 'a' && b <= 'f' { (b - 'a').to_i32() + 10 } else if b >= 'A' && b <= 'F' { (b - 'A').to_i32() + 10 } else { NONE }
+}
+
+/// "#2f7cf6" or "#27f" as a colour.
+pub fn colour_of(text: str) -> u32 {
+    let t: str = text.trim().clone()
+    let v: u32 = 0
+    for i in 1..t.len() {
+        let d = std.num.max<i32>(nibble(t.byte(i)), 0).to_u32()
+        v = v << 4 | d
+        if t.len() == 4 { v = v << 4 | d }
+    }
+    0xFF000000 | v & 0xFFFFFF
+}
+
+/// Puts a clip at the top. The same thing is only there once, and a kept one stays kept. Returns the files of pictures
+/// that had to go because there are too many.
+pub fn add_clip(mut c: Clips, clip: Clip) -> Vec<str> {
+    let gone: Vec<str> = []
+    let kept = clip.kept
+    for o in c.all { if o.sort == clip.sort && o.text == clip.text { kept = kept || o.kept } }
+    let rest: Vec<Clip> = []
+    let count: u64 = if kept { 0 } else { 1 }
+    for o in c.all {
+        if o.sort == clip.sort && o.text == clip.text { continue }
+        if !o.kept { count += 1; if count > MOST { if o.sort == .Picture { gone.push(o.text.clone()) }; continue } }
+        rest.push(o.clone())
+    }
+    let all: Vec<Clip> = [Clip { sort: clip.sort, text: clip.text.clone(), kept: kept, at: clip.at, w: clip.w, h: clip.h, shot: clip.shot }]
+    for o in rest { all.push(o.clone()) }
+    c.all = move all
+    move gone
+}
+
+/// The first line of a clip.
+pub fn clip_name(c: Clip) -> str {
+    match c.sort {
+        .Picture => if c.shot { smooth.t("Screenshot") } else { smooth.t("Picture") }
+        .Files => copy_line(Kept { file: true, text: c.text.clone() })
+        .Link => bare(c.text)
+        _ => copy_line(Kept { file: false, text: c.text.clone() })
+    }
+}
+
+/// An address without what every address begins with.
+fn bare(link: str) -> str {
+    let t: str = link.trim().clone()
+    for start in ["https://", "http://"] { if t.starts_with(start) { t = t[start.len()..t.len()].clone() } }
+    if t.starts_with("www.") { t = t[4..t.len()].clone() }
+    if t.ends_with("/") { t = t[0..t.len() - 1].clone() }
+    t
+}
+
+pub fn host(link: str) -> str {
+    let t = bare(link)
+    let end = t.find("/") ?? t.len()
+    t[0..end].clone()
+}
+
+pub fn ago(seconds: i32) -> str {
+    if seconds < 60 { smooth.t("now") } else if seconds < 3600 { smooth.tr("{0} min", ["${seconds / 60}"]) } else if seconds < 86400 { smooth.tr("{0} h", ["${seconds / 3600}"]) } else { smooth.tr("{0} d", ["${seconds / 86400}"]) }
+}
+
+/// The second line: when, and something about it.
+pub fn clip_note(c: Clip, now: i32) -> str {
+    let time = if c.at < 0 { smooth.t("Kept") } else { ago(now - c.at) }
+    let more = match c.sort {
+        .Picture => "${c.w} × ${c.h}"
+        .Files => folder_of(c.text)
+        .Text => if c.text.len() > 60 { smooth.tr("{0} characters", ["${letters(c.text)}"]) } else { "" }
+        _ => ""
+    }
+    if more.is_empty() { time } else { "${time} · ${more}" }
+}
+
+fn letters(s: str) -> u64 {
+    let n: u64 = 0
+    for _ in s.chars() { n += 1 }
+    n
+}
+
+/// The name of the folder that the first file is in.
+fn folder_of(paths: str) -> str {
+    let all = paths.trim().lines()
+    if all.is_empty() { return "" }
+    let parts = all[0].split("\\")
+    if parts.len() < 2 { "" } else { parts[parts.len() - 2].clone() }
+}
+
+fn wanted(c: Clips, clip: Clip) -> bool {
+    if c.tab == 1 && clip.sort != .Picture { return false }
+    if c.tab == 2 && (clip.sort == .Picture || clip.sort == .Files) { return false }
+    if c.tab == 3 && clip.sort != .Files { return false }
+    let q = lower(c.query.trim().clone())
+    if q.is_empty() { return true }
+    let text = if clip.sort == .Picture { lower(clip_name(clip)) } else { lower(clip.text) }
+    for w in q.split(" ") { if !w.is_empty() && !text.contains(w) { return false } }
+    true
+}
+
+/// Fills the list with what the tab and the query leave over, the kept ones first.
+pub fn fill_clips(mut c: Clips) {
+    let lines: Vec<Line> = []
+    let heads: Vec<(i32, str)> = []
+    let y: i32 = 0
+    for kept in [true, false] {
+        let first = true
+        for i in 0..c.all.len() {
+            if c.all[i].kept != kept || !wanted(c, c.all[i]) { continue }
+            if first { heads.push((y + 14, if kept { smooth.t("Kept") } else { smooth.t("Recent") })); y += 30; first = false }
+            lines.push(Line { clip: i, y: y })
+            y += LINE_H
+        }
+    }
+    c.tall = y
+    c.lines = move lines
+    c.heads = move heads
+    c.picked = if c.lines.is_empty() { NONE } else { std.num.clamp<i32>(c.picked, 0, c.lines.len().to_i32() - 1) }
+}
+
+fn list_h(s: State) -> i32 { s.lay.panel_h - LTOP - 56 }
+
+fn picked_clip(c: Clips) -> Option<Clip> {
+    if c.picked < 0 || c.picked >= c.lines.len().to_i32() { return .None }
+    .Some(c.all[c.lines[c.picked.to_u64()].clip].clone())
+}
+
+/// What is at a point of the panel.
+pub fn knob_at(c: Clips, x: i32, y: i32, panel_h: i32) -> Knob {
+    if y >= 19 && y < 67 {
+        if x >= 20 && x < 68 { return .Clear }
+        if x >= 550 && x < 858 { return .Tab { i: (x - 550) / 77 } }
+        return .Nothing
+    }
+    if x >= 20 && x < 490 && y >= LTOP && y < panel_h - 56 {
+        let at = y - LTOP + c.scroll
+        for i in 0..c.lines.len() {
+            let top = c.lines[i].y
+            if at < top || at >= top + LINE_H { continue }
+            if c.picked == i.to_i32() {
+                if x >= 374 && x < 410 { return .Copy }
+                if x >= 410 && x < 446 { return .Keep }
+                if x >= 446 && x < 482 { return .Delete }
+            }
+            return .Line { i: i.to_i32() }
+        }
+        return .Nothing
+    }
+    if c.picked >= 0 && y >= panel_h - 108 && y < panel_h - 68 {
+        if x >= 520 && x < 682 { return .Paste }
+        if x >= 690 && x < 730 { return .Copy2 }
+        if x >= 730 && x < 770 { return .Open }
+        if x >= 770 && x < 810 { return .Keep2 }
+        if x >= 810 && x < 850 { return .Delete2 }
+    }
+    .Nothing
+}
+
+// ---- Keeping ----
+
+/// Text without line ends and tabs, so that a clip fits into one line of the file.
+pub fn pack(s: str) -> str { s.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") }
+
+pub fn unpack(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '\\' && i + 1 < s.len() {
+            i += 1
+            let n = s.byte(i)
+            out.push_byte(if n == 'n' { '\n' } else if n == 'r' { '\r' } else if n == 't' { '\t' } else { n })
+        } else { out.push_byte(b) }
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+pub fn write_clips(c: Clips) -> str {
+    let all: Vec<str> = []
+    for k in c.all {
+        if !k.kept { continue }
+        let sort = match k.sort { .Files => "f", .Picture => "p", _ => "t" }
+        all.push("${sort}\t${k.w}\t${k.h}\t${if k.shot { "1" } else { "0" }}\t${pack(k.text)}\n")
+    }
+    std.text.join(all, "")
+}
+
+pub fn read_clips(mut c: Clips, text: str) {
+    for l in text.split("\n") {
+        let f = l.split("\t")
+        if f.len() != 5 { continue }
+        let body = unpack(f[4])
+        if body.is_empty() { continue }
+        let sort: Sort = if f[0] == "f" { .Files } else if f[0] == "p" { .Picture } else { sort_of(body) }
+        c.all.push(Clip { sort: sort, text: body, kept: true, w: number(f[1]), h: number(f[2]), shot: f[3] == "1" })
+    }
+}
+
+fn save_clips(s: State) needs { smooth.Shell } { smooth.Shell.remember(2, std.bytes.of_str(write_clips(s.clips))) }
+
+fn tidy_clips(s: State) needs { smooth.Shell } {
+    let files: Vec<str> = []
+    for k in s.clips.all { if k.kept && k.sort == .Picture { files.push(k.text.clone()) } }
+    smooth.Shell.clip_tidy(std.bytes.of_str(std.text.join(files, "\n")))
+}
+
+fn load_clips(mut s: State) needs { smooth.Shell } {
+    let buf = Vec.filled<u8>(1000000, 0u8)
+    let n = smooth.Shell.recall(2, mut buf.items.slice_mut(0, 1000000))
+    let text = text_of(buf, n)
+    read_clips(mut s.clips, text)
+    tidy_clips(s)
+}
+
+fn seconds() -> i32 needs { smooth.Shell } {
+    let now: [i32; 5] = [1970, 1, 1, 0, 0]
+    smooth.Shell.now(mut now)
+    now[4]
+}
+
+fn new_clip(mut s: State, clip: Clip) needs { smooth.Shell, smooth.Layer } {
+    let was = write_clips(s.clips).len()
+    for f in add_clip(mut s.clips, clip) { smooth.Shell.clip_delete(std.bytes.of_str(f)) }
+    if was > 0 { save_clips(s) }
+    if s.clips.open { show_clips(mut s) }
+}
+
+/// A picture was copied and is a file now.
+fn clip_news(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    let buf = Vec.filled<u8>(20000, 0u8)
+    let n = smooth.Shell.clip_news(mut buf.items.slice_mut(0, 20000))
+    let text = text_of(buf, n)
+    for l in text.lines() {
+        let f = l.split("\t")
+        if f.len() != 4 { continue }
+        new_clip(mut s, Clip { sort: .Picture, text: f[3].clone(), at: seconds(), w: number(f[0]), h: number(f[1]), shot: f[2] == "1" })
+        if f[2] == "1" { show_shot(mut s, f[3]) }
+    }
+}
+
+// ---- Opening, closing and using ----
+
+fn show_clips(mut s: State) needs { smooth.Layer } {
+    fill_clips(mut s.clips)
+    show_picked(mut s)
+}
+
+/// Scrolls to the picked line, cuts its text into lines and paints.
+fn show_picked(mut s: State) needs { smooth.Layer } {
+    let view = list_h(s)
+    if s.clips.picked >= 0 {
+        let y = s.clips.lines[s.clips.picked.to_u64()].y
+        let top = if s.clips.picked == 0 { 0 } else { y }
+        if top < s.clips.scroll { s.clips.scroll = top }
+        if y + LINE_H > s.clips.scroll + view { s.clips.scroll = y + LINE_H - view }
+    }
+    s.clips.scroll = std.num.clamp<i32>(s.clips.scroll, 0, std.num.max<i32>(s.clips.tall - view, 0))
+    s.clips.shown = []
+    if picked_clip(s.clips) is .Some(c) {
+        if c.sort == .Text || c.sort == .Files { s.clips.shown = wrap(c.text, 316, 13, 40) }
+    }
+    smooth.Layer.repaint(0, s.lay.panel_h)
+}
+
+/// Cuts a text into lines that are at most `width` wide.
+fn wrap(text: str, width: i32, size: i32, most: u64) -> Vec<str> needs { smooth.Layer } {
+    let out: Vec<str> = []
+    // More than this does not fit into the preview.
+    let start: str = text[0..text.floor_char_boundary(std.num.min<u64>(text.len(), 6000))].clone()
+    let clean = start.replace("\r", "").replace("\t", "    ")
+    for l in clean.split("\n") {
+        let rest: str = l.clone()
+        loop {
+            if out.len() >= most { return move out }
+            let n = smooth.Layer.fit(std.bytes.of_str(rest), width, size)
+            if n == 0 || n >= rest.len() { out.push(rest.clone()); break }
+            out.push(rest[0..n].clone())
+            let left: str = rest[n..rest.len()].clone()
+            rest = left
+        }
+    }
+    move out
+}
+
+fn open_clips(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    close_start(mut s, false)
+    close_home(mut s, false)
+    close_quick(mut s, false)
+    close_seek(mut s, false)
+    close_turn(mut s, false)
+    close_sets(mut s, false); close_feed(mut s, false)
+    s.clips.open = true
+    s.clips.query = ""
+    s.clips.tab = 0
+    s.clips.scroll = 0
+    s.clips.picked = 0
+    s.clips.sure = false
+    s.clips.hot = .Nothing
+    s.clips.last = (NONE, NONE)
+    s.clips.now = seconds()
+    s.hot = .Nothing
+    smooth.Shell.peek_hide(1)
+    smooth.Layer.focus(1)
+    arrange(mut s)
+    show_clips(mut s)
+    // The latest one is what is wanted most, and it comes after the kept ones.
+    for i in 0..s.clips.lines.len() { if !s.clips.all[s.clips.lines[i].clip].kept { s.clips.picked = i.to_i32(); break } }
+    show_picked(mut s)
+}
+
+fn close_clips(mut s: State, back: bool) needs { smooth.Shell, smooth.Layer } {
+    if !s.clips.open { return }
+    s.clips.open = false
+    s.clips.lines = []
+    s.clips.heads = []
+    s.clips.shown = []
+    if back { smooth.Layer.focus(0) }
+    smooth.Shell.clip_forget()
+    arrange(mut s)
+}
+
+/// Puts the picked clip on the clipboard, and with `paste` right into the window that was used before.
+fn use_clip(mut s: State, paste: bool) needs { smooth.Shell, smooth.Files, smooth.Layer } {
+    let .Some(c) = picked_clip(s.clips) else { return }
+    match c.sort {
+        .Picture => { smooth.Shell.clip_put(std.bytes.of_str(c.text)); new_clip(mut s, Clip { sort: c.sort, text: c.text.clone(), at: seconds(), w: c.w, h: c.h, shot: c.shot }) }
+        .Files => { let _ = smooth.Files.put(std.bytes.of_str(c.text.trim().clone()), 0) }
+        _ => smooth.Files.put_text(std.bytes.of_str(c.text))
+    }
+    if !paste { tell(mut s, .Done, smooth.t("Copied"), 1) }
+    close_clips(mut s, true)
+    if paste { smooth.Shell.paste_keys() }
+}
+
+fn keep_clip(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    if s.clips.picked < 0 { return }
+    let i = s.clips.lines[s.clips.picked.to_u64()].clip
+    s.clips.all[i].kept = !s.clips.all[i].kept
+    save_clips(s)
+    fill_clips(mut s.clips)
+    // The pick stays with the clip, wherever it went.
+    for k in 0..s.clips.lines.len() { if s.clips.lines[k].clip == i { s.clips.picked = k.to_i32() } }
+    show_picked(mut s)
+}
+
+/// Forgets a clip here and in the stash of the home panel.
+fn forget_clip(mut s: State, i: u64) needs { smooth.Shell } {
+    let c = s.clips.all.remove(i) ?? return
+    if c.sort == .Picture { smooth.Shell.clip_delete(std.bytes.of_str(c.text)) }
+    s.home.copied.retain({ k => k.text != c.text })
+}
+
+fn delete_clip(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    if s.clips.picked < 0 { return }
+    let i = s.clips.lines[s.clips.picked.to_u64()].clip
+    let kept = s.clips.all[i].kept
+    forget_clip(mut s, i)
+    if kept { save_clips(s) }
+    show_clips(mut s)
+}
+
+fn clear_clips(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    if !s.clips.sure { s.clips.sure = true; smooth.Layer.repaint(0, s.lay.panel_h); return }
+    s.clips.sure = false
+    let i: u64 = 0
+    while i < s.clips.all.len() { if s.clips.all[i].kept { i += 1 } else { forget_clip(mut s, i) } }
+    show_clips(mut s)
+}
+
+fn open_clip(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    let .Some(c) = picked_clip(s.clips) else { return }
+    let what = match c.sort {
+        .Link => if c.text.trim().starts_with("www.") { "https://${c.text.trim()}" } else { c.text.trim().clone() }
+        .Picture => c.text.clone()
+        .Files => { let p: str = c.text.trim().lines()[0].clone(); let end = p.rfind("\\") ?? return; p[0..end + 1].clone() }
+        _ => return
+    }
+    smooth.Shell.launch(std.bytes.of_str(what))
+    close_clips(mut s, false)
+}
+
+fn clips_click(mut s: State, x: i32, y: i32, how: i32) needs { smooth.Shell, smooth.Files, smooth.Layer } {
+    let k = knob_at(s.clips, x, y, s.lay.panel_h)
+    if k != .Clear && s.clips.sure { s.clips.sure = false; smooth.Layer.repaint(0, s.lay.panel_h) }
+    match k {
+        .Nothing => {}
+        .Clear => clear_clips(mut s)
+        .Tab { i } => { s.clips.tab = std.num.min<i32>(i, 3); s.clips.picked = 0; s.clips.scroll = 0; show_clips(mut s) }
+        .Line { i } => { s.clips.picked = i; use_clip(mut s, how & smooth.CTRL == 0) }
+        .Copy | .Copy2 => use_clip(mut s, false)
+        .Paste => use_clip(mut s, true)
+        .Keep | .Keep2 => keep_clip(mut s)
+        .Delete | .Delete2 => delete_clip(mut s)
+        .Open => open_clip(mut s)
+    }
+}
+
+fn clips_move(mut s: State, x: i32, y: i32) needs { smooth.Layer } {
+    let (lx, ly) = s.clips.last
+    if lx == x && ly == y { return }
+    s.clips.last = (x, y)
+    if lx == NONE { return }
+    let k = knob_at(s.clips, x, y, s.lay.panel_h)
+    if k == s.clips.hot { return }
+    s.clips.hot = k
+    if k is .Line { i } { if i != s.clips.picked { s.clips.picked = i; show_picked(mut s); return } }
+    smooth.Layer.repaint(0, s.lay.panel_h)
+}
+
+fn clips_scroll(mut s: State, by: i32) needs { smooth.Layer } {
+    s.clips.scroll = std.num.clamp<i32>(s.clips.scroll + by, 0, std.num.max<i32>(s.clips.tall - list_h(s), 0))
+    smooth.Layer.repaint(0, s.lay.panel_h)
+}
+
+/// The text without its last letter, or with Ctrl nothing.
+fn shorter(q: str, how: i32) -> str {
+    if q.is_empty() || how & smooth.CTRL != 0 { return "" }
+    q[0..q.floor_char_boundary(q.len() - 1)].clone()
+}
+
+fn clips_key(mut s: State, code: i32, how: i32) needs { smooth.Shell, smooth.Files, smooth.Layer } {
+    let ctrl = how & smooth.CTRL != 0
+    if code != 17 { s.clips.sure = false }
+    if code == 27 { if s.clips.query.is_empty() { close_clips(mut s, true); return }; s.clips.query = ""; s.clips.picked = 0; show_clips(mut s) }
+    else if code == 13 { use_clip(mut s, !ctrl) }
+    else if code == 8 { s.clips.query = shorter(s.clips.query, how); s.clips.picked = 0; show_clips(mut s) }
+    else if code == 46 { delete_clip(mut s) }
+    else if code == 'P' && ctrl { keep_clip(mut s) }
+    else if code == 9 { s.clips.tab = (s.clips.tab + if how & smooth.SHIFT != 0 { 3 } else { 1 }) % 4; s.clips.picked = 0; s.clips.scroll = 0; show_clips(mut s) }
+    else {
+        let by: i32 = if code == 40 { 1 } else if code == 38 { -1 } else if code == 34 { 6 } else if code == 33 { -6 } else { 0 }
+        if by == 0 || s.clips.lines.is_empty() { return }
+        s.clips.picked = std.num.clamp<i32>(s.clips.picked + by, 0, s.clips.lines.len().to_i32() - 1)
+        show_picked(mut s)
+    }
+}
+
+fn clips_char(mut s: State, code: u32) needs { smooth.Layer } {
+    if s.clips.query.len() > 180 { return }
+    s.clips.query = "${s.clips.query}${char(code)}"
+    s.clips.picked = 0
+    s.clips.scroll = 0
+    show_clips(mut s)
+}

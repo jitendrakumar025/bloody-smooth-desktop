@@ -1,0 +1,930 @@
+{0}.{1} TB
+{0} GB
+{0}.{1} GB
+Muted
+Volume {0}
+Charging, {0}
+On battery, {0}
+Focus {0}
+Unpin from bar
+Pin to bar
+Close window
+Close all {0} windows
+New window
+Settings
+Task Manager
+Windows settings
+Quit Bloody Smooth
+Copied
+Show desktop
+Screen time
+Wallpaper
+{0} belongs to another program
+Good night, {0}
+Good morning, {0}
+Good afternoon, {0}
+Good evening, {0}
+Alt@key
+Space@key
+active
+free
+today
+{0} KB/s
+{0} MB/s
+{0}.{1} MB/s
+Screenshot
+Picture
+now
+{0} min
+{0} h
+{0} d
+Kept
+{0} characters
+Recent
+Press again to empty the list. Kept ones stay.
+Search what you copied
+All
+Pictures
+Texts
+Files
+What you copy shows up here
+Nothing like that
+Paste
+Only copy
+Keep
+Delete
+Close
+{0} item¦{0} items
+Enter@key
+Ctrl@key
+Del@key
+Esc@key
+{0} {1}
+{0}, {1}
+{0} {1}@year
+Undo
+Undo {0}
+View
+Large icons
+Medium icons
+Small icons
+Auto arrange icons
+Align icons to grid
+Show desktop icons
+Sort by
+Name
+Size
+Type
+Date modified
+Refresh
+Paste shortcut
+New folder
+New text document
+Open in Terminal
+Open PowerShell as administrator
+Display settings
+Personalise
+Bloody Smooth settings
+Menu of Windows
+Open
+Run as administrator
+Open with
+Cut
+Copy
+Create shortcut
+Rename
+Pack into a ZIP archive
+Unpack
+Copy as path
+Properties
+Something else is still under way
+Unpacking
+Packing
+{0} % done
+Done
+Shift@key
+right click@key
+{0}s
+{0}m
+{0}h {1}m
+Today
+Yesterday
+Your own go into Pictures\Wallpapers.
+Counting starts now
+Nothing recorded that day
+Whose contributions?
+Enter a user name in the settings
+Nobody is called {0}
+Look at the name in the settings
+GitHub cannot be reached
+It is tried again every few minutes
+Nothing to show yet
+The page of {0} has no contributions
+One moment
+Reading the page of {0}
+Open profile
+Week
+Streak
+{0} in the last year
+{0} free
+Network drive
+Drive
+Computer
+Shared
+This PC
+New name
+Search in this folder
+Address
+A name cannot end in a dot or have any of \ / : * ? " < > | in it
+There is no folder {0}
+Windows does not allow making anything new in this folder
+What is in the Recycle Bin has to be restored before it can be opened
+Folder
+Text document
+copying
+moving
+deleting
+renaming
+restoring
+making something new
+There is nothing to do again
+There is nothing to undo
+Done again: {0}
+Undone: {0}
+Open in new tab
+Look inside
+Show in its folder
+Rename all
+Do again
+Unpack what is selected
+Select all
+View and order
+Desktop
+Downloads
+Documents
+Music
+Videos
+Recycle Bin
+Home@folder
+Not everything could be brought back
+Network
+Put back where it was
+{0} items put back where they were
+Empty the Recycle Bin?
+Delete this item permanently?
+Delete {0} items permanently?
+1 item will be gone for good.
+{0} items will be gone for good.
+This cannot be undone.
+Cancel
+Empty Recycle Bin
+Delete permanently
+Restore
+Restore all
+Map network drive
+Copying
+Moving
+Deleting
+Renaming
+Working
+Restoring
+{0}   {1} %   |   Esc stops it
+1 item
+{0} items
+{0}   |   Looking further down
+{0}   |   {1} selected
+{0}   |   {1} selected   {2}
+New@item
+Free space
+Date deleted
+Files with a password were left out, because they cannot be unpacked here
+Some files were left out, because they are packed in a way that is not known here
+Something in this archive is damaged and was left out
+There is no room left, or Windows does not allow writing here
+Stopped
+One of the files cannot be read
+This is too large to do here. Unpack the archive first
+Copied. It can be pasted in any folder now
+{0} KB
+File
+{0} file
+File folder
+{0} MB
+{0} TB
+{0}.{1} MB
+File folder   1 item   {0}   {1}
+File folder   {0} items   {1}   {2}
+This file is empty
+Windows cannot play this file
+A name cannot be empty, end in a dot, or have any of \ / : ? " < > | in it
+More than one file would be called {0}
+There is a {0} already
+Some names would only change places. Choose others first
+Rename {0} items
+with
+Replace
+*  the old name      #  a number      ###  a number such as 001
+Nothing would be different
+1 name will be different
+{0} names will be different
+Looking for computers
+Waiting for an answer
+This archive cannot be opened
+This computer does not let you in
+This needs a name and a password. F5 asks for them again
+This computer does not answer, or has no such folder
+This drive does not answer
+This folder cannot be opened
+Looking further down
+Nothing here has that in its name
+Nothing in the Recycle Bin has that in its name
+Nothing here or further down has that in its name
+No computers were found. Finding them may be turned off in Windows
+This computer shares no folders
+The Recycle Bin is empty
+This folder is empty
+Location
+{0} items selected
+ZIP file
+Resolution
+Was in
+Make the window wider to see the details
+Back
+Forward
+Up@folder
+Open a terminal here
+More
+Terminal as administrator
+Details pane
+Details
+Close the tab {0}
+New tab
+Search in this folder, {0}
+Go to {0}
+Address, {0}
+Places
+{0}, network drive
+{0}, {1} free of {2}
+folder
+cut
+hidden
+{0}, sorted down
+{0}, sorted up
+{0} {1} will be gone for good. This cannot be undone.
+New name. A star stands for the old name, a number sign for a number
+Replace with
+{0} becomes {1}
+Pause
+Play
+Position
+{0} of {1}
+Earlier this week
+Last week
+Earlier this month
+Last month
+Earlier this year
+A long time ago
+Extra large icons
+Sort by name
+Sort by date
+Sort by type
+Sort by size
+Largest or last first
+Group by date
+Group by type
+Less space between items
+Hidden items
+Protected files of Windows
+{0} and {1} more
+Copy code {0}
+{0} in {1} min
+{0} now
+Focus done, take a break
+Time is up
+Kept in the stash
+Nothing here yet
+What you copy or drop waits here for you
+Nothing to do
+Type below to add something
+No notifications
+You are all caught up
+Stop
+Start@run
+End focus
+Stash
+To do
+Notifications
+Notifications  {0}
+Clear all
+Mon
+Tue
+Wed
+Thu
+Fri
+Sat
+Sun
+Nothing planned
+{0} more
+Add something to do
+Add to {0}: lunch 13:00
+Drop to keep it here
+Camera and mic
+Camera
+Microphone
+Slowed down: {0}
+{0} uses {1} CPU
+Is being read
+There is no calendar at this address
+Cannot be read now
+Remove
+No output
+Power saving
+Balanced
+Performance
+Custom
+Off
+Not there
+On
+{0} connected
+Connecting
+Not connected
+Copied {0}
+Sleep
+Restart
+Shut down
+Sound
+Power
+Quiet
+Focus
+Dark
+Colour picker
+Night light
+Cast
+Accessibility
+Tray icons
+Power mode
+Looking for networks
+Wi-Fi is off
+No paired devices
+Bluetooth is off
+No tray icons
+No sound output
+More in Windows settings
+Volume of apps
+Connected
+Saved
+Secured
+Open@network
+Paired
+Top hit
+Apps
+Windows tools
+Web
+Search
+General
+Appearance
+Bar
+Home panel
+Start and search
+Shortcuts
+Weather
+Privacy
+About
+Basics
+What to call you
+Small
+Normal
+Large
+Larger
+Clock
+Automatic
+Language
+Of this app, its folder window and its task manager
+As Windows
+Week starts on Monday
+Start with Windows
+Replace Task Manager
+Ctrl+Shift+Esc opens the built-in one
+Menu on the desktop
+For a right click and Ctrl+V there; with Shift Windows shows its own
+Replace File Explorer
+Folders and drives open in the built-in window, until you quit Bloody Smooth
+Open archives here
+ZIP files open like folders; off: in the app Windows has for them
+Glass
+Theme
+Light
+Like Windows
+Background
+Live blurs what is behind
+Live
+Solid
+Tint
+How strongly the glass is coloured
+Accent
+Automatic follows the wallpaper
+Typeface
+Name of an installed font; empty for the system one
+Motion
+Character
+Springy
+Calm
+Speed
+Relaxed
+Snappy
+Scroll long titles
+Colour from the album cover
+While music plays
+Place on the screen
+Bottom
+Top
+Hide by itself
+Rest at the edge to bring it back
+Never
+When in the way
+Always
+On every screen
+With one screen there is no difference
+Floating panels
+Open panels without moving the icons on the bar
+Keep space for the bar
+Maximised windows end above it
+Islands
+Arrangement
+In the middle: the clock goes to the end
+Usual
+Apps in the middle
+Or drag the islands along the bar.
+Clock on its own
+Keep the apps in the middle of the screen
+Disks
+On the disk island
+Activity
+Memory
+Processor
+Counts which app is in front, only while this is on
+GitHub activity
+GitHub user name
+Shows public contributions of this user
+The arrow shows them all; pin those you want on the bar
+Open apps
+With more than one screen
+On every bar
+On their own screen
+Middle-click to close an app
+Closes all its windows instead of opening a new one
+App icon size
+Magnify icons
+Names while pointing
+What the pill opens
+Timer and focus
+Remembers what you copied
+Calendar
+Length
+When the timer ends
+Tone
+Chime
+Alarm
+Ring
+My own
+My own tone
+A WAV, MP3 or WMA file
+Choose
+Calendars
+Add a calendar
+Private .ics address from Google, Outlook or Apple, then Enter
+Quick search (Alt+Space)
+Search the web with
+Find files
+Uses the index Windows already keeps
+Start
+Show recent files
+Show all apps
+Without them only the pinned ones; search still finds everything
+Good to know
+Type a sum to calculate it, “timer 10” to start a timer, “yt” or “gh” and a few words to search there.
+Do not disturb
+New ones wait quietly in the home panel
+Show in the pill
+For how long
+Offer login codes
+A code from a message is one click from the clipboard
+Screenshots
+They wait in the pill for a moment, to be dragged where you need them
+Microphone and camera
+A sign while a program uses them, and its name when it begins
+From other programs
+Windows shows its own banners too
+You can switch them off there
+Open settings
+Taken over from Windows
+Windows key
+Start, Win+1…9, Win+A, Win+N, Win+B, Win+S
+Your folders, in the folder window from here instead of File Explorer
+Live window switcher; type to filter, Del closes
+Quick search in the middle of the screen, in any program
+Volume keys
+The pill shows the volume instead of the Windows bubble
+Needs “Remember what I copy”, under Privacy
+The built-in task manager
+All shortcuts
+Quick search
+Open a result as administrator
+Open or switch to an app on the bar
+New window of that app
+Quick settings
+Folders
+Volume of each app
+What you copied
+Switch windows
+Keep the switcher open
+Task manager
+While a window that runs as administrator is in front, Windows keeps these keys to itself.
+What stays here
+No account, no tracking. To-dos, kept clips, screen time and app history live in one folder on this PC.
+Remember what I copy
+Passwords from password managers are always skipped
+App history
+What each program used in 30 days; switching it off deletes that
+What goes online
+Only what you set up: GitHub for a user name, Open-Meteo for a town, your calendars. Web searches open in your browser.
+Your data
+Open folder
+Version
+Written in Blood. An independent project, not connected with Microsoft.
+Quit
+Windows gets its shortcuts back at once
+Win@key
+Tab@key
+{0} px
+User name
+Search for a town
+Clear@sky
+Partly cloudy
+Cloudy
+Fog
+Rain
+Snow
+Storm
+Town
+Weather comes from Open-Meteo once you choose one
+Use
+No town with this name was found.
+Open-Meteo cannot be reached now.
+Temperature
+Weather by Open-Meteo.com (CC BY 4.0). It gets what you type to find your town, and the place of that town.
+Feels like
+Wind
+{0} km/h
+Humidity
+No network
+, battery {0}{1}
+, charging
+Disk, {0} active
+Disk, {0} free
+Memory, {0}, {1} in use
+Processor, {0}
+Weather, {0}, {1}
+Quick settings, {0}, {1}{2}
+Network, {0} down, {1} up
+Screen time, {0}
+GitHub, {0} contributions today
+{0}, {1} in use by {2}
+camera
+microphone
+, 1 window
+, {0} windows
+, in front
+Search apps, files and the web
+Apps and recent files
+Results
+Lock
+Power@off
+, 1 plan
+, {0} plans
+, today
+Timer, {0} left
+Timer, {0} minutes
+Nothing here yet. What you copy or drop waits here for you
+Add a plan, such as lunch 13:00
+Settings of the home panel
+Less time
+More time
+Stop the timer
+Start the timer
+Focus for {0} minutes
+Previous title
+Next title
+Notifications, {0}
+Clear all notifications
+Month before
+Week before
+Month after
+Week after
+file
+text
+Remove {0}
+Remove the notification of {0}
+Nothing here
+Wi-Fi networks, {0}
+Bluetooth devices, {0}
+Sound outputs, {0}
+Next power mode, now {0}
+Power modes, {0}
+Brightness
+Volume
+Volume of {0}
+Keep {0} on the bar
+{0}, {1}, signal {2}
+Clipboard
+Empty the list
+, kept
+Windows
+Type to find a window
+Close {0}
+As the wallpaper
+Blue
+Violet
+Pink
+Rose
+Orange
+Yellow
+Green
+Teal
+Day before
+Day after
+{0}, {1} contributions today
+{0} this week
+{0} days in a row
+Nothing to show for {0}
+Feels like {0}
+Wind {0} km/h
+Humidity {0}
+{0}, {1}, {2}, {3} chance of rain
+{0}, {1}, {2} to {3}
+Sound settings
+Bluetooth and devices
+Wi-Fi settings
+Network and internet
+VPN settings
+Personalization
+Colors
+Lock screen settings
+Installed apps
+Default apps
+Startup apps
+Power and battery
+Storage
+Notifications settings
+Date and time
+Language and region
+Printers and scanners
+Mouse settings
+Touchpad
+Accounts
+Sign-in options
+Privacy and security
+About this PC
+Command Prompt
+Computer Management
+Control Panel
+Device Manager
+DirectX Diagnostic Tool
+Disk Cleanup
+Disk Management
+Environment Variables
+Event Viewer
+Group Policy Editor
+Local Security Policy
+Network Connections
+Optimise Drives
+Performance Monitor
+Power Options
+Programs and Features
+Registry Editor
+Resource Monitor
+Run
+Services
+Sound Devices
+System Configuration
+System Information
+System Properties
+Task Scheduler
+Windows Firewall
+Windows Version
+Search {0} for {1}
+Start a timer for {0} min
+Search the web for {0}
+Pinned
+All apps
+File Explorer
+Game
+App
+Setting
+Windows tool
+Enter copies it
+Timer
+Disk
+CPU time
+Most memory
+Program
+Rule
+Running now
+Publisher
+Starts with
+State
+User
+Processes
+Threads
+Handles
+Description
+Starts
+{0}.{1}%
+{0}.{1} Gbps
+{0}.{1} Mbps
+{0}.{1} Kbps
+{0}.{1}{2} GHz
+Utilization
+Up time
+Base speed
+Cores
+Logical processors
+In use
+Available
+Committed
+Cached
+Paged pool
+Non-paged pool
+{0} of {1} ({2})
+Disk {0} ({1})
+Disk {0}
+Active time
+Read
+Write
+Receive
+Send
+Link speed
+GPU {0}
+0 MB/s
+Background processes
+Windows processes
+Suspended
+Running
+Startup folder
+Store app
+Registry
+Enabled
+Disabled
+Changing
+low
+below normal
+normal
+above normal
+high
+Always {0} priority
+Always in efficiency mode
+Only half of the cores
+{0} when over {1} CPU for {2} s
+Lower priority
+Tell me
+Last {0} days
+Delete rule
+Disable
+End task
+Enable
+{0}. Rules work while Bloody Smooth runs
+Rule deleted: {0}
+Rule added: {0}, {1}
+Last 7 days
+Last 30 days
+Windows did not allow ending all of {0}
+Windows needs {0} to run, so it was left alone
+This could not be changed
+Windows changes it as administrator
+{0} could not be changed
+Open file location
+Forget this program
+Forget all programs
+Rule changed: {0}, always {1} priority
+Windows did not allow that
+The priority is changed until {0} ends
+{0} was left alone, because it must not stand still
+{0} goes on
+{0} stands still until you choose Resume
+{0} runs as usual again
+This is changed until {0} ends
+The command line is on the clipboard
+Windows does not tell the command line of {0}
+End with all it started
+Priority
+Low
+Below normal
+Above normal
+High
+Always keep this priority
+Rules
+Lower the priority when over 25% CPU for 60 s
+Tell me when over 25% CPU for 60 s
+Always only half of the cores
+Efficiency mode
+Half of the cores only
+Resume
+Suspend
+Copy command line
+Search the web
+Users
+Throughput
+Memory in use
+60 seconds
+One moment…
+No rules yet. A right click on a process offers them.
+Nothing yet. It fills while Bloody Smooth runs.
+The app history is off. Settings, Privacy turns it on.
+Nothing has that in its name
+{0} processes
+Type to search
+{0} app¦{0} apps
+{0} user¦{0} users
+{0} program¦{0} programs
+{0} rule¦{0} rules
+{0} service¦{0} services
+{0} lines
+, sorted
+{0} window¦{0} windows
+No window is open
+{0}%
+Busy
+USB drive
+Local Disk
+Active
+Disconnected
+Manual
+Sounds
+Tone for the timer
+ddd d@clock
+{0} {1} {2}
+Jan@short
+Feb@short
+Mar@short
+Apr@short
+May@short
+Jun@short
+Jul@short
+Aug@short
+Sep@short
+Oct@short
+Nov@short
+Dec@short
+Archive
+Monday
+Tuesday
+Wednesday
+Thursday
+Friday
+Saturday
+Sunday
+January@date
+February@date
+March@date
+April@date
+May@date
+June@date
+July@date
+August@date
+September@date
+October@date
+November@date
+December@date
+January
+February
+March
+April
+May
+June
+July
+August
+September
+October
+November
+December
+tomorrow@typed
+today@typed
+Windows settings@button
+{0}/s
+Stopped@service
+Startup apps@title
+Sort@button
+Pinned files
+Updated to version {0}
+GitHub is asked for new versions, without anything about you. Under About you can switch that off.
+Update by itself
+Looks for a new version every six hours and installs it while you are away
+Looking for a new version…
+You have the newest version
+Version {0} is ready
+The new version came damaged and was thrown away
+Cannot write to the folder of the program
+Version {0} did not start, so the old one stayed
+New version
+Install now
+Check now

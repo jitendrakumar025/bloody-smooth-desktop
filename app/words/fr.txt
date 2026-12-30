@@ -1,0 +1,930 @@
+{0},{1} To
+{0} Go
+{0},{1} Go
+Muet
+Volume {0}
+En charge, {0}
+Sur batterie, {0}
+Focus {0}
+Détacher de la barre
+Épingler à la barre
+Fermer la fenêtre
+Fermer les {0} fenêtres
+Nouvelle fenêtre
+Paramètres
+Gestionnaire des tâches
+Paramètres de Windows
+Quitter Bloody Smooth
+Copié
+Afficher le bureau
+Temps d’écran
+Fond d’écran
+{0} appartient à un autre programme
+Bonne nuit, {0}
+Bonjour, {0}
+Bon après-midi, {0}
+Bonsoir, {0}
+Alt
+Espace
+actif
+libres
+aujourd’hui
+{0} Ko/s
+{0} Mo/s
+{0},{1} Mo/s
+Capture d’écran
+Image
+maintenant
+{0} min
+{0} h
+{0} j
+Gardé
+{0} caractères
+Récents
+Appuyez encore pour vider la liste. Les éléments gardés restent.
+Rechercher dans vos copies
+Tout
+Images
+Textes
+Fichiers
+Ce que vous copiez apparaît ici
+Rien de tel
+Coller
+Copier
+Garder
+Supprimer
+Fermer
+{0} élément¦{0} éléments
+Entrée
+Ctrl
+Suppr
+Échap
+{1} {0}
+{0} {1}
+{0} {1}
+Annuler
+Annuler : {0}
+Affichage
+Grandes icônes
+Icônes moyennes
+Petites icônes
+Réorganiser automatiquement
+Aligner sur la grille
+Afficher les icônes du bureau
+Trier par
+Nom
+Taille
+Type
+Modifié le
+Actualiser
+Coller le raccourci
+Nouveau dossier
+Nouveau document texte
+Ouvrir dans le terminal
+Ouvrir PowerShell en administrateur
+Paramètres d’affichage
+Personnaliser
+Paramètres de Bloody Smooth
+Menu de Windows
+Ouvrir
+Exécuter en tant qu’administrateur
+Ouvrir avec
+Couper
+Copier
+Créer un raccourci
+Renommer
+Compresser en archive ZIP
+Extraire
+Copier le chemin
+Propriétés
+Une autre opération est encore en cours
+Extraction
+Compression
+{0} % effectués
+Terminé
+Maj
+clic droit
+{0} s
+{0} min
+{0} h {1} min
+Aujourd’hui
+Hier
+Placez les vôtres dans Images\Wallpapers.
+Le décompte commence maintenant
+Rien d’enregistré ce jour-là
+Les contributions de qui ?
+Saisissez un nom d’utilisateur dans les paramètres
+Personne ne s’appelle {0}
+Vérifiez le nom dans les paramètres
+GitHub est injoignable
+Nouvel essai toutes les quelques minutes
+Rien à montrer pour l’instant
+La page de {0} n’a pas de contributions
+Un instant
+Lecture de la page de {0}
+Ouvrir le profil
+Semaine
+Série
+{0} sur un an
+{0} libres
+Lecteur réseau
+Lecteur
+Ordinateur
+Partagé
+Ce PC
+Nouveau nom
+Rechercher dans ce dossier
+Adresse
+Un nom ne peut pas finir par un point ni contenir \ / : * ? " < > |
+Le dossier {0} n’existe pas
+Windows ne permet pas de créer quoi que ce soit dans ce dossier
+Il faut restaurer un élément de la Corbeille avant de l’ouvrir
+Dossier
+Document texte
+copie
+déplacement
+suppression
+changement de nom
+restauration
+création
+Il n’y a rien à rétablir
+Il n’y a rien à annuler
+Rétabli : {0}
+Annulé : {0}
+Ouvrir dans un nouvel onglet
+Voir le contenu
+Montrer dans son dossier
+Tout renommer
+Rétablir
+Extraire la sélection
+Tout sélectionner
+Affichage et ordre
+Bureau
+Téléchargements
+Documents
+Musique
+Vidéos
+Corbeille
+Dossier personnel
+Tout n’a pas pu être récupéré
+Réseau
+Remis à sa place
+{0} éléments remis à leur place
+Vider la Corbeille ?
+Supprimer cet élément définitivement ?
+Supprimer {0} éléments définitivement ?
+1 élément sera perdu pour de bon.
+{0} éléments seront perdus pour de bon.
+C’est irréversible.
+Annuler
+Vider la Corbeille
+Supprimer définitivement
+Restaurer
+Tout restaurer
+Lecteur réseau
+Copie
+Déplacement
+Suppression
+Changement de nom
+En cours
+Restauration
+{0}   {1} %   |   Échap arrête
+1 élément
+{0} éléments
+{0}   |   Recherche dans les sous-dossiers
+1~{0}   |   {1} sélectionné¦{0}   |   {1} sélectionnés
+1~{0}   |   {1} sélectionné   {2}¦{0}   |   {1} sélectionnés   {2}
+Créer
+Espace libre
+Supprimé le
+Les fichiers avec mot de passe ont été omis, car ils ne peuvent pas être extraits ici
+Des fichiers ont été omis, car leur compression n’est pas connue ici
+Une partie de cette archive est abîmée et a été omise
+Il n’y a plus de place, ou Windows ne permet pas d’écrire ici
+Arrêté
+Un des fichiers est illisible
+C’est trop gros pour être fait ici. Extrayez d’abord l’archive
+Copié. Vous pouvez coller dans n’importe quel dossier
+{0} Ko
+Fichier
+Fichier {0}
+Dossier
+{0} Mo
+{0} To
+{0},{1} Mo
+Dossier de fichiers   1 élément   {0}   {1}
+Dossier de fichiers   {0} éléments   {1}   {2}
+Ce fichier est vide
+Windows ne peut pas lire ce fichier
+Un nom ne peut pas être vide, finir par un point ni contenir \ / : ? " < > |
+Plusieurs fichiers s’appelleraient {0}
+{0} existe déjà
+Certains noms ne feraient qu’échanger leur place. Choisissez-en d’autres d’abord
+Renommer {0} éléments
+par
+Remplacer
+*  l’ancien nom      #  un nombre      ###  un nombre comme 001
+Rien ne changerait
+1 nom changera
+{0} noms changeront
+Recherche d’ordinateurs
+En attente d’une réponse
+Impossible d’ouvrir cette archive
+Cet ordinateur ne vous laisse pas entrer
+Il faut un nom et un mot de passe. F5 les redemande
+Cet ordinateur ne répond pas ou n’a pas ce dossier
+Ce lecteur ne répond pas
+Impossible d’ouvrir ce dossier
+Recherche dans les sous-dossiers
+Rien ici ne porte ce nom
+Rien dans la Corbeille ne porte ce nom
+Rien ici ni plus bas ne porte ce nom
+Aucun ordinateur trouvé. La recherche est peut-être désactivée dans Windows
+Cet ordinateur ne partage aucun dossier
+La Corbeille est vide
+Ce dossier est vide
+Emplacement
+{0} éléments sélectionnés
+Fichier ZIP
+Résolution
+Était dans
+Élargissez la fenêtre pour voir les détails
+Retour
+Suivant
+Dossier parent
+Ouvrir un terminal ici
+Plus
+Terminal en administrateur
+Volet des détails
+Détails
+Fermer l’onglet {0}
+Nouvel onglet
+Rechercher dans ce dossier, {0}
+Aller à {0}
+Adresse, {0}
+Emplacements
+{0}, lecteur réseau
+{0}, {1} libres sur {2}
+dossier
+coupé
+masqué
+{0}, tri décroissant
+{0}, tri croissant
+{0} Perte définitive : {1}. C’est irréversible.
+Nouveau nom. Une étoile remplace l’ancien nom, un dièse un nombre
+Remplacer par
+{0} devient {1}
+Pause
+Lecture
+Position
+{0} sur {1}
+Plus tôt cette semaine
+La semaine dernière
+Plus tôt ce mois-ci
+Le mois dernier
+Plus tôt cette année
+Il y a longtemps
+Très grandes icônes
+Trier par nom
+Trier par date
+Trier par type
+Trier par taille
+Plus grand ou dernier en premier
+Grouper par date
+Grouper par type
+Moins d’espace entre les éléments
+Éléments masqués
+Fichiers protégés de Windows
+{0} et {1} autres
+Copier le code {0}
+{0} dans {1} min
+{0} maintenant
+Concentration finie, faites une pause
+Le temps est écoulé
+Gardé dans la réserve
+Encore rien ici
+Ce que vous copiez ou déposez attend ici
+Rien à faire
+Tapez en bas pour ajouter quelque chose
+Aucune notification
+Vous êtes à jour
+Stop
+Lancer
+Finir la séance
+Réserve
+À faire
+Notifications
+Notifications  {0}
+Tout effacer
+lun
+mar
+mer
+jeu
+ven
+sam
+dim
+Rien de prévu
+{0} de plus
+Ajouter une tâche
+Pour {0} : déjeuner 13:00
+Déposez pour garder ici
+Caméra et micro
+Caméra
+Microphone
+Ralenti : {0}
+{0} : {1} du CPU
+Lecture en cours
+Il n’y a pas d’agenda à cette adresse
+Illisible pour l’instant
+Retirer
+Aucune sortie
+Économie
+Équilibré
+Performances
+Personnalisé
+Désactivé
+Absent
+Activé
+{0} connectés
+Connexion
+Non connecté
+{0} copié
+Veille
+Redémarrer
+Arrêter
+Son
+Énergie
+Silence
+Concentration
+Sombre
+Pipette
+Mode nuit
+Diffuser
+Accessibilité
+Icônes système
+Mode d’énergie
+Recherche de réseaux
+Le Wi-Fi est désactivé
+Aucun appareil associé
+Le Bluetooth est désactivé
+Aucune icône
+Aucune sortie audio
+Plus dans les paramètres de Windows
+Volume des applis
+Connecté
+Enregistré
+Sécurisé
+Ouvert
+Associé
+Meilleur résultat
+Applis
+Outils Windows
+Web
+Rechercher
+Général
+Apparence
+Barre
+Panneau d’accueil
+Démarrer et recherche
+Raccourcis
+Météo
+Confidentialité
+À propos
+Bases
+Comment vous appeler
+Petite
+Normale
+Grande
+Très grande
+Horloge
+Automatique
+Langue
+De cette appli, de ses dossiers et de son gestionnaire des tâches
+Comme Windows
+La semaine commence le lundi
+Démarrer avec Windows
+Remplacer le Gestionnaire des tâches
+Ctrl+Maj+Échap ouvre celui d’ici
+Menu sur le bureau
+Pour le clic droit et Ctrl+V ; avec Maj, Windows montre le sien
+Remplacer l’Explorateur de fichiers
+Dossiers et lecteurs s’ouvrent dans la fenêtre d’ici, jusqu’à ce que vous quittiez Bloody Smooth
+Ouvrir les archives ici
+Les ZIP s’ouvrent comme des dossiers ; sinon dans l’appli de Windows
+Verre
+Thème
+Clair
+Comme Windows
+Arrière-plan
+En direct floute ce qui est derrière
+En direct
+Uni
+Teinte
+L’intensité de la couleur du verre
+Accent
+Automatique suit le fond d’écran
+Police
+Nom d’une police installée ; vide pour celle du système
+Mouvement
+Caractère
+Élastique
+Calme
+Vitesse
+Détendue
+Vive
+Faire défiler les longs titres
+Couleur de la pochette
+Pendant la musique
+Place sur l’écran
+En bas
+En haut
+Se cacher toute seule
+Attendez au bord pour la faire revenir
+Jamais
+Si elle gêne
+Toujours
+Sur chaque écran
+Avec un seul écran, il n’y a pas de différence
+Panneaux flottants
+Ouvrir les panneaux sans déplacer les icônes de la barre
+Garder de la place pour la barre
+Les fenêtres agrandies s’arrêtent au-dessus
+Îlots
+Disposition
+Au milieu : l’horloge va à la fin
+Habituelle
+Applis au milieu
+Ou faites glisser les îlots le long de la barre.
+Horloge à part
+Garder les applis au milieu de l’écran
+Disques
+Sur l’îlot du disque
+Activité
+Mémoire
+Processeur
+Compte quelle appli est devant, seulement si c’est activé
+Activité GitHub
+Nom d’utilisateur GitHub
+Montre les contributions publiques de cette personne
+La flèche les montre toutes ; épinglez celles à garder sur la barre
+Applis ouvertes
+Avec plusieurs écrans
+Sur chaque barre
+Sur leur écran
+Clic du milieu pour fermer une appli
+Ferme toutes ses fenêtres au lieu d’en ouvrir une
+Taille des icônes d’applis
+Agrandir les icônes
+Noms au survol
+Ce que la pilule ouvre
+Minuteur et concentration
+Retient ce que vous avez copié
+Agenda
+Durée
+À la fin du minuteur
+Son
+Carillon
+Alarme
+Sonnerie
+Le mien
+Mon propre son
+Un fichier WAV, MP3 ou WMA
+Choisir
+Agendas
+Ajouter un agenda
+Adresse .ics privée de Google, Outlook ou Apple, puis Entrée
+Recherche rapide (Alt+Espace)
+Chercher sur le Web avec
+Trouver des fichiers
+Utilise l’index que Windows tient déjà
+Démarrer
+Afficher les fichiers récents
+Afficher toutes les applis
+Sinon seulement les épinglées ; la recherche trouve toujours tout
+Bon à savoir
+Tapez un calcul pour le résoudre, « timer 10 » pour lancer un minuteur, « yt » ou « gh » et quelques mots pour y chercher.
+Ne pas déranger
+Les nouvelles attendent en silence dans le panneau d’accueil
+Afficher dans la pilule
+Pendant combien de temps
+Proposer les codes de connexion
+Un code reçu se copie en un clic
+Captures d’écran
+Elles attendent un moment dans la pilule, à glisser où il vous plaît
+Micro et caméra
+Un signe quand un programme les utilise, et son nom au début
+D’autres programmes
+Windows montre aussi ses bannières
+Vous pouvez les désactiver là-bas
+Ouvrir les paramètres
+Repris de Windows
+Touche Windows
+Démarrer, Win+1…9, Win+A, Win+N, Win+B, Win+S
+Vos dossiers, dans la fenêtre d’ici au lieu de l’Explorateur
+Sélecteur en direct ; tapez pour filtrer, Suppr ferme
+Recherche rapide au milieu de l’écran, dans tout programme
+Touches de volume
+La pilule montre le volume au lieu de la bulle de Windows
+Nécessite « Retenir ce que je copie », sous Confidentialité
+Le gestionnaire des tâches d’ici
+Tous les raccourcis
+Recherche rapide
+Ouvrir un résultat en administrateur
+Ouvrir une appli de la barre ou y passer
+Nouvelle fenêtre de cette appli
+Réglages rapides
+Dossiers
+Volume de chaque appli
+Ce que vous avez copié
+Changer de fenêtre
+Garder le sélecteur ouvert
+Gestionnaire des tâches
+Quand une fenêtre lancée en administrateur est devant, Windows garde ces touches pour lui.
+Ce qui reste ici
+Ni compte ni suivi. Tâches, copies gardées, temps d’écran et historique des applis sont dans un dossier de ce PC.
+Retenir ce que je copie
+Les mots de passe des gestionnaires sont toujours ignorés
+Historique des applis
+Ce que chaque programme a utilisé en 30 jours ; désactiver l’efface
+Ce qui va en ligne
+Seulement ce que vous réglez : GitHub pour un nom, Open-Meteo pour une ville, vos agendas. Les recherches s’ouvrent dans votre navigateur.
+Vos données
+Ouvrir le dossier
+Version
+Écrit en Blood. Un projet indépendant, sans lien avec Microsoft.
+Quitter
+Windows retrouve aussitôt ses raccourcis
+Win
+Tab
+{0} px
+Nom d’utilisateur
+Chercher une ville
+Dégagé
+Peu nuageux
+Nuageux
+Brouillard
+Pluie
+Neige
+Orage
+Ville
+La météo vient d’Open-Meteo dès que vous choisissez une ville
+Utiliser
+Aucune ville de ce nom.
+Open-Meteo est injoignable pour l’instant.
+Température
+Météo par Open-Meteo.com (CC BY 4.0). Il reçoit ce que vous tapez pour trouver votre ville, et sa position.
+Ressenti
+Vent
+{0} km/h
+Humidité
+Pas de réseau
+, batterie {0}{1}
+, en charge
+Disque, {0} actif
+Disque, {0} libres
+Mémoire, {0}, {1} utilisés
+Processeur, {0}
+Météo, {0}, {1}
+Réglages rapides, {0}, {1}{2}
+Réseau, {0} en réception, {1} en envoi
+Temps d’écran, {0}
+GitHub, {0} contribution aujourd’hui¦GitHub, {0} contributions aujourd’hui
+{0}, {1} utilisé par {2}
+caméra
+microphone
+, 1 fenêtre
+, {0} fenêtres
+, au premier plan
+Chercher des applis, des fichiers et sur le Web
+Applis et fichiers récents
+Résultats
+Verrouiller
+Marche/Arrêt
+, 1 rendez-vous
+, {0} rendez-vous
+, aujourd’hui
+Minuteur, reste {0}
+Minuteur, {0} minutes
+Encore rien ici. Ce que vous copiez ou déposez attend ici
+Ajouter un rendez-vous, par exemple déjeuner 13:00
+Réglages du panneau d’accueil
+Moins de temps
+Plus de temps
+Arrêter le minuteur
+Lancer le minuteur
+Se concentrer {0} minutes
+Titre précédent
+Titre suivant
+Notifications, {0}
+Effacer toutes les notifications
+Mois précédent
+Semaine précédente
+Mois suivant
+Semaine suivante
+fichier
+texte
+Retirer {0}
+Retirer la notification de {0}
+Rien ici
+Réseaux Wi-Fi, {0}
+Appareils Bluetooth, {0}
+Sorties audio, {0}
+Mode d’énergie suivant, actuel : {0}
+Modes d’énergie, {0}
+Luminosité
+Volume
+Volume de {0}
+Garder {0} sur la barre
+{0}, {1}, signal {2}
+Presse-papiers
+Vider la liste
+, gardé
+Fenêtres
+Tapez pour trouver une fenêtre
+Fermer {0}
+Comme le fond d’écran
+Bleu
+Violet
+Rose
+Rose vif
+Orange
+Jaune
+Vert
+Turquoise
+Jour précédent
+Jour suivant
+1~{0}, {1} contribution aujourd’hui¦{0}, {1} contributions aujourd’hui
+{0} cette semaine
+{0} jour d’affilée¦{0} jours d’affilée
+Rien à montrer pour {0}
+Ressenti {0}
+Vent {0} km/h
+Humidité {0}
+{0}, {1}, {2}, {3} de risque de pluie
+{0}, {1}, {2} à {3}
+Paramètres du son
+Bluetooth et appareils
+Paramètres Wi-Fi
+Réseau et Internet
+Paramètres VPN
+Personnalisation
+Couleurs
+Écran de verrouillage
+Applications installées
+Applications par défaut
+Applications de démarrage
+Alimentation et batterie
+Stockage
+Paramètres des notifications
+Date et heure
+Langue et région
+Imprimantes et scanneurs
+Paramètres de la souris
+Pavé tactile
+Comptes
+Options de connexion
+Confidentialité et sécurité
+À propos de ce PC
+Invite de commandes
+Gestion de l’ordinateur
+Panneau de configuration
+Gestionnaire de périphériques
+Outil de diagnostic DirectX
+Nettoyage de disque
+Gestion des disques
+Variables d’environnement
+Observateur d’événements
+Éditeur de stratégie de groupe
+Stratégie de sécurité locale
+Connexions réseau
+Optimiser les lecteurs
+Analyseur de performances
+Options d’alimentation
+Programmes et fonctionnalités
+Éditeur du Registre
+Moniteur de ressources
+Exécuter
+Services
+Périphériques audio
+Configuration du système
+Informations système
+Propriétés système
+Planificateur de tâches
+Pare-feu Windows
+Version de Windows
+Chercher {1} sur {0}
+Lancer un minuteur de {0} min
+Chercher {0} sur le Web
+Épinglées
+Toutes les applis
+Explorateur
+Jeu
+Appli
+Paramètre
+De Windows
+Entrée pour copier
+Minuteur
+Disque
+Temps CPU
+Mémoire maximale
+Programme
+Règle
+En cours
+Éditeur
+Démarre par
+État
+Utilisateur
+Processus
+Threads
+Handles
+Description
+Démarrage
+{0},{1} %
+{0},{1} Gbps
+{0},{1} Mbps
+{0},{1} Kbps
+{0},{1}{2} GHz
+Utilisation
+Durée active
+Vitesse de base
+Cœurs
+Processeurs logiques
+Utilisée
+Disponible
+Validée
+En cache
+Réserve paginée
+Rés. non paginée
+{0} sur {1} ({2})
+Disque {0} ({1})
+Disque {0}
+Temps d’activité
+Lecture
+Écriture
+Réception
+Envoi
+Vitesse de liaison
+GPU {0}
+0 Mo/s
+Processus en arrière-plan
+Processus Windows
+Suspendu
+En cours
+Dossier Démarrage
+Appli du Store
+Registre
+Activé
+Désactivé
+Change
+basse
+inférieure à la normale
+normale
+supérieure à la normale
+haute
+Priorité toujours {0}
+Toujours en mode efficacité
+Seulement la moitié des cœurs
+{0} au-delà de {1} du processeur pendant {2} s
+Baisser la priorité
+M’avertir
+{0} derniers jours
+Supprimer la règle
+Désactiver
+Fin de tâche
+Activer
+{0}. Les règles agissent tant que Bloody Smooth tourne
+Règle supprimée : {0}
+Règle ajoutée : {0}, {1}
+7 derniers jours
+30 derniers jours
+Windows n’a pas permis d’arrêter tout {0}
+Windows a besoin de {0}, il n’a donc pas été arrêté
+Impossible de changer cela
+Windows le change en administrateur
+Impossible de changer {0}
+Ouvrir l’emplacement du fichier
+Oublier ce programme
+Oublier tous les programmes
+Règle changée : {0}, priorité toujours {1}
+Windows ne l’a pas permis
+La priorité vaut jusqu’à la fin de {0}
+{0} a été laissé, car il ne doit pas être figé
+{0} continue
+{0} est figé jusqu’à ce que vous choisissiez Reprendre
+{0} tourne de nouveau comme d’habitude
+Cela vaut jusqu’à la fin de {0}
+La ligne de commande est dans le presse-papiers
+Windows ne donne pas la ligne de commande de {0}
+Arrêter avec tout ce qu’il a lancé
+Priorité
+Basse
+Inférieure à la normale
+Supérieure à la normale
+Haute
+Toujours garder cette priorité
+Règles
+Baisser la priorité au-delà de 25 % du processeur pendant 60 s
+M’avertir au-delà de 25 % du processeur pendant 60 s
+Toujours la moitié des cœurs seulement
+Mode efficacité
+La moitié des cœurs seulement
+Reprendre
+Suspendre
+Copier la ligne de commande
+Chercher sur le Web
+Utilisateurs
+Débit
+Mémoire utilisée
+60 secondes
+Un instant…
+Pas encore de règles. Un clic droit sur un processus les propose.
+Encore rien. La liste se remplit tant que Bloody Smooth tourne.
+L’historique est désactivé. Paramètres, Confidentialité l’active.
+Rien ne porte ce nom
+{0} processus¦{0} processus
+Tapez pour chercher
+{0} appli¦{0} applis
+{0} utilisateur¦{0} utilisateurs
+{0} programme¦{0} programmes
+{0} règle¦{0} règles
+{0} service¦{0} services
+{0} ligne¦{0} lignes
+, trié
+{0} fenêtre¦{0} fenêtres
+Aucune fenêtre ouverte
+{0} %
+Occupé
+Lecteur USB
+Disque local
+Actif
+Déconnecté
+Manuel
+Sons
+Son du minuteur
+ddd d
+{0} {1} {2}
+janv
+févr
+mars
+avr
+mai
+juin
+juil
+août
+sept
+oct
+nov
+déc
+Archive
+lundi
+mardi
+mercredi
+jeudi
+vendredi
+samedi
+dimanche
+janvier
+février
+mars
+avril
+mai
+juin
+juillet
+août
+septembre
+octobre
+novembre
+décembre
+Janvier
+Février
+Mars
+Avril
+Mai
+Juin
+Juillet
+Août
+Septembre
+Octobre
+Novembre
+Décembre
+demain
+aujourd’hui
+Paramètres
+{0}/s
+Arrêté
+Au démarrage
+Trier
+Fichiers épinglés
+Mis à jour vers la version {0}
+GitHub est interrogé sur les nouvelles versions, sans rien sur vous. Cela se désactive sous À propos.
+Mise à jour automatique
+Cherche une nouvelle version toutes les six heures et l’installe en votre absence
+Recherche d’une nouvelle version…
+Vous avez la dernière version
+La version {0} est prête
+La nouvelle version était endommagée et a été supprimée
+Impossible d’écrire dans le dossier du programme
+La version {0} n’a pas démarré, l’ancienne est donc restée
+Nouvelle version
+Installer
+Vérifier

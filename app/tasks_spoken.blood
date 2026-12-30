@@ -1,0 +1,91 @@
+/// What a screen reader is told about the task manager. It follows the same measures as the painting.
+namespace smooth.tasks
+
+fn tag(mut v: Vec<smooth.Said>, id: i32, role: u32, state: u32, x: i32, y: i32, w: i32, h: i32, name: str) {
+    v.push(smooth.Said { id: id, role: role, state: state, x: x, y: y, w: w, h: h, name: name.clone() })
+}
+fn only_if(on: bool, state: u32) -> u32 { if on { state } else { 0 } }
+
+pub fn foot(s: State) -> str {
+    if !s.note.is_empty() { return s.note.clone() }
+    if s.page == PROCESSES || s.page == DETAILS { return smooth.tr("{0} processes", ["${s.count}"]) }
+    smooth.tr("{0} lines", ["${s.rows.len()}"])
+}
+
+pub fn spoken(s: State) -> Vec<smooth.Said> {
+    let v: Vec<smooth.Said> = []
+    let at = picked_row(s)
+    let bare = at < 0 && (s.page != PERFORMANCE || s.meters.is_empty())
+    for i in 0i32..PAGES {
+        let on = s.page == i
+        tag(mut v, 10 + i, smooth.AS_TAB, only_if(on, smooth.IS_ON) | only_if(on && bare, smooth.IS_HERE), 8, 12 + i * 44, RAIL - 16, 44, page_name(i))
+        let k = v.len() - 1
+        v[k].at = i + 1
+        v[k].of = PAGES
+    }
+    if s.page == PERFORMANCE { say_meters(s, mut v); return move v }
+    let left = std.num.max<i32>(RAIL + 190, s.w - 420)
+    tag(mut v, 20, smooth.AS_EDIT, 0, left, 14, s.w - 148 - left, 32, smooth.t("Type to search"))
+    let k = v.len() - 1
+    v[k].value = s.query.clone()
+    if s.page != USERS { tag(mut v, 21, smooth.AS_BUTTON, only_if(s.page != HISTORY && at < 0, smooth.IS_OFF), s.w - 132, 14, 116, 32, action(s)) }
+    let e = edges(s)
+    let c = columns(s.page)
+    let p = s.page.to_u64()
+    for i in 0..c.len() {
+        let whole = if s.page != PROCESSES { "" } else if i == 1 { ", ${smooth.pct("${s.cpu / 10}")}" } else if i == 2 { ", ${smooth.pct("${s.mem.0 / 1024 * 100 / (s.mem.1 / 1024 + 1)}")}" } else { "" }
+        tag(mut v, 30 + i.to_i32(), smooth.AS_HEADER, 0, e[i].0, TITLE, e[i].1, HEADS, "${c[i].0}${whole}${if s.by[p] == i.to_i32() { smooth.t(", sorted") } else { "" }}")
+    }
+    tag(mut v, 50, smooth.AS_LIST, 0, RAIL, LIST, s.w - RAIL, list_height(s), if s.rows.is_empty() { nothing(s) } else { page_name(s.page) })
+    let n = s.rows.len().to_i32()
+    let end = std.num.min<i32>((s.top + list_height(s)) / ROW + 1, n)
+    for i in s.top / ROW..end { say_row(s, mut v, i, c, at) }
+    // The marked line is told of even where it is scrolled away.
+    if at >= 0 && (at < s.top / ROW || at >= end) { say_row(s, mut v, at, c, at) }
+    tag(mut v, 60, smooth.AS_TEXT, only_if(!s.note.is_empty(), smooth.IS_LIVE), RAIL, s.h - FOOT, s.w - RAIL, FOOT, foot(s))
+    move v
+}
+
+fn say_row(s: State, mut v: Vec<smooth.Said>, i: i32, c: Vec<(str, i32, bool)>, at: i32) {
+    let r = s.rows[i.to_u64()]
+    let parts: Vec<str> = [r.cells[0].clone()]
+    for k in 1..r.cells.len() { if !r.cells[k].is_empty() && k < c.len() { parts.push("${c[k].0} ${r.cells[k]}") } }
+    let y = std.num.max<i32>(LIST + i * ROW - s.top, LIST)
+    let end = std.num.min<i32>(LIST + (i + 1) * ROW - s.top, s.h - FOOT)
+    let away = only_if(end - y < 6, smooth.IS_AWAY)
+    let state = if r.unfolded == 1 { smooth.IS_OPEN } else if r.unfolded == 0 { smooth.IS_SHUT } else { 0 }
+    let on = at == i
+    tag(mut v, 1000 + i, if r.look == .Head { smooth.AS_TEXT } else { smooth.AS_ITEM }, smooth.IS_IN | away | state | only_if(on, smooth.IS_ON | smooth.IS_HERE), RAIL + 8, y, s.w - RAIL - 26, std.num.max<i32>(end - y, 0), std.text.join(parts, ", "))
+    let k = v.len() - 1
+    v[k].key = r.key.clone()
+    v[k].at = i + 1
+    v[k].of = s.rows.len().to_i32()
+}
+
+fn say_meters(s: State, mut v: Vec<smooth.Said>) {
+    let n = s.meters.len().to_i32()
+    for i in 0i32..n {
+        let m = s.meters[i.to_u64()]
+        let on = s.meter == i
+        let y = std.num.max<i32>(TITLE + 6 - s.side_top + i * METER, TITLE)
+        let h = std.num.min<i32>(TITLE + 6 - s.side_top + (i + 1) * METER, s.h) - y
+        tag(mut v, 100 + i, smooth.AS_RADIO, only_if(h < 6, smooth.IS_AWAY) | only_if(on, smooth.IS_ON | smooth.IS_HERE), RAIL + 8, y, METERS - 16, std.num.max<i32>(h, 0), "${m.name}, ${m.line}${if m.second.is_empty() { "" } else { ", ${m.second}" }}")
+        let k = v.len() - 1
+        v[k].at = i + 1
+        v[k].of = n
+    }
+    if s.meter < 0 || s.meter >= n { return }
+    let m = s.meters[s.meter.to_u64()]
+    let x = RAIL + METERS + 24
+    let w = s.w - x - 24
+    let top = std.num.max<i32>(s.h - 28 - (m.facts.len().to_i32() + 2) / 3 * 50, TITLE)
+    tag(mut v, 200, smooth.AS_TEXT, 0, x, TITLE + 10, w, 40, "${m.name}, ${m.about}")
+    for i in 0..m.facts.len() {
+        let k = i.to_i32()
+        tag(mut v, 201 + k, smooth.AS_TEXT, 0, x + k % 3 * (w / 3), top + k / 3 * 50, w / 3 - 8, 44, "${m.facts[i].0}, ${m.facts[i].1}")
+    }
+}
+fn see(mut s: State, id: i32) needs { smooth.Layer } {
+    let i = id - 1000
+    if i >= 0 && i < s.rows.len().to_i32() { let y = i * ROW - list_height(s) / 2; scroll_to(mut s, y) }
+}

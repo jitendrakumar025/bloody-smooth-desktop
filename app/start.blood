@@ -1,0 +1,606 @@
+/// Start: the apps, what was opened lately, and one field that finds apps, settings, files, sums and the web.
+/// It grows out of the bar, in the same window. `start_draw.blood` puts it on the screen.
+namespace smooth.bar
+
+@derive(Copy, Eq)
+pub enum Kind { App, File, Setting, Tool, Sum, Web, Timer }
+
+/// Something Start can open. `key` is the program, path, address or result that belongs to it.
+pub struct Entry { kind: Kind, key: str, name: str }
+
+/// An entry with its place in the panel, below the search field and before scrolling.
+pub struct Item {
+    entry: Entry
+    x: i32
+    y: i32
+    w: i32
+    h: i32
+    /// A tile has its name below the icon, a row beside it.
+    tile: bool
+}
+
+pub struct Start {
+    /// From the settings: what is left out, and what searches the web.
+    no_recent: bool = false
+    no_apps: bool = false
+    web: i32 = 0
+    open: bool = false
+    query: str = ""
+    apps: Vec<Entry> = []
+    recent: Vec<Entry> = []
+    /// The pages of the settings and the tools that this Windows has, with other words for them.
+    pages: Vec<(str, str, str)> = []
+    tools: Vec<(str, str, str)> = []
+    items: Vec<Item> = []
+    headers: Vec<(i32, str)> = []
+    /// The height of all items together.
+    tall: i32 = 0
+    scroll: i32 = 0
+    /// The item that Enter opens, or NONE.
+    picked: i32 = -1
+    /// The button at the bottom under the pointer: 1 settings, 2 lock, 3 power.
+    button: i32 = 0
+}
+
+// ---- Finding ----
+
+/// The pages of the Windows settings that people look for, with other words for them.
+pub fn settings() -> Vec<(str, str, str)> {
+    [(smooth.t("Display settings"), "display", "screen brightness resolution scale night light"),
+     (smooth.t("Sound settings"), "sound", "audio volume speaker microphone"),
+     (smooth.t("Bluetooth and devices"), "bluetooth", "headphones mouse keyboard"),
+     (smooth.t("Wi-Fi settings"), "network-wifi", "wifi wireless internet"),
+     (smooth.t("Network and internet"), "network-status", "ethernet lan"),
+     (smooth.t("VPN settings"), "network-vpn", "vpn"),
+     (smooth.t("Personalization"), "personalization", "theme desktop"),
+     (smooth.t("Background"), "personalization-background", "wallpaper picture"),
+     (smooth.t("Bloody Smooth settings"), "own:settings", "options theme dark light accent bar shortcuts"),
+     (smooth.t("Colors"), "colors", "colours dark light accent"),
+     (smooth.t("Lock screen settings"), "lockscreen", "lock"),
+     (smooth.t("Installed apps"), "appsfeatures", "uninstall remove programs"),
+     (smooth.t("Default apps"), "defaultapps", "browser open with"),
+     (smooth.t("Startup apps"), "startupapps", "autostart boot"),
+     (smooth.t("Power and battery"), "powersleep", "sleep energy"),
+     (smooth.t("Storage"), "storagesense", "disk space clean"),
+     (smooth.t("Notifications settings"), "notifications", "focus do not disturb"),
+     (smooth.t("Date and time"), "dateandtime", "clock zone"),
+     (smooth.t("Language and region"), "regionlanguage", "keyboard"),
+     ("Windows Update", "windowsupdate", "updates"),
+     (smooth.t("Printers and scanners"), "printers", "print"),
+     (smooth.t("Mouse settings"), "mousetouchpad", "pointer cursor"),
+     (smooth.t("Touchpad"), "devices-touchpad", "gestures"),
+     (smooth.t("Accounts"), "yourinfo", "user email"),
+     (smooth.t("Sign-in options"), "signinoptions", "password pin fingerprint"),
+     (smooth.t("Accessibility"), "easeofaccess", "zoom narrator text size"),
+     (smooth.t("Privacy and security"), "privacy", "permissions"),
+     (smooth.t("About this PC"), "about", "version name specifications")]
+}
+
+/// How well a name answers what was typed, from 0 for not at all.
+pub fn score(name: str, query: str) -> u32 {
+    let n = lower(name)
+    let q = lower(query)
+    if q.is_empty() { return 0 }
+    if n == q { return 100 }
+    if n.starts_with(q) { return 90 }
+    if " ${n}".contains(" ${q}") { return 70 }
+    if initials(n).starts_with(q) && q.len() > 1 { return 60 }
+    let all = true
+    for w in q.split(" ") { if !w.is_empty() && !n.contains(w) { all = false } }
+    if all { if q.contains(" ") { 50 } else { 30 } } else { 0 }
+}
+
+/// "vsc" for "visual studio code".
+fn initials(name: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for w in name.split(" ") { if !w.is_empty() && w.byte(0) < 128 { out.push_byte(w.byte(0)) } }
+    out.to_str() ?? ""
+}
+
+/// The best `count` of these entries for what was typed. Entries that are equally good keep their order.
+pub fn best(all: Vec<Entry>, query: str, count: u64) -> Vec<Entry> {
+    let found: Vec<(u32, u64)> = []
+    for i in 0..all.len() {
+        let v = score(all[i].name, query)
+        if v > 0 { found.push((v, i)) }
+    }
+    let out: Vec<Entry> = []
+    while out.len() < count && !found.is_empty() {
+        let top: u64 = 0
+        for i in 1..found.len() { if found[i].0 > found[top].0 { top = i } }
+        let (_, at) = found.remove(top) ?? break
+        out.push(all[at].clone())
+    }
+    move out
+}
+
+pub fn find_settings(all: Vec<(str, str, str)>, query: str) -> Vec<Entry> {
+    let named: Vec<Entry> = []
+    let other: Vec<Entry> = []
+    for s in all {
+        let e = Entry { kind: .Setting, key: if s.1.starts_with("own:") { s.1.clone() } else { "ms-settings:${s.1}" }, name: s.0.clone() }
+        if score(s.0, query) > 0 { named.push(move e) } else if query.len() > 2 && score(s.2, query) >= 70 { other.push(move e) }
+    }
+    for e in best(named, query, 2) { other.push(e.clone()) }
+    move other
+}
+
+/// The tools of Windows: name, program in a folder of Windows, and other words for it.
+pub fn tools() -> Vec<(str, str, str)> {
+    [(smooth.t("Command Prompt"), "cmd.exe", "cmd console terminal"),
+     (smooth.t("Computer Management"), "compmgmt.msc", "compmgmt"),
+     (smooth.t("Control Panel"), "control.exe", "control"),
+     (smooth.t("Device Manager"), "devmgmt.msc", "devmgmt drivers hardware"),
+     (smooth.t("DirectX Diagnostic Tool"), "dxdiag.exe", "dxdiag graphics"),
+     (smooth.t("Disk Cleanup"), "cleanmgr.exe", "cleanmgr"),
+     (smooth.t("Disk Management"), "diskmgmt.msc", "diskmgmt partitions"),
+     (smooth.t("Environment Variables"), "rundll32.exe sysdm.cpl,EditEnvironmentVariables", "path variables"),
+     (smooth.t("Event Viewer"), "eventvwr.msc", "eventvwr logs"),
+     (smooth.t("Group Policy Editor"), "gpedit.msc", "gpedit policies"),
+     (smooth.t("Local Security Policy"), "secpol.msc", "secpol"),
+     (smooth.t("Network Connections"), "ncpa.cpl", "ncpa adapters"),
+     (smooth.t("Optimise Drives"), "dfrgui.exe", "defragment optimize"),
+     (smooth.t("Performance Monitor"), "perfmon.msc", "perfmon"),
+     (smooth.t("Power Options"), "powercfg.cpl", "powercfg plan"),
+     (smooth.t("Programs and Features"), "appwiz.cpl", "appwiz uninstall"),
+     (smooth.t("Registry Editor"), "regedit.exe", "regedit"),
+     (smooth.t("Resource Monitor"), "resmon.exe", "resmon"),
+     (smooth.t("Run"), "shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}", "dialog"),
+     (smooth.t("Services"), "services.msc", "service"),
+     (smooth.t("Sound Devices"), "mmsys.cpl", "mmsys playback recording"),
+     (smooth.t("System Configuration"), "msconfig.exe", "msconfig safe boot"),
+     (smooth.t("System Information"), "msinfo32.exe", "msinfo"),
+     (smooth.t("System Properties"), "sysdm.cpl", "sysdm advanced"),
+     (smooth.t("Task Scheduler"), "taskschd.msc", "taskschd"),
+     (smooth.t("Windows Firewall"), "wf.msc", "defender"),
+     ("Windows PowerShell", "WindowsPowerShell\\v1.0\\powershell.exe", "terminal console"),
+     (smooth.t("Windows Version"), "winver.exe", "winver")]
+}
+
+/// The tools that fit. One that is among the apps found already is left out.
+pub fn find_tools(all: Vec<(str, str, str)>, query: str, found: Vec<Entry>) -> Vec<Entry> {
+    let named: Vec<Entry> = []
+    let other: Vec<Entry> = []
+    for t in all {
+        let there = false
+        for f in found { if lower(f.name) == lower(t.0) { there = true } }
+        if there { continue }
+        let e = Entry { kind: .Tool, key: t.1.clone(), name: t.0.clone() }
+        if score(t.0, query) > 0 { named.push(move e) } else if query.len() > 2 && score(t.2, query) >= 70 { other.push(move e) }
+    }
+    for e in best(named, query, 3) { other.push(e.clone()) }
+    move other
+}
+
+/// Gives a page or a tool the name it has on the screen. The English one becomes one of its other words.
+fn in_words(t: (str, str, str)) -> (str, str, str) needs { smooth.Layer } { let name = smooth.real(t.0); let english = smooth.plain(t.0); (name.clone(), t.1.clone(), if name == english { t.2.clone() } else { "${t.2} ${english}" }) }
+
+/// Sees once which tools this Windows has.
+fn know_tools(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    if !s.start.tools.is_empty() { return }
+    for t in tools() { if smooth.Shell.tool_there(std.bytes.of_str(t.1)) == 1 { s.start.tools.push(in_words(t)) } }
+    s.start.pages = []
+    for t in settings() { s.start.pages.push(in_words(t)) }
+}
+
+/// What `yt lo-fi` and its like stand for.
+pub fn word(query: str) -> Option<Entry> {
+    let cut = query.find(" ") ?? return .None
+    let first: str = lower(query[0..cut].clone())
+    let rest: str = query[cut + 1..query.len()].trim().clone()
+    if rest.is_empty() { return .None }
+    let q = encode(rest)
+    if first == "yt" { .Some(Entry { kind: .Web, key: "https://www.youtube.com/results?search_query=${q}", name: smooth.tr("Search {0} for {1}", ["YouTube", rest.clone()]) }) }
+    else if first == "gh" { .Some(Entry { kind: .Web, key: "https://github.com/search?q=${q}", name: smooth.tr("Search {0} for {1}", ["GitHub", rest.clone()]) }) }
+    else if first == "timer" {
+        let n = number(rest.replace(" min", ""))
+        if n >= 1 && n <= 600 { .Some(Entry { kind: .Timer, key: "${n}", name: smooth.tr("Start a timer for {0} min", ["${n}"]) }) } else { .None }
+    }
+    else { .None }
+}
+
+/// Text as a part of a web address.
+pub fn encode(s: str) -> str {
+    let hex = "0123456789ABCDEF"
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '.' || b == '_' { out.push_byte(b) }
+        else if b == ' ' { out.push_byte('+') }
+        else { out.push_byte('%'); out.push_byte(hex.byte((b / 16).to_u64())); out.push_byte(hex.byte((b % 16).to_u64())) }
+    }
+    out.to_str() ?? ""
+}
+
+// ---- Sums ----
+
+struct Sum { s: str, at: u64 = 0, bad: bool = false, signs: u32 = 0 }
+
+fn peek_at(c: Sum) -> u8 { if c.at < c.s.len() { c.s.byte(c.at) } else { 0u8 } }
+
+fn term(mut c: Sum, level: u32) -> f64 {
+    if level == 3 { return atom(mut c) }
+    let v = term(mut c, level + 1)
+    loop {
+        let b = peek_at(c)
+        let mine = if level == 0 { b == '+' || b == '-' } else if level == 1 { b == '*' || b == '/' } else { b == '^' }
+        if !mine || c.bad { return v }
+        c.at += 1
+        c.signs += 1
+        // A power belongs to the right first: 2^3^2 is 2^9.
+        let w = term(mut c, if level == 2 { 2 } else { level + 1 })
+        if b == '+' { v = v + w } else if b == '-' { v = v - w } else if b == '*' { v = v * w }
+        else if b == '/' { if w == 0.0 { c.bad = true } else { v = v / w } }
+        else {
+            let n = w.to_i64()
+            if n < 0 || n > 400 || n.to_f64() != w { c.bad = true; return 0.0 }
+            let p: f64 = 1.0
+            for _ in 0..n { p = p * v }
+            v = p
+        }
+    }
+}
+
+fn atom(mut c: Sum) -> f64 {
+    let b = peek_at(c)
+    let v: f64 = 0.0
+    if b == '-' { c.at += 1; return 0.0 - term(mut c, 2) }
+    if b == '(' {
+        c.at += 1
+        v = term(mut c, 0)
+        if peek_at(c) == ')' { c.at += 1 } else { c.bad = true }
+    } else {
+        let from = c.at
+        while (peek_at(c) >= '0' && peek_at(c) <= '9') || peek_at(c) == '.' { c.at += 1 }
+        let digits: str = c.s[from..c.at].clone()
+        if digits.is_empty() { c.bad = true; return 0.0 }
+        v = std.num.parse_f64(digits) ?? { c.bad = true; 0.0 }
+    }
+    if peek_at(c) == '%' { c.at += 1; c.signs += 1; v = v / 100.0 }
+    v
+}
+
+/// The result of "12 * (3 + 4)", or None when it is not a sum.
+pub fn sum(text: str) -> Option<str> {
+    if text.len() > 200 { return .None }
+    let c = Sum { s: text.replace(" ", "").replace(",", "") }
+    let v = term(mut c, 0)
+    if c.bad || c.signs == 0 || c.at != c.s.len() { return .None }
+    let minus = v < 0.0
+    let a: f64 = if minus { 0.0 - v } else { v }
+    if !(a < 1000000000000.0) { return .None }
+    // Eight places after the point, without zeros at the end.
+    let whole = a.to_u64()
+    let part = ((a - whole.to_f64()) * 100000000.0 + 0.5).to_u64()
+    if part >= 100000000 { whole += 1; part = 0 }
+    let out = "${whole}"
+    if part > 0 {
+        let tail = "${part + 100000000}"
+        let end = tail.len()
+        while tail.byte(end - 1) == '0' { end -= 1 }
+        let digits: str = tail[1..end].clone()
+        out = "${out}.${digits}"
+    }
+    if minus && out != "0" { out = "-${out}" }
+    .Some(out)
+}
+
+// ---- What is in the panel ----
+
+const PANEL: i32 = 640
+const HEAD: i32 = 72
+const FOOT: i32 = 72
+const TILE: i32 = 92
+const ROW: i32 = 48
+
+fn tiles(mut t: Start, title: str, all: Vec<Entry>, y: i32) -> i32 {
+    t.headers.push((y + 21, title.clone()))
+    for i in 0..all.len() {
+        let k = i.to_i32()
+        t.items.push(Item { entry: all[i].clone(), x: 17 + k % 6 * 101, y: y + 37 + k / 6 * TILE, w: 100, h: 88, tile: true })
+    }
+    y + 32 + (all.len().to_i32() + 5) / 6 * TILE
+}
+
+/// All that answers a query, the best first: sums, words with a meaning, up to `most` apps, settings, files, the web.
+pub fn answers(apps: Vec<Entry>, pages: Vec<(str, str, str)>, tools: Vec<(str, str, str)>, query: str, files: Vec<Entry>, most: u64, web: i32) -> Vec<Entry> {
+    let found: Vec<Entry> = []
+    if sum(query) is .Some(r) { found.push(Entry { kind: .Sum, key: r.clone(), name: "= ${r}" }) }
+    if word(query) is .Some(e) { found.push(e.clone()) }
+    for e in best(apps, query, most) { found.push(e.clone()) }
+    for e in find_settings(pages, query) { if found.len() < most + 3 { found.push(e.clone()) } }
+    let fit = find_tools(tools, query, found)
+    for e in fit { if found.len() < most + 5 { found.push(e.clone()) } }
+    for e in files { found.push(e.clone()) }
+    found.push(Entry { kind: .Web, key: "${web_start(web)}${encode(query)}", name: smooth.tr("Search the web for {0}", ["${query}"]) })
+    move found
+}
+
+fn web_start(web: i32) -> str { ["https://www.google.com/search?q=", "https://duckduckgo.com/?q=", "https://www.bing.com/search?q=", "https://search.brave.com/search?q="][web.to_u64()].clone() }
+
+/// Fills the panel: pinned, recent and all apps, or what answers the query.
+pub fn fill_start(mut t: Start, pinned: Vec<Entry>, files: Vec<Entry>) {
+    t.items = []
+    t.headers = []
+    t.scroll = 0
+    t.picked = NONE
+    let y: i32 = 0
+    if t.query.trim().is_empty() {
+        if !pinned.is_empty() { y = tiles(mut t, smooth.t("Pinned"), pinned, y) }
+        if !t.recent.is_empty() && !t.no_recent {
+            t.headers.push((y + 21, smooth.t("Recent")))
+            for i in 0..t.recent.len() {
+                let k = i.to_i32()
+                t.items.push(Item { entry: t.recent[i].clone(), x: 17 + k % 2 * 304, y: y + 38 + k / 2 * ROW, w: 302, h: ROW, tile: false })
+            }
+            y += 34 + (t.recent.len().to_i32() + 1) / 2 * ROW
+        }
+        if !t.apps.is_empty() && !t.no_apps {
+            let apps = t.apps.clone()
+            y = tiles(mut t, smooth.t("All apps"), apps, y)
+        }
+        t.tall = y + 8
+        return
+    }
+    let query: str = t.query.trim().clone()
+    let found = answers(t.apps, t.pages, t.tools, query, files, 6, t.web)
+    for i in 0..found.len() {
+        t.items.push(Item { entry: found[i].clone(), x: 17, y: 4 + i.to_i32() * ROW, w: 606, h: ROW, tile: false })
+    }
+    t.tall = 8 + found.len().to_i32() * ROW
+    t.picked = 0
+}
+
+/// The item next to the picked one in a direction, by where they are.
+pub fn step(t: Start, dx: i32, dy: i32) -> i32 {
+    if t.items.is_empty() { return NONE }
+    if t.picked < 0 { return 0 }
+    let from = t.items[t.picked.to_u64()]
+    let cx = from.x + from.w / 2
+    let cy = from.y + from.h / 2
+    let best_one = t.picked
+    let least: i32 = 2000000000
+    for i in 0..t.items.len() {
+        let to = t.items[i]
+        let ax = to.x + to.w / 2 - cx
+        let ay = to.y + to.h / 2 - cy
+        let ahead = ax * dx + ay * dy
+        let aside = if dx != 0 { ay } else { ax }
+        if ahead <= 0 || (dx != 0 && aside != 0) { continue }
+        let far = ahead * 4 + if aside < 0 { 0 - aside } else { aside }
+        if far < least { least = far; best_one = i.to_i32() }
+    }
+    best_one
+}
+
+fn keep_in_view(mut t: Start, view: i32) {
+    if t.picked < 0 { return }
+    let i = t.items[t.picked.to_u64()]
+    let top = if t.picked == 0 { 0 } else { i.y - 4 }
+    if top < t.scroll { t.scroll = top }
+    if i.y + i.h + 4 > t.scroll + view { t.scroll = i.y + i.h + 4 - view }
+}
+
+// ---- Opening, closing and typing ----
+
+fn pinned_entries(s: State) -> Vec<Entry> {
+    let all: Vec<Entry> = []
+    for a in s.apps { if a.pinned { all.push(Entry { kind: .App, key: a.start.clone(), name: app_name(a) }) } }
+    move all
+}
+
+/// The name of a pinned app: that of its shortcut.
+pub fn app_name(a: App) -> str {
+    if a.key == "explorer" { return smooth.t("File Explorer") }
+    let parts = a.start.split("\\")
+    let last: str = parts[parts.len() - 1].clone()
+    if last.len() > 4 && (last.ends_with(".lnk") || last.ends_with(".exe")) { last[0..last.len() - 4].clone() } else { last }
+}
+
+fn parse_entries(text: str, mark: str, kind: Kind) -> Vec<Entry> {
+    let all: Vec<Entry> = []
+    for l in text.lines() {
+        let f = l.split("\t")
+        if f.len() == 3 && f[0] == mark { all.push(Entry { kind: kind, key: f[1].clone(), name: f[2].clone() }) }
+    }
+    move all
+}
+
+/// The user's own files that fit the query best.
+fn find_files(s: State, query: str, most: u64) -> Vec<Entry> needs { smooth.Shell } {
+    let files: Vec<Entry> = []
+    if query.len() < 2 || !smooth.prefs.on(s.prefs, smooth.prefs.FILES) { return move files }
+    let buf = Vec.filled<u8>(16384, 0u8)
+    let n = smooth.Shell.find_files(std.bytes.of_str(query), mut buf.items.slice_mut(0, 16384))
+    let text = text_of(buf, n)
+    for l in text.lines() {
+        let f = l.split("\t")
+        if f.len() == 2 && files.len() < most { files.push(Entry { kind: .File, key: f[0].clone(), name: f[1].clone() }) }
+    }
+    move files
+}
+
+fn search(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    let query: str = s.start.query.trim().clone()
+    let files = find_files(s, query, 6)
+    let pinned = pinned_entries(s)
+    fill_start(mut s.start, pinned, files)
+    smooth.Layer.repaint(0, s.lay.tall)
+}
+
+fn fetch(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    let buf = Vec.filled<u8>(400000, 0u8)
+    let n = smooth.Shell.gathered(mut buf.items.slice_mut(0, 400000))
+    if n == 0 { return }
+    let text = text_of(buf, n)
+    s.start.apps = parse_entries(text, "a", .App)
+    s.start.recent = parse_entries(text, "r", .File)
+    // What Start shows first is made ready, so that it opens complete.
+    for i in 0..s.start.recent.len() { smooth.Shell.icon_ahead(std.bytes.of_str(s.start.recent[i].key)) }
+    for a in s.apps { if a.pinned { smooth.Shell.icon_ahead(std.bytes.of_str(a.start)) } }
+    for i in 0..std.num.min<u64>(s.start.apps.len(), 18) { smooth.Shell.icon_ahead(std.bytes.of_str(s.start.apps[i].key)) }
+    if s.seek.open && !s.seek.query.is_empty() {
+        let picked = s.seek.picked
+        seek_now(mut s)
+        if picked < s.seek.answers.len().to_i32() { s.seek.picked = picked }
+    }
+    if s.start.open {
+        // What is on the screen stays where it is.
+        let scroll = s.start.scroll
+        let picked = s.start.picked
+        search(mut s)
+        if picked < s.start.items.len().to_i32() { s.start.scroll = scroll; s.start.picked = picked }
+    }
+}
+
+fn open_start(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    close_home(mut s, false)
+    s.start.open = true
+    s.start.query = ""
+    s.start.button = 0
+    s.hot = .Nothing
+    smooth.Shell.peek_hide(1)
+    smooth.Layer.focus(1)
+    know_tools(mut s)
+    let pinned = pinned_entries(s)
+    fill_start(mut s.start, pinned, [])
+    arrange(mut s)
+    smooth.Shell.gather(1)
+}
+
+/// Closes Start. With `back`, the window that was used before gets the keyboard again.
+fn close_start(mut s: State, back: bool) needs { smooth.Shell, smooth.Layer } {
+    if !s.start.open { return }
+    s.start.open = false
+    s.start.items = []
+    s.start.headers = []
+    s.hot = .Nothing
+    if back { smooth.Layer.focus(0) }
+    smooth.Shell.files_forget()
+    smooth.Shell.icons_forget()
+    arrange(mut s)
+}
+
+fn open_entry(mut s: State, i: u64, admin: bool) needs { smooth.Shell, smooth.Win, smooth.Files, smooth.Layer } {
+    let e = s.start.items[i].entry.clone()
+    let back = use_entry(mut s, e, admin)
+    close_start(mut s, back)
+    if s.sets.soon { open_sets(mut s, 0) }
+}
+
+/// Whether an entry is a program, which can also be started as administrator.
+pub fn is_program(e: Entry) -> bool {
+    match e.kind { .App => e.key != "explorer", .File => smooth.folder.may_admin(e.key), .Tool => true, _ => false }
+}
+
+/// Does what an entry stands for, with `admin` as administrator if it is a program. Returns whether the window that was
+/// used before should have the keyboard again.
+fn use_entry(mut s: State, e: Entry, admin: bool) -> bool needs { smooth.Shell, smooth.Win, smooth.Files, smooth.Layer } {
+    if admin && is_program(e) {
+        if e.kind == .Tool { smooth.Files.tool_admin(std.bytes.of_str(e.key)) } else { smooth.Files.admin(0, std.bytes.of_str(e.key)) }
+        return false
+    }
+    if e.kind == .Sum { smooth.Files.put_text(std.bytes.of_str(e.key)); return true }
+    if e.kind == .Timer { start_timer(mut s, number(e.key), false); return true }
+    if e.kind == .Tool { smooth.Shell.tool(std.bytes.of_str(e.key)); return false }
+    if e.key == "own:settings" { s.sets.soon = true; return false }
+    if e.key == "explorer" { smooth.Win.files(0) } else { smooth.Shell.launch(std.bytes.of_str(e.key)) }
+    false
+}
+
+fn view_height(s: State) -> i32 { s.lay.panel_h - HEAD - FOOT }
+
+fn scroll_by(mut s: State, by: i32) needs { smooth.Layer } {
+    let most = std.num.max<i32>(s.start.tall - view_height(s), 0)
+    s.start.scroll = std.num.clamp<i32>(s.start.scroll + by, 0, most)
+    smooth.Layer.repaint(0, s.lay.panel_h)
+}
+
+fn start_key(mut s: State, code: i32, how: i32) needs { smooth.Shell, smooth.Win, smooth.Files, smooth.Layer } {
+    if code == 27 {
+        if s.start.query.is_empty() { close_start(mut s, true) } else { s.start.query = ""; search(mut s) }
+        return
+    }
+    if code == 13 { if s.start.picked >= 0 { open_entry(mut s, s.start.picked.to_u64(), how & smooth.CTRL != 0) }; return }
+    if code == 8 {
+        if s.start.query.is_empty() { return }
+        if how & smooth.CTRL != 0 { s.start.query = "" } else {
+            let end = s.start.query.floor_char_boundary(s.start.query.len() - 1)
+            let left: str = s.start.query[0..end].clone()
+            s.start.query = left
+        }
+        search(mut s)
+        return
+    }
+    if code == 'V' && how & smooth.CTRL != 0 {
+        let buf = Vec.filled<u8>(600, 0u8)
+        let n = smooth.Shell.clip_text(mut buf.items.slice_mut(0, 600))
+        let text = text_of(buf, n)
+        let lines = text.lines()
+        if !lines.is_empty() { s.start.query = "${s.start.query}${lines[0]}"; search(mut s) }
+        return
+    }
+    if code == 33 || code == 34 { scroll_by(mut s, if code == 34 { view_height(s) } else { 0 - view_height(s) }); return }
+    let to = if code == 40 { step(s.start, 0, 1) } else if code == 38 { step(s.start, 0, -1) } else if code == 39 { step(s.start, 1, 0) } else if code == 37 { step(s.start, -1, 0) } else { return }
+    s.start.picked = to
+    keep_in_view(mut s.start, view_height(s))
+    smooth.Layer.repaint(0, s.lay.panel_h)
+}
+
+/// A character as text.
+pub fn char(code: u32) -> str {
+    let out = std.bytes.Bytes.new()
+    if code < 0x80 { out.push_byte(code.to_u8()) }
+    else if code < 0x800 { out.push_byte((0xC0 | code >> 6).to_u8()); out.push_byte((0x80 | code & 63).to_u8()) }
+    else if code < 0x10000 { out.push_byte((0xE0 | code >> 12).to_u8()); out.push_byte((0x80 | code >> 6 & 63).to_u8()); out.push_byte((0x80 | code & 63).to_u8()) }
+    else { out.push_byte((0xF0 | code >> 18).to_u8()); out.push_byte((0x80 | code >> 12 & 63).to_u8()); out.push_byte((0x80 | code >> 6 & 63).to_u8()); out.push_byte((0x80 | code & 63).to_u8()) }
+    out.to_str() ?? ""
+}
+
+fn type_char(mut s: State, code: u32) needs { smooth.Shell, smooth.Layer } {
+    if s.start.query.len() > 180 { return }
+    let c = char(code)
+    // A space alone is not a query.
+    if s.start.query.is_empty() && c == " " { return }
+    s.start.query = "${s.start.query}${c}"
+    search(mut s)
+}
+
+/// The item at a point of the panel, or NONE.
+pub fn item_at(t: Start, x: i32, y: i32, view: i32) -> i32 {
+    if y < HEAD || y >= HEAD + view { return NONE }
+    let at = y - HEAD + t.scroll
+    for i in 0..t.items.len() {
+        let e = t.items[i]
+        if x >= e.x && x < e.x + e.w && at >= e.y && at < e.y + e.h { return i.to_i32() }
+    }
+    NONE
+}
+
+fn button_at(s: State, x: i32, y: i32) -> i32 {
+    if y < s.lay.panel_h - 55 || y >= s.lay.panel_h - 19 { return 0 }
+    if x >= 503 && x < 623 { (x - 503) / 40 + 1 } else { 0 }
+}
+
+fn start_move(mut s: State, x: i32, y: i32) needs { smooth.Layer } {
+    let i = item_at(s.start, x, y, view_height(s))
+    let b = button_at(s, x, y)
+    // Leaving the items keeps the last one picked while something is typed, so that Enter still works.
+    let to = if i < 0 && !s.start.query.is_empty() { s.start.picked } else { i }
+    if to == s.start.picked && b == s.start.button { return }
+    s.start.picked = to
+    s.start.button = b
+    smooth.Layer.repaint(0, s.lay.panel_h)
+}
+
+fn start_click(mut s: State, x: i32, y: i32) needs { smooth.Shell, smooth.Win, smooth.Files, smooth.Layer } {
+    let i = item_at(s.start, x, y, view_height(s))
+    if i >= 0 { open_entry(mut s, i.to_u64(), false); return }
+    let b = button_at(s, x, y)
+    if b == 1 { close_start(mut s, false); open_sets(mut s, 0) }
+    else if b == 2 { close_start(mut s, true); smooth.Shell.power(1) }
+    else if b == 3 {
+        let got = smooth.Layer.menu(std.bytes.of_str("${smooth.t("Sleep")}\n${smooth.t("Restart")}\n${smooth.t("Shut down")}"), s.lay.panel + 603, s.lay.panel_h - 60)
+        if got > 0 { close_start(mut s, true); smooth.Shell.power(got + 1) }
+    }
+}

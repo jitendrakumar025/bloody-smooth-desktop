@@ -1,0 +1,80 @@
+namespace smooth.bar
+
+test "every page fits its rows and controls" {
+    for page in 0i32..10i32 {
+        let rows = page_rows(page)
+        let tall = place_rows(mut rows)
+        assert tall > 0 && !rows.is_empty() && rows[0].kind == .Head
+        for i in 0..rows.len() {
+            let (x, w) = control(rows[i])
+            assert x >= LEFT + 190 && x + w <= RIGHT_END
+            if i > 0 { assert rows[i].y >= rows[i - 1].y + rows[i - 1].h }
+        }
+    }
+}
+test "every setting is on a page" {
+    let seen: Vec<i32> = []
+    for page in 0i32..10i32 { for r in page_rows(page) { if r.id >= 0 { seen.push(r.id) } } }
+    for id in [smooth.prefs.USES, smooth.prefs.SHOTS, smooth.prefs.DESK, smooth.prefs.WIN_E, smooth.prefs.FOLDERS, smooth.prefs.ARCHIVES, smooth.prefs.HISTORY] { assert seen.contains(id) }
+    for id in smooth.prefs.THEME..smooth.prefs.TONE + 1 { assert seen.contains(id) }
+}
+test "shortcuts go back one by one" {
+    let p = smooth.prefs.Prefs {}
+    assert shortcuts(p) == 127
+    smooth.prefs.set(mut p, smooth.prefs.ALT_TAB, 0)
+    assert shortcuts(p) == 125
+    smooth.prefs.set(mut p, smooth.prefs.CLIPS, 0)
+    assert shortcuts(p) == 124
+    smooth.prefs.set(mut p, smooth.prefs.WIN_KEY, 0)
+    smooth.prefs.set(mut p, smooth.prefs.VOLUME_KEYS, 0)
+    assert shortcuts(p) == 76
+    let q = smooth.prefs.Prefs {}
+    smooth.prefs.set(mut q, smooth.prefs.WIN_E, 0)
+    assert shortcuts(q) == 63
+}
+test "the home panel closes the gaps of what is left out" {
+    let s = State {}
+    spread(mut s)
+    assert home_h(s.home) == 590 && s.home.tabs.len() == 3
+    smooth.prefs.set(mut s.prefs, smooth.prefs.TIMER, 0)
+    smooth.prefs.set(mut s.prefs, smooth.prefs.STASH, 0)
+    spread(mut s)
+    assert home_h(s.home) == 528 && s.home.tab == 1
+    smooth.prefs.set(mut s.prefs, smooth.prefs.CALENDAR, 0)
+    spread(mut s)
+    assert home_h(s.home) == 380 && adds_todo(s.home)
+    smooth.prefs.set(mut s.prefs, smooth.prefs.TODO, 0)
+    smooth.prefs.set(mut s.prefs, smooth.prefs.NOTES, 0)
+    spread(mut s)
+    assert !can_add(s.home) && home_h(s.home) == 89
+    set_spots(mut s.home)
+    assert s.home.spots.len() == 1
+    smooth.prefs.set(mut s.prefs, smooth.prefs.CALENDAR, 1)
+    spread(mut s)
+    s.home.month = true
+    set_spots(mut s.home)
+    for t in s.home.spots { assert t.y + t.h <= home_h(s.home) - 55 }
+}
+test "weeks can start on Sunday" {
+    let h = Home { day: day_of(2027, 1, 3) }
+    assert first_day(h) == day_of(2026, 12, 28)
+    h.sunday = true
+    assert first_day(h) == day_of(2027, 1, 3)
+}
+test "a calm icon never goes too far" {
+    let s = State { apps: [App { key: "a", start: "a" }] }
+    smooth.prefs.set(mut s.prefs, smooth.prefs.CALM, 1)
+    s.hot = .App { i: 0 }
+    let n: u32 = 0
+    while grow(mut s) && n < 200 { n += 1; assert s.apps[0].grown <= 1000 }
+    assert n < 60 && s.apps[0].grown == 1000
+}
+test "an arrangement is known by what it does" {
+    let p = smooth.prefs.Prefs {}
+    assert preset(p) == 0
+    p.order = smooth.prefs.apps_between()
+    assert preset(p) == NONE
+    smooth.prefs.set(mut p, smooth.prefs.OWN_CLOCK, 1)
+    smooth.prefs.set(mut p, smooth.prefs.CENTRE, 1)
+    assert preset(p) == 1 && p.order[p.order.len() - 1] == 6
+}

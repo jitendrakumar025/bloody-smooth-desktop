@@ -1,0 +1,441 @@
+/// What a screen reader is told about the bar and its panels: every thing with its name, its state and its place.
+/// It follows the same measures as the painting. What lies on top of something else comes before it.
+namespace smooth.bar
+
+fn tag(mut v: Vec<smooth.Said>, id: i32, role: u32, state: u32, x: i32, y: i32, w: i32, h: i32, name: str) {
+    v.push(smooth.Said { id: id, role: role, state: state, x: x, y: y, w: w, h: h, name: name.clone() })
+}
+/// The value of what was told last, and its place among others or where a slider is.
+fn worth(mut v: Vec<smooth.Said>, value: str, at: i32, of: i32) {
+    let i = v.len() - 1
+    v[i].value = value.clone()
+    v[i].at = at
+    v[i].of = of
+}
+fn only_if(on: bool, state: u32) -> u32 { if on { state } else { 0 } }
+
+/// The part of something from `y` to `y + h` that can be seen between `top` and `end`, or the state that says that it cannot.
+fn seen(y: i32, h: i32, top: i32, end: i32) -> (i32, i32, u32) {
+    let a = std.num.max<i32>(y, top)
+    let b = std.num.min<i32>(y + h, end)
+    if b - a < 6 { (y, h, smooth.IS_AWAY) } else { (a, b - a, 0) }
+}
+
+const IN: u32 = 32
+
+pub fn spoken(s: State) -> Vec<smooth.Said> {
+    let v: Vec<smooth.Said> = []
+    if s.quick.open { say_quick(s, mut v) }
+    if s.clips.open { say_clips(s, mut v) }
+    if s.sets.open { say_sets(s, mut v) }
+    if s.feed.open > 0 { say_feed(s, mut v) }
+    if s.turn.open { say_turn(s, mut v) }
+    if s.seek.open { say_seek(s, mut v) }
+    if s.home.open { say_home(s, mut v) }
+    if s.start.open { say_start(s, mut v) }
+    say_islands(s, mut v)
+    move v
+}
+
+fn part_of(s: State, mut v: Vec<smooth.Said>, id: i32, place: (i32, i32), state: u32, name: str) {
+    if place.1 > 0 { tag(mut v, id, smooth.AS_BUTTON, state, place.0, s.lay.off + TOP, place.1, TALL, name) }
+}
+fn unfolds(open: bool) -> u32 { if open { smooth.IS_OPEN } else { smooth.IS_SHUT } }
+
+fn net_text(s: State) -> str { if s.net == 1 { "Wi-Fi" } else if s.net == 2 { "Ethernet" } else { smooth.t("No network") } }
+fn volume_text(s: State) -> str { if s.volume >= 512 { smooth.t("No sound output") } else if s.volume & 256 != 0 { smooth.t("Muted") } else { smooth.tr("Volume {0}", [smooth.pct("${s.volume & 255}")]) } }
+fn battery_text(s: State) -> str { if s.battery >= 512 { "" } else { smooth.tr(", battery {0}{1}", [smooth.pct("${s.battery & 255}"), "${if s.battery & 256 != 0 { smooth.t(", charging") } else { "" }}"]) } }
+
+fn say_islands(s: State, mut v: Vec<smooth.Said>) {
+    let l = s.lay
+    part_of(s, mut v, 1, l.disk, 0, if smooth.prefs.on(s.prefs, smooth.prefs.DISK_BUSY) { smooth.tr("Disk, {0} active", [smooth.pct("${s.disk_busy}")]) } else { smooth.tr("Disk, {0} free", ["${gb(s.disk_free)}"]) })
+    part_of(s, mut v, 2, l.memory, 0, smooth.tr("Memory, {0}, {1} in use", [smooth.pct("${percent(s.mem_used, s.mem_all)}"), "${gb(s.mem_used)}"]))
+    part_of(s, mut v, 3, l.cpu, 0, smooth.tr("Processor, {0}", [smooth.pct("${s.cpu}")]))
+    if l.status.1 > 0 {
+        if l.sky > 0 { part_of(s, mut v, 4, (l.status.0, l.sky), unfolds(s.feed.open == SKY), smooth.tr("Weather, {0}, {1}", ["${warm(s, s.sky.temp)}", "${sky_name(s.sky.code)}"])) }
+        let from = l.status.0 + l.sky
+        let end = if l.day.1 == 0 { l.clock } else { l.status.0 + l.status.1 }
+        part_of(s, mut v, 5, (from, end - from), unfolds(s.quick.open && !s.quick.tray), smooth.tr("Quick settings, {0}, {1}{2}", ["${net_text(s)}", "${volume_text(s)}", "${battery_text(s)}"]))
+        if l.day.1 == 0 { part_of(s, mut v, 6, (l.clock, l.status.0 + l.status.1 - l.clock), unfolds(s.home.open), "${s.date} ${s.time}") }
+    }
+    part_of(s, mut v, 6, l.day, unfolds(s.home.open), "${s.date} ${s.time}")
+    part_of(s, mut v, 7, l.net, 0, smooth.tr("Network, {0} down, {1} up", ["${rate(s.came)}", "${rate(s.went)}"]))
+    part_of(s, mut v, 8, l.desk, 0, smooth.t("Show desktop"))
+    if l.tray.1 > 0 {
+        part_of(s, mut v, 9, (l.tray.0, 33), unfolds(s.quick.open && s.quick.tray), smooth.t("Tray icons"))
+        for i in pinned(s.quick) { part_of(s, mut v, 200 + pin_place(s.quick, i), (tray_x(s, pin_place(s.quick, i)) - 13, 26), 0, s.quick.icons[i].name) }
+    }
+    part_of(s, mut v, 10, l.time_used, unfolds(s.feed.open == SCREEN), smooth.tr("Screen time, {0}", ["${span(time_on(s.feed.days, s.home.today))}"]))
+    part_of(s, mut v, 11, l.hub, unfolds(s.feed.open == GITHUB), if hub_there(s) { smooth.tr("GitHub, {0} contributions today", ["${hub_on(s.feed, s.home.today).count}"]) } else { "GitHub" })
+    part_of(s, mut v, 12, l.wall, unfolds(s.feed.open == WALLS), smooth.t("Wallpaper"))
+    if (s.start.open || s.home.open) && !l.float { return }
+    if l.pill.1 > 0 {
+        let name = greeting(s)
+        for u in s.uses { if s.say != .Use { name = smooth.tr("{0}, {1} in use by {2}", ["${name}", "${if u.camera { smooth.t("camera") } else { smooth.t("microphone") }}", "${u.name}"]) } }
+        tag(mut v, 13, smooth.AS_BUTTON, unfolds(s.home.open) | only_if(s.say != .Greeting, smooth.IS_LIVE), l.pill.0, l.off, l.pill.1, H, name)
+    }
+    if l.apps.1 == 0 { return }
+    tag(mut v, 14, smooth.AS_BUTTON, unfolds(s.start.open), l.apps.0, l.off + TOP, 27 + STEP / 2, TALL, smooth.t("Start"))
+    for i in 0..s.apps.len() {
+        let a = s.apps[i]
+        let n = a.windows.len()
+        let more = if n == 0 { "" } else if n == 1 { smooth.t(", 1 window") } else { smooth.tr(", {0} windows", ["${n}"]) }
+        tag(mut v, 100 + i.to_i32(), smooth.AS_BUTTON, 0, app_x(s, i) - STEP / 2, l.off + TOP, STEP, TALL, "${app_name(a)}${more}${if a.front { smooth.t(", in front") } else { "" }}")
+        let k = v.len() - 1
+        v[k].key = a.key.clone()
+    }
+}
+
+fn say_start(s: State, mut v: Vec<smooth.Said>) {
+    let t = s.start
+    let x = s.lay.panel
+    let view = view_height(s)
+    let b = s.lay.panel_h - 55
+    tag(mut v, 900, smooth.AS_GROUP, 0, x, 0, PANEL, s.lay.panel_h, smooth.t("Start"))
+    tag(mut v, 901, smooth.AS_EDIT, only_if(t.picked < 0, smooth.IS_HERE), x + 17, 17, 606, 48, smooth.t("Search apps, files and the web"))
+    worth(mut v, t.query, 0, 0)
+    tag(mut v, 902, smooth.AS_LIST, 0, x, HEAD, PANEL, view, if t.query.is_empty() { smooth.t("Apps and recent files") } else { smooth.t("Results") })
+    let n = t.items.len().to_i32()
+    for i in 0..t.items.len() {
+        let e = t.items[i]
+        let (y, h, away) = seen(HEAD + e.y - t.scroll, e.h, HEAD, HEAD + view)
+        tag(mut v, 1000 + i.to_i32(), smooth.AS_ITEM, IN | away | only_if(t.picked == i.to_i32(), smooth.IS_HERE), x + e.x, y, e.w, h, "${e.entry.name}, ${hint(e.entry)}")
+        worth(mut v, "", i.to_i32() + 1, n)
+        let k = v.len() - 1
+        v[k].key = e.entry.key.clone()
+    }
+    let i: i32 = 0
+    for name in [smooth.t("Settings"), smooth.t("Lock"), smooth.t("Power@off")] { tag(mut v, 903 + i, smooth.AS_BUTTON, 0, x + 503 + i * 40, b, 40, 36, name); i += 1 }
+}
+
+fn day_said(s: State, n: i32) -> str {
+    let (_, m, d) = date_of(n)
+    let count = plans_of(s.home, n).len()
+    let more = if count == 0 { "" } else if count == 1 { smooth.t(", 1 plan") } else { smooth.tr(", {0} plans", ["${count}"]) }
+    "${long_date(n)}${if n == s.home.today { smooth.t(", today") } else { "" }}${more}"
+}
+
+fn say_home(s: State, mut v: Vec<smooth.Said>) {
+    let h = s.home
+    let x = s.lay.panel
+    let m = music_h(h)
+    let writes = !h.typed.is_empty() || h.no_days
+    tag(mut v, 2000, smooth.AS_GROUP, 0, x, 0, HOME, s.lay.panel_h, smooth.t("Home panel"))
+    tag(mut v, 2001, smooth.AS_TEXT, 0, x + 17, 20, 280, 45, hello(s))
+    let (_, month, day) = date_of(h.today)
+    tag(mut v, 2002, smooth.AS_TEXT, 0, x + 300, 20, 110, 45, "${s.time}, ${long_date(h.today)}")
+    if m > 0 { tag(mut v, 2003, smooth.AS_TEXT, 0, x + 17, 79, 290, 74, if h.artist.is_empty() { h.title.clone() } else { "${h.title}, ${h.artist}" }) }
+    if !h.no_timer { tag(mut v, 2004, smooth.AS_TEXT, 0, x + 60, 88 + m, 82, 36, if h.ends > 0 { smooth.tr("Timer, {0} left", ["${left_text(h.ends - h.uptime)}"]) } else { smooth.tr("Timer, {0} minutes", ["${h.minutes}"]) }) }
+    let top = list_top(h)
+    for t in h.spots {
+        let (id, role, state, name) = spot_name(s, t.what)
+        if name.is_empty() { continue }
+        let listed = t.what is .Copied { .. } | .Todo { .. } | .TodoDrop { .. } | .Note { .. } | .NoteDrop { .. }
+        let (y, high, away) = if listed { seen(t.y, t.h, top, top + list_h_of(h)) } else { (t.y, t.h, 0u32) }
+        let here = t.what is .Day { n } && n == h.day && !writes
+        tag(mut v, id, role, state | away | only_if(here, smooth.IS_HERE), x + t.x, y, t.w, high, name)
+    }
+    if !h.month && !h.tabs.is_empty() && lines(h) == 0 { tag(mut v, 2005, smooth.AS_TEXT, 0, x + 17, top, 422, list_h_of(h), [smooth.t("Nothing here yet. What you copy or drop waits here for you"), smooth.t("Nothing to do"), smooth.t("No notifications")][h.tab.to_u64()]) }
+    if !can_add(h) { return }
+    tag(mut v, 2006, smooth.AS_EDIT, only_if(writes, smooth.IS_HERE), x + 17, s.lay.panel_h - 55, 422, 36, if adds_todo(h) { smooth.t("Add something to do") } else { smooth.t("Add a plan, such as lunch 13:00") })
+    worth(mut v, h.typed, 0, 0)
+}
+
+/// A number, a role, a state and a name for something in the home panel. Without a name it is not told.
+fn spot_name(s: State, what: What) -> (i32, u32, u32, str) {
+    let h = s.home
+    let b = smooth.AS_BUTTON
+    match what {
+        .Gear => (2010, b, 0, smooth.t("Settings of the home panel"))
+        .Minus => (2011, b, 0, if h.ends > 0 { "" } else { smooth.t("Less time") })
+        .Plus => (2012, b, 0, if h.ends > 0 { "" } else { smooth.t("More time") })
+        .Timer => (2013, b, 0, if h.ends > 0 { smooth.t("Stop the timer") } else { smooth.t("Start the timer") })
+        .Focus => (2014, b, 0, if h.focus { smooth.t("End focus") } else { smooth.tr("Focus for {0} minutes", ["${h.length}"]) })
+        .Back => (2015, b, 0, smooth.t("Previous title"))
+        .Play => (2016, b, 0, if h.playing { smooth.t("Pause") } else { smooth.t("Play") })
+        .Next => (2017, b, 0, smooth.t("Next title"))
+        .Tab { i } => (2020 + i, smooth.AS_TAB, only_if(h.tab == i, smooth.IS_ON), if i == 0 { smooth.t("Stash") } else if i == 1 { smooth.t("To do") } else { smooth.tr("Notifications, {0}", ["${h.notes.len()}"]) })
+        .NotesDrop => (2024, b, 0, smooth.t("Clear all notifications"))
+        .Month => { let (y, m, _) = date_of(h.day); (2025, b, unfolds(h.month), month_year(m, y)) }
+        .Earlier => (2026, b, 0, if h.month { smooth.t("Month before") } else { smooth.t("Week before") })
+        .Later => (2027, b, 0, if h.month { smooth.t("Month after") } else { smooth.t("Week after") })
+        .Day { n } => (100000 + n, smooth.AS_RADIO, only_if(n == h.day, smooth.IS_ON), day_said(s, n))
+        .Copied { i } => (2100 + i, smooth.AS_ITEM, 0, "${copy_line(h.copied[i.to_u64()])}, ${if h.copied[i.to_u64()].file { smooth.t("file") } else { smooth.t("text") }}")
+        .Todo { i } => (2200 + i, smooth.AS_CHECK, only_if(h.todos[i.to_u64()].done, smooth.IS_ON), h.todos[i.to_u64()].text.clone())
+        .TodoDrop { i } => (2400 + i, b, 0, smooth.tr("Remove {0}", ["${h.todos[i.to_u64()].text}"]))
+        .Note { i } => { let k = h.notes[i.to_u64()]; (2600 + i, smooth.AS_ITEM, 0, "${k.app}, ${ago_text(k.ago)}, ${k.title}, ${k.body}") }
+        .NoteDrop { i } => (2800 + i, b, 0, smooth.tr("Remove the notification of {0}", ["${h.notes[i.to_u64()].app}"]))
+        .Plan { i } => { let p = h.plans[i.to_u64()]; (3500 + i, smooth.AS_TEXT, 0, if p.at >= 0 { "${clock_text(p.at)} ${p.text}" } else { p.text.clone() }) }
+        .PlanDrop { i } => (3700 + i, b, 0, smooth.tr("Remove {0}", ["${h.plans[i.to_u64()].text}"]))
+        _ => (0, b, 0, "")
+    }
+}
+
+fn say_quick(s: State, mut v: Vec<smooth.Said>) {
+    let q = s.quick
+    let x = s.lay.panel
+    let title = if q.page == 0 { smooth.t("Quick settings") } else { ["", "Wi-Fi", "Bluetooth", smooth.t("Sound"), smooth.t("Power mode"), smooth.t("Tray icons")][q.page.to_u64()].clone() }
+    tag(mut v, 3000 + q.page, smooth.AS_GROUP, smooth.IS_HERE, x, 0, QUICK, QUICK_H, title)
+    for b in q.bits {
+        let (id, role, state, name) = bit_name(s, b.part)
+        if name.is_empty() { continue }
+        let listed = b.part is .Row { .. } | .Level { .. } | .Pin { .. }
+        let (y, h, away) = if listed { seen(b.y, b.h, ROWS_TOP, ROWS_TOP + ROWS_H) } else { (b.y, b.h, 0u32) }
+        tag(mut v, id, role, state | away, x + b.x, y, b.w, h, name)
+        if role == smooth.AS_SLIDER {
+            let n = if b.part is .Level { i } { q.mixers[i.to_u64()].percent } else if b.part == .Bright { std.num.max<i32>(q.bright, 0) } else if s.volume < 512 { (s.volume & 255).to_i32() } else { 0 }
+            worth(mut v, smooth.pct("${n}"), n, 100)
+        }
+    }
+    if q.page > 0 && rows(q) == 0 { tag(mut v, 3009, smooth.AS_TEXT, 0, x + 12, 190, 359, 40, if q.page == 1 { if q.wifi == 2 { smooth.t("Looking for networks") } else { smooth.t("Wi-Fi is off") } } else if q.page == 2 { if q.blue == 2 { smooth.t("No paired devices") } else { smooth.t("Bluetooth is off") } } else { smooth.t("Nothing here") }) }
+}
+
+fn bit_name(s: State, part: Part) -> (i32, u32, u32, str) {
+    let q = s.quick
+    let b = smooth.AS_BUTTON
+    let c = smooth.AS_CHECK
+    match part {
+        .Wifi => (3010, c, only_if(q.wifi == 2, smooth.IS_ON) | only_if(q.wifi == 0, smooth.IS_OFF), "Wi-Fi")
+        .WifiMore => (3011, b, 0, smooth.tr("Wi-Fi networks, {0}", ["${wifi_text(q)}"]))
+        .Blue => (3012, c, only_if(q.blue == 2, smooth.IS_ON) | only_if(q.blue == 0, smooth.IS_OFF), "Bluetooth")
+        .BlueMore => (3013, b, 0, smooth.tr("Bluetooth devices, {0}", ["${blue_text(q)}"]))
+        .Mute => (3014, c, only_if(s.volume & 256 == 0, smooth.IS_ON), smooth.t("Sound"))
+        .SoundMore => (3015, b, 0, smooth.tr("Sound outputs, {0}", ["${output_name(q)}"]))
+        .Mode => (3016, b, 0, smooth.tr("Next power mode, now {0}", ["${mode_name(q.mode)}"]))
+        .ModeMore => (3017, b, 0, smooth.tr("Power modes, {0}", ["${mode_name(q.mode)}"]))
+        .Bright => (3018, smooth.AS_SLIDER, only_if(q.bright < 0, smooth.IS_OFF), smooth.t("Brightness"))
+        .Volume => (3019, smooth.AS_SLIDER, 0, smooth.t("Volume"))
+        .Mixer => (3020, b, 0, smooth.t("Volume of apps"))
+        .Small { i } => {
+            let on = (i == 0 && q.quiet) || (i == 1 && s.home.focus) || (i == 2 && q.dark)
+            let names = [smooth.t("Quiet"), smooth.t("Focus"), smooth.t("Dark"), smooth.t("Screenshot"), smooth.t("Colour picker"), smooth.t("Night light"), smooth.t("Cast"), smooth.t("Accessibility")]
+            (3030 + i, if i < 3 { c } else { b }, only_if(on, smooth.IS_ON), names[i.to_u64()].clone())
+        }
+        .Lock => (3040, b, 0, smooth.t("Lock"))
+        .Gear => (3041, b, 0, smooth.t("Windows settings"))
+        .Off => (3042, b, 0, smooth.t("Power@off"))
+        .Return => (3043, b, 0, smooth.t("Back"))
+        .More => (3044, b, 0, smooth.t("More in Windows settings"))
+        .Level { i } => (3300 + i, smooth.AS_SLIDER, 0, smooth.tr("Volume of {0}", ["${q.mixers[i.to_u64()].name}"]))
+        .Pin { i } => (3400 + i, c, only_if(q.icons[i.to_u64()].on, smooth.IS_ON), smooth.tr("Keep {0} on the bar", ["${q.icons[i.to_u64()].name}"]))
+        .Row { i } => {
+            let k = i.to_u64()
+            let id = 3100 + i
+            if q.page == 1 {
+                let n = q.nets[k]
+                let what = if n.on { smooth.t("Connected") } else if q.joining == n.name { smooth.t("Connecting") } else if !n.profile.is_empty() { smooth.t("Saved") } else if n.locked { smooth.t("Secured") } else { smooth.t("Open@network") }
+                (id, smooth.AS_ITEM, only_if(n.on, smooth.IS_ON), smooth.tr("{0}, {1}, signal {2}", ["${n.name}", "${what}", smooth.pct("${n.signal}")]))
+            } else if q.page == 2 { (id, smooth.AS_ITEM, only_if(q.gadgets[k].on, smooth.IS_ON), "${q.gadgets[k].name}, ${if q.gadgets[k].on { smooth.t("Connected") } else { smooth.t("Paired") }}") }
+            else if q.page == 3 { if k < q.outputs.len() { (id, smooth.AS_RADIO, only_if(q.outputs[k].on, smooth.IS_ON), q.outputs[k].name.clone()) } else { (id, b, 0, "") } }
+            else if q.page == 5 { (id, b, 0, q.icons[k].name.clone()) }
+            else { (id, smooth.AS_RADIO, only_if(q.mode == i.to_u32(), smooth.IS_ON), mode_name(i.to_u32())) }
+        }
+        _ => (0, b, 0, "")
+    }
+}
+
+fn say_clips(s: State, mut v: Vec<smooth.Said>) {
+    let c = s.clips
+    let x = s.lay.panel
+    let h = s.lay.panel_h
+    tag(mut v, 4000, smooth.AS_GROUP, 0, x, 0, CLIPS, h, smooth.t("Clipboard"))
+    tag(mut v, 4001, smooth.AS_BUTTON, only_if(c.sure, smooth.IS_LIVE), x + 20, 19, 48, 48, if c.sure { smooth.t("Press again to empty the list. Kept ones stay.") } else { smooth.t("Empty the list") })
+    tag(mut v, 4002, smooth.AS_EDIT, only_if(c.picked < 0, smooth.IS_HERE), x + 79, 19, 458, 48, smooth.t("Search what you copied"))
+    worth(mut v, c.query, 0, 0)
+    let k: i32 = 0
+    for name in [smooth.t("All"), smooth.t("Pictures"), smooth.t("Texts"), smooth.t("Files")] { tag(mut v, 4010 + k, smooth.AS_TAB, only_if(c.tab == k, smooth.IS_ON), x + 550 + k * 77, 22, 77, 42, name); k += 1 }
+    tag(mut v, 4003, smooth.AS_LIST, 0, x + 20, LTOP, 470, list_h(s), if c.lines.is_empty() { smooth.t("Nothing here") } else { smooth.t("What you copied") })
+    let n = c.lines.len().to_i32()
+    for i in 0..c.lines.len() {
+        let l = c.all[c.lines[i].clip]
+        let (y, high, away) = seen(LTOP + c.lines[i].y - c.scroll, LINE_H, LTOP, LTOP + list_h(s))
+        // Its own little buttons are at the right of the line and are told below, beside the preview.
+        tag(mut v, 4100 + i.to_i32(), smooth.AS_ITEM, IN | away | only_if(c.picked == i.to_i32(), smooth.IS_HERE), x + 20, y, 350, high, "${clip_name(l)}, ${clip_note(l, c.now)}${if l.kept { smooth.t(", kept") } else { "" }}")
+        worth(mut v, "", i.to_i32() + 1, n)
+        let to = v.len() - 1
+        v[to].key = l.text.clone()
+    }
+    if picked_clip(c) is .Some(p) {
+        tag(mut v, 4020, smooth.AS_BUTTON, 0, x + 520, h - 108, 162, 40, smooth.t("Paste"))
+        tag(mut v, 4021, smooth.AS_BUTTON, 0, x + 690, h - 108, 40, 40, smooth.t("Only copy"))
+        if p.sort == .Link || p.sort == .Files || p.sort == .Picture { tag(mut v, 4022, smooth.AS_BUTTON, 0, x + 730, h - 108, 40, 40, smooth.t("Open")) }
+        tag(mut v, 4023, smooth.AS_CHECK, only_if(p.kept, smooth.IS_ON), x + 770, h - 108, 40, 40, smooth.t("Keep"))
+        tag(mut v, 4024, smooth.AS_BUTTON, 0, x + 810, h - 108, 40, 40, smooth.t("Delete"))
+    }
+}
+
+fn say_seek(s: State, mut v: Vec<smooth.Said>) {
+    let k = s.seek
+    let x = s.lay.panel
+    let n = k.answers.len().to_i32()
+    tag(mut v, 5000, smooth.AS_GROUP, 0, x, 0, SEEK, k.h, smooth.t("Quick search"))
+    tag(mut v, 5001, smooth.AS_EDIT, only_if(n == 0, smooth.IS_HERE), x, 0, SEEK, SEEK_LINE, smooth.t("Search"))
+    worth(mut v, k.query, 0, 0)
+    if n == 0 { return }
+    tag(mut v, 5002, smooth.AS_LIST, 0, x, SEEK_LINE, SEEK, k.h - SEEK_LINE, smooth.t("Results"))
+    for i in 0..k.answers.len() {
+        let a = k.answers[i]
+        let more = beside(a.entry)
+        tag(mut v, 5100 + i.to_i32(), smooth.AS_ITEM, IN | only_if(k.picked == i.to_i32(), smooth.IS_HERE), x + 9, a.y, SEEK - 18, a.h, "${a.entry.name}, ${hint(a.entry)}${if more.is_empty() { "" } else { ", ${more}" }}")
+        worth(mut v, "", i.to_i32() + 1, n)
+        let to = v.len() - 1
+        v[to].key = a.entry.key.clone()
+    }
+}
+
+fn say_turn(s: State, mut v: Vec<smooth.Said>) {
+    let t = s.turn
+    let x = s.lay.panel
+    let n = t.shown.len().to_i32()
+    tag(mut v, 6000, smooth.AS_GROUP, 0, x, 0, t.w, t.h, smooth.t("Windows"))
+    tag(mut v, 6001, smooth.AS_EDIT, only_if(n == 0, smooth.IS_HERE), x + 17, 8, t.w - 150, 38, smooth.t("Type to find a window"))
+    worth(mut v, t.query, 0, 0)
+    for i in 0..t.shown.len() {
+        let (tx, ty) = tile_place(t, i.to_i32())
+        let p = t.all[t.shown[i]]
+        tag(mut v, 6500 + i.to_i32(), smooth.AS_BUTTON, 0, x + tx + t.tile.0 - 34, ty, 34, 32, smooth.tr("Close {0}", ["${p.title}"]))
+        tag(mut v, 6100 + i.to_i32(), smooth.AS_ITEM, only_if(t.picked == i.to_i32(), smooth.IS_HERE), x + tx, ty, t.tile.0, t.tile.1, p.title)
+        worth(mut v, "", i.to_i32() + 1, n)
+        let to = v.len() - 1
+        v[to].key = "${p.id}"
+    }
+}
+
+fn say_sets(s: State, mut v: Vec<smooth.Said>) {
+    let k = s.sets
+    let x = s.lay.panel
+    let view = sets_view(s)
+    tag(mut v, 7000, smooth.AS_GROUP, 0, x, 0, SETS, s.lay.panel_h, smooth.t("Bloody Smooth settings"))
+    tag(mut v, 7001, smooth.AS_BUTTON, 0, x + SETS - 50, 16, 36, 36, smooth.t("Close"))
+    let pages = set_pages()
+    let n = pages.len().to_i32()
+    for i in 0..pages.len() {
+        let on = k.page == i.to_i32()
+        tag(mut v, 7500 + i.to_i32(), smooth.AS_TAB, only_if(on, smooth.IS_ON) | only_if(on && k.typing < 0, smooth.IS_HERE), x + 14, 66 + i.to_i32() * 40, 198, 40, pages[i].0)
+        worth(mut v, "", i.to_i32() + 1, n)
+    }
+    for i in 0..k.rows.len() {
+        let r = k.rows[i]
+        let id = 10000 + k.page * 1000 + i.to_i32() * 20
+        let (y, h, away) = seen(SETS_TOP + r.y - k.scroll, r.h, SETS_TOP, SETS_TOP + view)
+        let (at, w) = control(r)
+        let more = if r.id == SOUND && !s.prefs.sound.is_empty() { last_part(s.prefs.sound) } else { r.more.clone() }
+        let name = if more.is_empty() { r.title.clone() } else { "${r.title}, ${more}" }
+        let all = RIGHT_END - LEFT
+        match r.kind {
+            .Head | .Words => tag(mut v, id, smooth.AS_TEXT, away, x + LEFT, y, all, h, r.title)
+            .Keys => tag(mut v, id, smooth.AS_TEXT, away, x + LEFT, y, all, h, "${r.title}, ${r.names[0]}")
+            .Switch => { let on = if r.id == AUTOSTART { k.starts } else { smooth.prefs.on(s.prefs, r.id) }; tag(mut v, id, smooth.AS_CHECK, away | only_if(on, smooth.IS_ON), x + LEFT, y, all, h, name) }
+            .Button => tag(mut v, id, smooth.AS_BUTTON, away, x + at, y, w, h, "${r.names[0]}, ${name}")
+            .Type => {
+                tag(mut v, id, smooth.AS_EDIT, away | only_if(k.typing == i.to_i32(), smooth.IS_HERE), x + LEFT, y, all, h, name)
+                worth(mut v, typed_text(s, r.id), 0, 0)
+            }
+            .Slide => {
+                let value = smooth.prefs.get(s.prefs, r.id)
+                let icon = r.id == smooth.prefs.ICON
+                tag(mut v, id, smooth.AS_SLIDER, away, x + at, y, if icon { 148 } else { w }, h, name)
+                worth(mut v, if icon { smooth.tr("{0} px", ["${value}"]) } else { smooth.pct("${value}") }, if icon { (value - 16) * 100 / 14 } else { value }, 100)
+            }
+            .Choice | .Dots => {
+                let dots = r.kind == .Dots
+                let colours = [smooth.t("As the wallpaper"), smooth.t("As Windows"), smooth.t("Blue"), smooth.t("Violet"), smooth.t("Pink"), smooth.t("Rose"), smooth.t("Orange"), smooth.t("Yellow"), smooth.t("Green"), smooth.t("Teal")]
+                let count: i32 = if dots { 10 } else { r.names.len().to_i32() }
+                let step = if dots { 31 } else { part_w(r) }
+                let now = if r.id == PRESET { preset(s.prefs) } else { smooth.prefs.get(s.prefs, r.id) }
+                tag(mut v, id, smooth.AS_GROUP, away, x + LEFT, y, all, h, name)
+                for c in 0..count {
+                    tag(mut v, id + 1 + c, smooth.AS_RADIO, IN | away | only_if(now == c, smooth.IS_ON), x + at + c * step, y, step, h, if dots { colours[c.to_u64()].clone() } else { r.names[c.to_u64()].clone() })
+                    worth(mut v, "", c + 1, count)
+                }
+            }
+        }
+    }
+}
+
+fn say_feed(s: State, mut v: Vec<smooth.Said>) {
+    let f = s.feed
+    let x = s.lay.panel
+    let which = f.open
+    let title = if which == SCREEN { smooth.t("Screen time") } else if which == GITHUB { "GitHub" } else if which == SKY { smooth.t("Weather") } else { smooth.t("Wallpaper") }
+    // The arrow keys change the day, so the day is what is told then.
+    if which == SCREEN {
+        let from = week_start(s, f.day)
+        tag(mut v, 8000, smooth.AS_GROUP, 0, x, 0, feed_w(which), feed_h(which), title)
+        tag(mut v, 8001, smooth.AS_BUTTON, 0, x + 270, 18, 34, 34, smooth.t("Day before"))
+        if f.day < s.home.today { tag(mut v, 8002, smooth.AS_BUTTON, 0, x + 304, 18, 34, 34, smooth.t("Day after")) }
+        for i in 0i32..7i32 {
+            let day = from + i
+            if day > s.home.today { break }
+            let on = day == f.day
+            tag(mut v, 100000 + day, smooth.AS_RADIO, only_if(on, smooth.IS_ON | smooth.IS_HERE), x + 13 + i * 46, 117, 46, 119, "${day_title(day, s.home.today)}, ${span(time_on(f.days, day))}")
+        }
+        let y: i32 = 0
+        let i: i32 = 0
+        for a in apps_on(f.days, f.day) {
+            let (at, h, away) = seen(feed_top(which) + y - f.scroll, FEED_ROW, feed_top(which), feed_top(which) + feed_view(which))
+            tag(mut v, 8100 + i, smooth.AS_TEXT, away, x + 13, at, 322, h, "${a.name}, ${span(a.ms)}")
+            y += FEED_ROW
+            i += 1
+        }
+        return
+    }
+    tag(mut v, 8000 + which * 10, smooth.AS_GROUP, smooth.IS_HERE, x, 0, feed_w(which), feed_h(which), title)
+    if which == WALLS {
+        tag(mut v, 8003, smooth.AS_BUTTON, 0, x + 270, 14, 118, 32, smooth.t("Windows settings"))
+        let now = lower(wall_file(f.wall))
+        for i in 0..f.walls.len() {
+            let (at, up) = wall_place(i.to_i32())
+            let (y, h, away) = seen(feed_top(which) + up - f.scroll, 72, feed_top(which), feed_top(which) + feed_view(which))
+            tag(mut v, 8100 + i.to_i32(), smooth.AS_ITEM, away | only_if(lower(f.walls[i]) == now, smooth.IS_ON), x + at, y, 115, h, last_part(f.walls[i]))
+            worth(mut v, "", i.to_i32() + 1, f.walls.len().to_i32())
+        }
+        return
+    }
+    let told: Vec<str> = []
+    if which == GITHUB {
+        let today = s.home.today
+        let name: str = s.prefs.hub.trim().clone()
+        if hub_there(s) {
+            told.push(smooth.tr("{0}, {1} contributions today", ["${name}", "${hub_on(f, today).count}"]))
+            told.push(smooth.tr("{0} this week", ["${hub_sum(f, today - 6, today)}"]))
+            told.push(smooth.tr("{0} days in a row", ["${streak(f, today)}"]))
+            told.push(smooth.tr("{0} in the last year", ["${hub_sum(f, today - 366, today)}"]))
+        } else { told.push(if name.is_empty() { smooth.t("Enter a user name in the settings") } else { smooth.tr("Nothing to show for {0}", ["${name}"]) }) }
+        tag(mut v, 8004, smooth.AS_BUTTON, 0, x + 280, 224, 108, 30, if name.is_empty() { smooth.t("Settings") } else { smooth.t("Open profile") })
+    } else {
+        let k = s.sky
+        let place = ""
+        if town_of(s.prefs.town) is .Some { value } { place = value.name.clone() }
+        told.push("${place}, ${warm(s, k.temp)}, ${sky_name(k.code)}")
+        if k.feels != UNSAID { told.push(smooth.tr("Feels like {0}", ["${warm(s, k.feels)}"])) }
+        if k.wind != UNSAID { told.push(smooth.tr("Wind {0} km/h", ["${k.wind}"])) }
+        if k.humid != UNSAID { told.push(smooth.tr("Humidity {0}", [smooth.pct("${k.humid}")])) }
+        for i in 0u64..7u64 {
+            if i * 2 >= k.hours.len() { break }
+            let h = k.hours[i * 2]
+            told.push(smooth.tr("{0}, {1}, {2}, {3} chance of rain", ["${hour_name(h.hour, s.time.ends_with("M"))}", "${warm(s, h.temp)}", "${sky_name(h.code)}", smooth.pct("${h.chance}")]))
+        }
+        for i in 0..std.num.min<u64>(k.days.len(), 5) {
+            let d = k.days[i]
+            told.push(smooth.tr("{0}, {1}, {2} to {3}", ["${if i == 0 { smooth.t("Today") } else { day_name(d.day) }}", "${sky_name(d.code)}", "${warm(s, d.low)}", "${warm(s, d.high)}"]))
+        }
+    }
+    let each = (feed_h(which) - 60) / std.num.max<i32>(told.len().to_i32(), 1)
+    for i in 0..told.len() { tag(mut v, 8200 + i.to_i32(), smooth.AS_TEXT, 0, x + 13, 15 + i.to_i32() * each, 250, each, told[i]) }
+}
+
+/// Scrolls to something that is told but not in sight.
+fn see(mut s: State, id: i32) needs { smooth.Layer } {
+    if s.sets.open && id >= 10000 {
+        let i = (id % 1000 / 20).to_u64()
+        if i < s.sets.rows.len() { let by = s.sets.rows[i].y - s.sets.scroll - sets_view(s) / 2; sets_scroll(mut s, by) }
+    } else if s.start.open && id >= 1000 && id - 1000 < s.start.items.len().to_i32() {
+        let by = s.start.items[(id - 1000).to_u64()].y - s.start.scroll
+        scroll_by(mut s, by)
+    } else if s.clips.open && id >= 4100 && id - 4100 < s.clips.lines.len().to_i32() {
+        let by = s.clips.lines[(id - 4100).to_u64()].y - s.clips.scroll
+        clips_scroll(mut s, by)
+    } else if s.feed.open == WALLS && id >= 8100 { let (_, y) = wall_place(id - 8100); let by = y - s.feed.scroll; feed_scroll(mut s, by) }
+    else if s.feed.open == SCREEN && id >= 8100 { let by = (id - 8100) * FEED_ROW - s.feed.scroll; feed_scroll(mut s, by) }
+}

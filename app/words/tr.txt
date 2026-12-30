@@ -1,0 +1,930 @@
+{0},{1} TB
+{0} GB
+{0},{1} GB
+Sessiz
+Ses {0}
+Şarj oluyor, {0}
+Pilde, {0}
+Odak {0}
+Çubuktan kaldır
+Çubuğa sabitle
+Pencereyi kapat
+{0} pencerenin tümünü kapat
+Yeni pencere
+Ayarlar
+Görev Yöneticisi
+Windows ayarları
+Bloody Smooth’tan çık
+Kopyalandı
+Masaüstünü göster
+Ekran süresi
+Duvar kağıdı
+{0} başka bir programa ait
+İyi geceler, {0}
+Günaydın, {0}
+İyi günler, {0}
+İyi akşamlar, {0}
+Alt
+Boşluk
+etkin
+boş
+bugün
+{0} KB/s
+{0} MB/s
+{0},{1} MB/s
+Ekran resmi
+Resim
+şimdi
+{0} dk
+{0} sa
+{0} gün
+Saklanan
+{0} karakter
+Son
+Listeyi boşaltmak için yeniden basın. Saklananlar kalır.
+Kopyaladıklarınızda arayın
+Tümü
+Resimler
+Metinler
+Dosyalar
+Kopyaladıklarınız burada görünür
+Böyle bir şey yok
+Yapıştır
+Yalnızca kopyala
+Sakla
+Sil
+Kapat
+{0} öğe
+Enter
+Ctrl
+Del
+Esc
+{1} {0}
+{1} {0}
+{0} {1}
+Geri al
+Geri al: {0}
+Görünüm
+Büyük simgeler
+Orta simgeler
+Küçük simgeler
+Simgeleri otomatik düzenle
+Simgeleri kılavuza hizala
+Masaüstü simgelerini göster
+Sıralama ölçütü
+Ad
+Boyut
+Tür
+Değiştirme
+Yenile
+Kısayol yapıştır
+Yeni klasör
+Yeni metin belgesi
+Terminal’de aç
+PowerShell’i yönetici olarak aç
+Ekran ayarları
+Kişiselleştir
+Bloody Smooth ayarları
+Windows menüsü
+Aç
+Yönetici olarak çalıştır
+Birlikte aç
+Kes
+Kopyala
+Kısayol oluştur
+Yeniden adlandır
+ZIP arşivine paketle
+Çıkart
+Yol olarak kopyala
+Özellikler
+Başka bir işlem hâlâ sürüyor
+Çıkartılıyor
+Paketleniyor
+%{0} tamamlandı
+Bitti
+Shift
+sağ tık
+{0} sn
+{0} dk
+{0} sa {1} dk
+Bugün
+Dün
+Kendinizinkileri Resimler\Wallpapers klasörüne koyun.
+Sayım şimdi başlıyor
+O gün kayıt yok
+Kimin katkıları?
+Ayarlarda bir kullanıcı adı girin
+{0} adında kimse yok
+Ayarlardaki adı kontrol edin
+GitHub’a ulaşılamıyor
+Birkaç dakikada bir yeniden denenir
+Henüz gösterilecek bir şey yok
+{0} sayfasında katkı yok
+Bir saniye
+{0} sayfası okunuyor
+Profili aç
+Hafta
+Seri
+Son bir yılda {0}
+{0} boş
+Ağ sürücüsü
+Sürücü
+Bilgisayar
+Paylaşılan
+Bu bilgisayar
+Yeni ad
+Bu klasörde ara
+Adres
+Ad noktayla bitemez ve şunları içeremez: \ / : * ? " < > |
+{0} klasörü yok
+Windows bu klasörde yeni bir şey oluşturmaya izin vermiyor
+Geri Dönüşüm Kutusu’ndakiler açılmadan önce geri yüklenmeli
+Klasör
+Metin belgesi
+kopyalama
+taşıma
+silme
+yeniden adlandırma
+geri yükleme
+oluşturma
+Yinelenecek bir şey yok
+Geri alınacak bir şey yok
+Yinelendi: {0}
+Geri alındı: {0}
+Yeni sekmede aç
+İçine bak
+Klasöründe göster
+Tümünü yeniden adlandır
+Yinele
+Seçilenleri çıkart
+Tümünü seç
+Görünüm ve sıra
+Masaüstü
+İndirilenler
+Belgeler
+Müzik
+Videolar
+Çöp kutusu
+Kişisel klasör
+Her şey geri getirilemedi
+Ağ
+Eski yerine kondu
+{0} öğe eski yerine kondu
+Geri Dönüşüm Kutusu boşaltılsın mı?
+Bu öğe kalıcı olarak silinsin mi?
+{0} öğe kalıcı olarak silinsin mi?
+1 öğe tamamen yok olacak.
+{0} öğe tamamen yok olacak.
+Bu geri alınamaz.
+İptal
+Kutuyu boşalt
+Kalıcı olarak sil
+Geri yükle
+Tümü geri
+Ağ sürücüsüne bağlan
+Kopyalanıyor
+Taşınıyor
+Siliniyor
+Yeniden adlandırılıyor
+Çalışıyor
+Geri yükleniyor
+{0}   %{1}   |   Esc durdurur
+1 öğe
+{0} öğe
+{0}   |   Alt klasörlerde aranıyor
+{0}   |   {1} seçili
+{0}   |   {1} seçili   {2}
+Yeni
+Boş alan
+Silinme tarihi
+Parolalı dosyalar atlandı, çünkü burada çıkartılamaz
+Bazı dosyalar atlandı, çünkü paketlenme biçimleri burada bilinmiyor
+Bu arşivde bir şey bozuk olduğu için atlandı
+Yer kalmadı ya da Windows buraya yazmaya izin vermiyor
+Durduruldu
+Dosyalardan biri okunamıyor
+Bu, burada yapılamayacak kadar büyük. Önce arşivi çıkartın
+Kopyalandı. Artık istediğiniz klasöre yapıştırabilirsiniz
+{0} KB
+Dosya
+{0} dosyası
+Klasör
+{0} MB
+{0} TB
+{0},{1} MB
+Dosya klasörü   1 öğe   {0}   {1}
+Dosya klasörü   {0} öğe   {1}   {2}
+Bu dosya boş
+Windows bu dosyayı oynatamıyor
+Ad boş olamaz, noktayla bitemez ve şunları içeremez: \ / : ? " < > |
+Birden çok dosyanın adı {0} olurdu
+{0} zaten var
+Bazı adlar yalnızca yer değiştirirdi. Önce başkalarını seçin
+{0} öğeyi yeniden adlandır
+yerine
+Değiştir
+*  eski ad      #  bir sayı      ###  001 gibi bir sayı
+Hiçbir şey değişmezdi
+1 ad değişecek
+{0} ad değişecek
+Bilgisayarlar aranıyor
+Yanıt bekleniyor
+Bu arşiv açılamıyor
+Bu bilgisayar sizi içeri almıyor
+Bunun için ad ve parola gerekli. F5 yeniden sorar
+Bu bilgisayar yanıt vermiyor ya da böyle bir klasörü yok
+Bu sürücü yanıt vermiyor
+Bu klasör açılamıyor
+Alt klasörlerde aranıyor
+Burada adında bu geçen bir şey yok
+Geri Dönüşüm Kutusu’nda adında bu geçen bir şey yok
+Burada ve alt klasörlerde adında bu geçen bir şey yok
+Bilgisayar bulunamadı. Arama Windows’ta kapalı olabilir
+Bu bilgisayar klasör paylaşmıyor
+Geri Dönüşüm Kutusu boş
+Bu klasör boş
+Konum
+{0} öğe seçili
+ZIP dosyası
+Çözünürlük
+Eski yeri
+Ayrıntılar için pencereyi genişletin
+Geri
+İleri
+Yukarı
+Burada terminal aç
+Diğer
+Yönetici olarak terminal
+Ayrıntılar bölmesi
+Ayrıntılar
+{0} sekmesini kapat
+Yeni sekme
+Bu klasörde ara, {0}
+Git: {0}
+Adres, {0}
+Yerler
+{0}, ağ sürücüsü
+{0}, {1} boş, toplam {2}
+klasör
+kesildi
+gizli
+{0}, azalan sırada
+{0}, artan sırada
+{0} Tamamen yok olacak: {1}. Bu geri alınamaz.
+Yeni ad. Yıldız eski adın, kare işareti bir sayının yerini tutar
+Yerine yazılacak
+{0} yeni adı {1}
+Duraklat
+Oynat
+Konum
+{0} / {1}
+Bu haftanın başları
+Geçen hafta
+Bu ayın başları
+Geçen ay
+Bu yılın başları
+Uzun zaman önce
+Çok büyük simgeler
+Ada göre sırala
+Tarihe göre sırala
+Türe göre sırala
+Boyuta göre sırala
+En büyük ya da son önce
+Tarihe göre grupla
+Türe göre grupla
+Öğeler arası dar boşluk
+Gizli öğeler
+Windows’un korunan dosyaları
+{0} ve {1} tane daha
+{0} kodunu kopyala
+{1} dk sonra {0}
+Şimdi {0}
+Odak bitti, mola verin
+Süre doldu
+Kenara kondu
+Burada henüz bir şey yok
+Kopyaladığınız ya da bıraktığınız şeyler burada bekler
+Yapılacak bir şey yok
+Eklemek için aşağıya yazın
+Bildirim yok
+Her şeyi gördünüz
+Durdur
+Başlat
+Odağı bitir
+Kenarda
+Yapılacaklar
+Bildirimler
+Bildirimler  {0}
+Temizle
+Pzt
+Sal
+Çar
+Per
+Cum
+Cmt
+Paz
+Plan yok
+{0} tane daha
+Yapılacak ekle
+{0} için: öğle 13:00
+Saklamak için buraya bırakın
+Kamera ve mikrofon
+Kamera
+Mikrofon
+Yavaşlatıldı: {0}
+{0}: {1} CPU kullanıyor
+Okunuyor
+Bu adreste takvim yok
+Şu anda okunamıyor
+Kaldır
+Çıkış yok
+Güç tasarrufu
+Dengeli
+Performans
+Özel
+Kapalı
+Yok
+Açık
+{0} bağlı
+Bağlanıyor
+Bağlı değil
+{0} kopyalandı
+Uyku
+Yeniden başlat
+Bilgisayarı kapat
+Ses
+Güç
+Sessiz
+Odak
+Koyu
+Renk seçici
+Gece ışığı
+Yansıt
+Erişilebilirlik
+Tepsi simgeleri
+Güç modu
+Ağlar aranıyor
+Wi-Fi kapalı
+Eşleşmiş aygıt yok
+Bluetooth kapalı
+Tepsi simgesi yok
+Ses çıkışı yok
+Windows ayarlarında daha fazlası
+Uygulamaların sesi
+Bağlı
+Kayıtlı
+Güvenli
+Açık
+Eşleşti
+En iyi sonuç
+Uygulamalar
+Windows araçları
+Web
+Ara
+Genel
+Görünüm
+Çubuk
+Ana panel
+Başlat ve arama
+Kısayollar
+Hava durumu
+Gizlilik
+Hakkında
+Temel
+Size nasıl seslenelim
+Küçük
+Normal
+Büyük
+Daha büyük
+Saat
+Otomatik
+Dil
+Bu uygulamanın, klasör penceresinin ve görev yöneticisinin dili
+Windows gibi
+Hafta pazartesi başlar
+Windows ile başlat
+Görev Yöneticisi’nin yerine geç
+Ctrl+Shift+Esc buradakini açar
+Masaüstünde menü
+Oradaki sağ tık ve Ctrl+V için; Shift ile Windows kendininkini gösterir
+Dosya Gezgini’nin yerine geç
+Klasörler ve sürücüler, siz Bloody Smooth’tan çıkana dek buradaki pencerede açılır
+Arşivleri burada aç
+ZIP dosyaları klasör gibi açılır; kapalıysa Windows’un uygulamasında
+Cam
+Tema
+Açık
+Windows gibi
+Arka plan
+Canlı, arkadakini bulanık gösterir
+Canlı
+Düz
+Renk tonu
+Camın ne kadar renkli olduğu
+Vurgu
+Otomatik, duvar kağıdını izler
+Yazı tipi
+Yüklü bir yazı tipinin adı; boşsa sisteminki
+Hareket
+Karakter
+Yaylı
+Sakin
+Hız
+Rahat
+Çevik
+Uzun başlıkları kaydır
+Albüm kapağından renk
+Müzik çalarken
+Ekrandaki yeri
+Altta
+Üstte
+Kendiliğinden gizlenir
+Geri getirmek için kenarda bekleyin
+Asla
+Engel olunca
+Her zaman
+Her ekranda
+Tek ekranda fark etmez
+Yüzen paneller
+Panelleri çubuktaki simgeleri kaydırmadan aç
+Çubuk için yer ayır
+Büyütülmüş pencereler üstünde biter
+Adalar
+Yerleşim
+Ortada: saat sona geçer
+Alışılmış
+Uygulamalar ortada
+Ya da adaları çubuk boyunca sürükleyin.
+Saat ayrı
+Uygulamaları ekranın ortasında tut
+Diskler
+Disk adasında
+Etkinlik
+Bellek
+İşlemci
+Hangi uygulamanın önde olduğunu sayar, yalnızca bu açıkken
+GitHub etkinliği
+GitHub kullanıcı adı
+Bu kullanıcının herkese açık katkılarını gösterir
+Ok hepsini gösterir; çubukta istediklerinizi sabitleyin
+Açık uygulamalar
+Birden çok ekranda
+Her çubukta
+Kendi ekranında
+Orta tıkla uygulamayı kapat
+Yenisini açmak yerine tüm pencerelerini kapatır
+Uygulama simgesi boyutu
+Simgeleri büyüt
+Üzerine gelince adlar
+Hapın açtığı
+Zamanlayıcı ve odak
+Kopyaladıklarınızı anımsar
+Takvim
+Süre
+Zamanlayıcı bitince
+Ses
+Çan
+Alarm
+Zil
+Kendi sesim
+Kendi sesim
+WAV, MP3 ya da WMA dosyası
+Seç
+Takvimler
+Takvim ekle
+Google, Outlook ya da Apple’dan özel .ics adresi, sonra Enter
+Hızlı arama (Alt+Boşluk)
+Web’de şununla ara
+Dosya bul
+Windows’un zaten tuttuğu dizini kullanır
+Başlat
+Son dosyaları göster
+Tüm uygulamaları göster
+Yoksa yalnızca sabitlenenler; arama yine her şeyi bulur
+Bilmekte yarar var
+Hesaplamak için işlem yazın, zamanlayıcı için “timer 10”, orada aramak için “yt” ya da “gh” ve birkaç sözcük.
+Rahatsız etme
+Yeniler ana panelde sessizce bekler
+Hapta göster
+Ne kadar süre
+Giriş kodlarını öner
+İletideki kod tek tıkla kopyalanır
+Ekran görüntüleri
+Gereken yere sürüklemeniz için hapta kısa süre beklerler
+Mikrofon ve kamera
+Bir program kullanırken işaret, başlarken de adı
+Diğer programlardan
+Windows kendi bildirimlerini de gösterir
+Onları orada kapatabilirsiniz
+Ayarları aç
+Windows’tan devralınan
+Windows tuşu
+Başlat, Win+1…9, Win+A, Win+N, Win+B, Win+S
+Klasörleriniz, Dosya Gezgini yerine buradaki pencerede
+Canlı pencere değiştirici; yazınca süzer, Del kapatır
+Her programda, ekranın ortasında hızlı arama
+Ses tuşları
+Sesi Windows’un balonu yerine hap gösterir
+Gizlilik altındaki “Kopyaladıklarımı anımsa” gerekir
+Buradaki görev yöneticisi
+Tüm kısayollar
+Hızlı arama
+Sonucu yönetici olarak aç
+Çubuktaki uygulamayı aç ya da ona geç
+O uygulamanın yeni penceresi
+Hızlı ayarlar
+Klasörler
+Her uygulamanın sesi
+Kopyaladıklarınız
+Pencere değiştir
+Değiştiriciyi açık tut
+Görev yöneticisi
+Yönetici olarak çalışan bir pencere öndeyken Windows bu tuşları kendine saklar.
+Burada kalanlar
+Hesap yok, izleme yok. Yapılacaklar, saklananlar, ekran süresi ve geçmiş bu bilgisayarda tek bir klasördedir.
+Kopyaladıklarımı anımsa
+Parola yöneticilerinin parolaları her zaman atlanır
+Uygulama geçmişi
+Her programın 30 günde kullandıkları; kapatınca silinir
+İnternete gidenler
+Yalnızca ayarladıklarınız: kullanıcı adı için GitHub, şehir için Open-Meteo, takvimleriniz. Web aramaları tarayıcınızda açılır.
+Verileriniz
+Klasörü aç
+Sürüm
+Blood ile yazıldı. Bağımsız bir projedir, Microsoft ile bağlantısı yoktur.
+Çık
+Windows kısayollarını hemen geri alır
+Win
+Tab
+{0} px
+Kullanıcı adı
+Şehir ara
+Açık
+Az bulutlu
+Bulutlu
+Sis
+Yağmur
+Kar
+Fırtına
+Şehir
+Şehir seçtiğinizde hava durumu Open-Meteo’dan gelir
+Kullan
+Bu adda bir şehir bulunamadı.
+Open-Meteo’ya şu anda ulaşılamıyor.
+Sıcaklık
+Hava durumu: Open-Meteo.com (CC BY 4.0). Şehrinizi bulmak için yazdıklarınızı ve şehrin konumunu alır.
+Hissedilen
+Rüzgâr
+{0} km/sa
+Nem
+Ağ yok
+, pil {0}{1}
+, şarj oluyor
+Disk, {0} etkin
+Disk, {0} boş
+Bellek, {0}, {1} kullanımda
+İşlemci, {0}
+Hava durumu, {0}, {1}
+Hızlı ayarlar, {0}, {1}{2}
+Ağ, indirme {0}, yükleme {1}
+Ekran süresi, {0}
+GitHub, bugün {0} katkı
+{0}, {1} kullanan: {2}
+kamera
+mikrofon
+, 1 pencere
+, {0} pencere
+, önde
+Uygulama, dosya ve web’de ara
+Uygulamalar ve son dosyalar
+Sonuçlar
+Kilitle
+Açma/Kapatma
+, 1 plan
+, {0} plan
+, bugün
+Zamanlayıcı, {0} kaldı
+Zamanlayıcı, {0} dakika
+Burada henüz bir şey yok. Kopyaladığınız ya da bıraktığınız şeyler burada bekler
+Plan ekleyin, örneğin öğle 13:00
+Ana panel ayarları
+Daha az süre
+Daha çok süre
+Zamanlayıcıyı durdur
+Zamanlayıcıyı başlat
+{0} dakika odaklan
+Önceki parça
+Sonraki parça
+Bildirimler, {0}
+Tüm bildirimleri temizle
+Önceki ay
+Önceki hafta
+Sonraki ay
+Sonraki hafta
+dosya
+metin
+{0} kaldır
+{0} bildirimini kaldır
+Burada bir şey yok
+Wi-Fi ağları, {0}
+Bluetooth aygıtları, {0}
+Ses çıkışları, {0}
+Sonraki güç modu, şimdi {0}
+Güç modları, {0}
+Parlaklık
+Ses düzeyi
+{0} ses düzeyi
+{0} çubukta kalsın
+{0}, {1}, sinyal {2}
+Pano
+Listeyi boşalt
+, saklandı
+Pencereler
+Pencere bulmak için yazın
+{0} kapat
+Duvar kağıdı gibi
+Mavi
+Mor
+Pembe
+Gül
+Turuncu
+Sarı
+Yeşil
+Turkuaz
+Önceki gün
+Sonraki gün
+{0}, bugün {1} katkı
+Bu hafta {0}
+Art arda {0} gün
+{0} için gösterilecek bir şey yok
+Hissedilen {0}
+Rüzgâr {0} km/sa
+Nem {0}
+{0}, {1}, {2}, yağmur olasılığı {3}
+{0}, {1}, {2} ile {3} arası
+Ses ayarları
+Bluetooth ve cihazlar
+Wi-Fi ayarları
+Ağ ve internet
+VPN ayarları
+Kişiselleştirme
+Renkler
+Kilit ekranı
+Yüklü uygulamalar
+Varsayılan uygulamalar
+Başlangıç uygulamaları
+Güç ve pil
+Depolama
+Bildirim ayarları
+Tarih ve saat
+Dil ve bölge
+Yazıcılar ve tarayıcılar
+Fare ayarları
+Dokunmatik yüzey
+Hesaplar
+Oturum açma seçenekleri
+Gizlilik ve güvenlik
+Bu bilgisayar hakkında
+Komut İstemi
+Bilgisayar Yönetimi
+Denetim Masası
+Aygıt Yöneticisi
+DirectX Tanılama Aracı
+Disk Temizleme
+Disk Yönetimi
+Ortam Değişkenleri
+Olay Görüntüleyicisi
+Grup İlkesi Düzenleyicisi
+Yerel Güvenlik İlkesi
+Ağ Bağlantıları
+Sürücüleri En İyi Duruma Getir
+Performans İzleyicisi
+Güç Seçenekleri
+Programlar ve Özellikler
+Kayıt Defteri Düzenleyicisi
+Kaynak İzleyicisi
+Çalıştır
+Hizmetler
+Ses Aygıtları
+Sistem Yapılandırması
+Sistem Bilgisi
+Sistem Özellikleri
+Görev Zamanlayıcı
+Windows Güvenlik Duvarı
+Windows Sürümü
+{0} içinde ara: {1}
+{0} dk zamanlayıcı başlat
+Web’de ara: {0}
+Sabitlenenler
+Tüm uygulamalar
+Gezgin
+Oyun
+Uygulama
+Ayar
+Windows aracı
+Enter kopyalar
+Zamanlayıcı
+Disk
+CPU süresi
+En çok bellek
+Program
+Kural
+Şu an çalışıyor
+Yayımcı
+Başlatan
+Durum
+Kullanıcı
+İşlemler
+Dizi
+Tanıtıcılar
+Açıklama
+Başlangıç
+%{0},{1}
+{0},{1} Gbps
+{0},{1} Mbps
+{0},{1} Kbps
+{0},{1}{2} GHz
+Kullanım
+Çalışma süresi
+Temel hız
+Çekirdekler
+Mantıksal işlemciler
+Kullanımda
+Kullanılabilir
+Kaydedilmiş
+Önbellekte
+Disk belleği havuzu
+Belleksiz havuz
+{0} / {1} ({2})
+Disk {0} ({1})
+Disk {0}
+Etkin süre
+Okuma
+Yazma
+Alma
+Gönderme
+Bağlantı hızı
+GPU {0}
+0 MB/s
+Arka plan işlemleri
+Windows işlemleri
+Askıda
+Çalışıyor
+Başlangıç klasörü
+Store uygulaması
+Kayıt Defteri
+Etkin
+Devre dışı
+Değişiyor
+düşük
+normalin altı
+normal
+normalin üstü
+yüksek
+Öncelik her zaman {0}
+Her zaman verimlilik modunda
+Çekirdeklerin yalnızca yarısı
+{2} sn boyunca {1} CPU aşılınca: {0}
+Önceliği düşür
+Bana bildir
+Son {0} gün
+Kuralı sil
+Devre dışı bırak
+Görevi sonlandır
+Etkinleştir
+{0}. Kurallar Bloody Smooth çalışırken geçerlidir
+Kural silindi: {0}
+Kural eklendi: {0}, {1}
+Son 7 gün
+Son 30 gün
+Windows {0} tamamının sonlandırılmasına izin vermedi
+Windows’un {0} programına gereksinimi var, bu yüzden dokunulmadı
+Bu değiştirilemedi
+Windows bunu yönetici olarak değiştirir
+{0} değiştirilemedi
+Dosya konumunu aç
+Bu programı unut
+Tüm programları unut
+Kural değişti: {0}, öncelik her zaman {1}
+Windows buna izin vermedi
+Öncelik, {0} kapanana dek geçerli
+{0} programına dokunulmadı, çünkü durmaması gerekir
+{0} sürüyor
+{0}, siz Sürdür’ü seçene dek duruyor
+{0} yeniden her zamanki gibi çalışıyor
+Bu, {0} kapanana dek geçerli
+Komut satırı panoda
+Windows {0} komut satırını söylemiyor
+Başlattığı her şeyle sonlandır
+Öncelik
+Düşük
+Normalin altı
+Normalin üstü
+Yüksek
+Bu önceliği hep koru
+Kurallar
+60 sn boyunca %25 CPU aşılınca önceliği düşür
+60 sn boyunca %25 CPU aşılınca bana bildir
+Her zaman çekirdeklerin yalnızca yarısı
+Verimlilik modu
+Çekirdeklerin yalnızca yarısı
+Sürdür
+Askıya al
+Komut satırını kopyala
+Web’de ara
+Kullanıcılar
+Aktarım hızı
+Kullanılan bellek
+60 saniye
+Bir saniye…
+Henüz kural yok. Bir işleme sağ tıklayınca sunulur.
+Henüz bir şey yok. Bloody Smooth çalışırken dolar.
+Uygulama geçmişi kapalı. Ayarlar, Gizlilik bölümünden açılır.
+Adında bu geçen bir şey yok
+{0} işlem
+Aramak için yazın
+{0} uygulama
+{0} kullanıcı
+{0} program
+{0} kural
+{0} hizmet
+{0} satır
+, sıralı
+{0} pencere
+Açık pencere yok
+%{0}
+Meşgul
+USB sürücüsü
+Yerel Disk
+Etkin
+Bağlantı kesik
+El ile
+Sesler
+Zamanlayıcı sesi
+d ddd
+{0} {1} {2}
+Oca
+Şub
+Mar
+Nis
+May
+Haz
+Tem
+Ağu
+Eyl
+Eki
+Kas
+Ara
+Arşiv
+Pazartesi
+Salı
+Çarşamba
+Perşembe
+Cuma
+Cumartesi
+Pazar
+Ocak
+Şubat
+Mart
+Nisan
+Mayıs
+Haziran
+Temmuz
+Ağustos
+Eylül
+Ekim
+Kasım
+Aralık
+Ocak
+Şubat
+Mart
+Nisan
+Mayıs
+Haziran
+Temmuz
+Ağustos
+Eylül
+Ekim
+Kasım
+Aralık
+yarın
+bugün
+Ayarlar
+{0}/s
+Durduruldu
+Başlangıçta
+Sırala
+Sabitlenen dosyalar
+{0} sürümüne güncellendi
+GitHub'a yeni sürümler sorulur, sizinle ilgili hiçbir şey gönderilmez. Hakkında bölümünden kapatılabilir.
+Otomatik güncelle
+Altı saatte bir yeni sürüm arar ve siz yokken yükler
+Yeni sürüm aranıyor…
+En yeni sürümü kullanıyorsunuz
+{0} sürümü hazır
+Yeni sürüm bozuk geldi ve silindi
+Programın klasörüne yazılamıyor
+{0} sürümü başlamadı, bu yüzden eskisi kaldı
+Yeni sürüm
+Şimdi yükle
+Şimdi denetle

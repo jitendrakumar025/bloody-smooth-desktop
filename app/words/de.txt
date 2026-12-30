@@ -1,0 +1,930 @@
+{0},{1} TB
+{0} GB
+{0},{1} GB
+Stumm
+Lautstärke {0}
+Lädt, {0}
+Akkubetrieb, {0}
+Fokus {0}
+Von der Leiste lösen
+An die Leiste anheften
+Fenster schließen
+Alle {0} Fenster schließen
+Neues Fenster
+Einstellungen
+Task-Manager
+Windows-Einstellungen
+Bloody Smooth beenden
+Kopiert
+Desktop anzeigen
+Bildschirmzeit
+Hintergrundbild
+{0} gehört einem anderen Programm
+Gute Nacht, {0}
+Guten Morgen, {0}
+Guten Tag, {0}
+Guten Abend, {0}
+Alt
+Leertaste
+aktiv
+frei
+heute
+{0} KB/s
+{0} MB/s
+{0},{1} MB/s
+Bildschirmfoto
+Bild
+jetzt
+{0} Min.
+{0} Std.
+{0} T.
+Behalten
+{0} Zeichen
+Zuletzt
+Noch einmal drücken, um die Liste zu leeren. Behaltenes bleibt.
+Kopiertes durchsuchen
+Alle
+Bilder
+Texte
+Dateien
+Hier erscheint, was du kopierst
+Nichts dergleichen
+Einfügen
+Nur kopieren
+Behalten
+Löschen
+Schließen
+{0} Eintrag¦{0} Einträge
+Eingabe
+Strg
+Entf
+Esc
+{1}. {0}
+{0}, {1}
+{0} {1}
+Rückgängig
+Rückgängig: {0}
+Ansicht
+Große Symbole
+Mittelgroße Symbole
+Kleine Symbole
+Symbole automatisch anordnen
+Symbole am Raster ausrichten
+Desktopsymbole anzeigen
+Sortieren nach
+Name
+Größe
+Typ
+Geändert am
+Aktualisieren
+Verknüpfung einfügen
+Neuer Ordner
+Neues Textdokument
+Im Terminal öffnen
+PowerShell als Administrator öffnen
+Anzeigeeinstellungen
+Anpassen
+Bloody-Smooth-Einstellungen
+Menü von Windows
+Öffnen
+Als Administrator ausführen
+Öffnen mit
+Ausschneiden
+Kopieren
+Verknüpfung erstellen
+Umbenennen
+In ein ZIP-Archiv packen
+Entpacken
+Als Pfad kopieren
+Eigenschaften
+Etwas anderes ist noch in Arbeit
+Wird entpackt
+Wird gepackt
+{0} % erledigt
+Fertig
+Umschalt
+Rechtsklick
+{0} s
+{0} min
+{0} h {1} min
+Heute
+Gestern
+Eigene gehören in Bilder\Wallpapers.
+Die Zählung beginnt jetzt
+An diesem Tag wurde nichts erfasst
+Wessen Beiträge?
+Gib in den Einstellungen einen Benutzernamen ein
+Niemand heißt {0}
+Prüfe den Namen in den Einstellungen
+GitHub ist nicht erreichbar
+Alle paar Minuten wird es erneut versucht
+Noch nichts zu zeigen
+Die Seite von {0} hat keine Beiträge
+Einen Moment
+Die Seite von {0} wird gelesen
+Profil öffnen
+Woche
+Serie
+{0} im letzten Jahr
+{0} frei
+Netzlaufwerk
+Laufwerk
+Computer
+Freigabe
+Dieser PC
+Neuer Name
+In diesem Ordner suchen
+Adresse
+Ein Name darf nicht auf einen Punkt enden und keines der Zeichen \ / : * ? " < > | enthalten
+Es gibt keinen Ordner {0}
+Windows erlaubt in diesem Ordner nichts Neues
+Was im Papierkorb liegt, muss vor dem Öffnen wiederhergestellt werden
+Ordner
+Textdokument
+Kopieren
+Verschieben
+Löschen
+Umbenennen
+Wiederherstellen
+Neu anlegen
+Es gibt nichts zu wiederholen
+Es gibt nichts rückgängig zu machen
+Wiederholt: {0}
+Rückgängig gemacht: {0}
+In neuem Tab öffnen
+Hineinsehen
+Im Ordner zeigen
+Alle umbenennen
+Wiederholen
+Auswahl entpacken
+Alles auswählen
+Ansicht und Reihenfolge
+Desktop
+Downloads
+Dokumente
+Musik
+Videos
+Papierkorb
+Persönlich
+Nicht alles ließ sich zurückholen
+Netzwerk
+Zurück an seinem Platz
+{0} Elemente zurück an ihrem Platz
+Papierkorb leeren?
+Dieses Element endgültig löschen?
+{0} Elemente endgültig löschen?
+1 Element wird für immer gelöscht.
+{0} Elemente werden für immer gelöscht.
+Das lässt sich nicht rückgängig machen.
+Abbrechen
+Papierkorb leeren
+Endgültig löschen
+Zurückholen
+Alle zurück
+Netzlaufwerk verbinden
+Wird kopiert
+Wird verschoben
+Wird gelöscht
+Wird umbenannt
+In Arbeit
+Wird wiederhergestellt
+{0}   {1} %   |   Esc hält an
+1 Element
+{0} Elemente
+{0}   |   Unterordner werden durchsucht
+{0}   |   {1} ausgewählt
+{0}   |   {1} ausgewählt   {2}
+Neu
+Freier Platz
+Löschdatum
+Dateien mit Kennwort wurden ausgelassen, weil sie hier nicht entpackt werden können
+Einige Dateien wurden ausgelassen, weil ihre Packart hier nicht bekannt ist
+Etwas in diesem Archiv ist beschädigt und wurde ausgelassen
+Es ist kein Platz mehr, oder Windows erlaubt hier kein Schreiben
+Angehalten
+Eine der Dateien ist nicht lesbar
+Das ist hier zu groß. Entpacke zuerst das Archiv
+Kopiert. Es lässt sich jetzt in jeden Ordner einfügen
+{0} KB
+Datei
+{0}-Datei
+Ordner
+{0} MB
+{0} TB
+{0},{1} MB
+Dateiordner   1 Element   {0}   {1}
+Dateiordner   {0} Elemente   {1}   {2}
+Diese Datei ist leer
+Windows kann diese Datei nicht abspielen
+Ein Name darf nicht leer sein, nicht auf einen Punkt enden und keines der Zeichen \ / : ? " < > | enthalten
+Mehr als eine Datei würde {0} heißen
+{0} gibt es schon
+Einige Namen würden nur die Plätze tauschen. Wähle zuerst andere
+{0} Elemente umbenennen
+durch
+Ersetze
+*  der alte Name      #  eine Zahl      ###  eine Zahl wie 001
+Nichts wäre anders
+1 Name wird anders
+{0} Namen werden anders
+Computer werden gesucht
+Warten auf Antwort
+Dieses Archiv kann nicht geöffnet werden
+Dieser Computer lässt dich nicht hinein
+Hier sind Name und Kennwort nötig. F5 fragt noch einmal danach
+Dieser Computer antwortet nicht oder hat keinen solchen Ordner
+Dieses Laufwerk antwortet nicht
+Dieser Ordner kann nicht geöffnet werden
+Unterordner werden durchsucht
+Hier hat nichts das im Namen
+Im Papierkorb hat nichts das im Namen
+Weder hier noch in Unterordnern hat etwas das im Namen
+Keine Computer gefunden. Vielleicht ist die Suche in Windows ausgeschaltet
+Dieser Computer gibt keine Ordner frei
+Der Papierkorb ist leer
+Dieser Ordner ist leer
+Ort
+{0} Elemente ausgewählt
+ZIP-Datei
+Auflösung
+War in
+Für die Details muss das Fenster breiter sein
+Zurück
+Vorwärts
+Nach oben
+Hier ein Terminal öffnen
+Mehr
+Terminal als Administrator
+Detailbereich
+Details
+Tab {0} schließen
+Neuer Tab
+In diesem Ordner suchen, {0}
+Gehe zu {0}
+Adresse, {0}
+Orte
+{0}, Netzlaufwerk
+{0}, {1} frei von {2}
+Ordner
+ausgeschnitten
+versteckt
+{0}, absteigend sortiert
+{0}, aufsteigend sortiert
+{0} Für immer gelöscht: {1}. Das lässt sich nicht rückgängig machen.
+Neuer Name. Ein Stern steht für den alten Namen, eine Raute für eine Zahl
+Ersetzen durch
+{0} wird zu {1}
+Pause
+Wiedergabe
+Position
+{0} von {1}
+Früher in dieser Woche
+Letzte Woche
+Früher in diesem Monat
+Letzter Monat
+Früher in diesem Jahr
+Vor langer Zeit
+Extra große Symbole
+Nach Name sortieren
+Nach Datum sortieren
+Nach Typ sortieren
+Nach Größe sortieren
+Größtes oder Letztes zuerst
+Nach Datum gruppieren
+Nach Typ gruppieren
+Weniger Abstand
+Versteckte Elemente
+Geschützte Dateien von Windows
+{0} und {1} weitere
+Code {0} kopieren
+{0} in {1} Min.
+{0} jetzt
+Fokus vorbei, mach eine Pause
+Die Zeit ist um
+In der Ablage
+Hier ist noch nichts
+Was du kopierst oder ablegst, wartet hier
+Nichts zu tun
+Tippe unten, um etwas hinzuzufügen
+Keine Mitteilungen
+Du bist auf dem neuesten Stand
+Stopp
+Start
+Fokus beenden
+Ablage
+Aufgaben
+Mitteilungen
+Mitteilungen  {0}
+Alle löschen
+Mo
+Di
+Mi
+Do
+Fr
+Sa
+So
+Nichts geplant
+{0} weitere
+Aufgabe hinzufügen
+Für {0}: Mittagessen 13:00
+Zum Aufheben hier ablegen
+Kamera und Mikro
+Kamera
+Mikrofon
+Gebremst: {0}
+{0} braucht {1} CPU
+Wird gelesen
+Unter dieser Adresse ist kein Kalender
+Gerade nicht lesbar
+Entfernen
+Keine Ausgabe
+Energie sparen
+Ausbalanciert
+Leistung
+Eigener
+Aus
+Nicht vorhanden
+Ein
+{0} verbunden
+Verbindet
+Nicht verbunden
+{0} kopiert
+Energie sparen
+Neu starten
+Herunterfahren
+Ton
+Energie
+Ruhe
+Fokus
+Dunkel
+Farbpipette
+Nachtlicht
+Übertragen
+Bedienhilfen
+Infosymbole
+Energiemodus
+Netzwerke werden gesucht
+WLAN ist aus
+Keine gekoppelten Geräte
+Bluetooth ist aus
+Keine Infosymbole
+Keine Tonausgabe
+Mehr in den Windows-Einstellungen
+Lautstärke der Apps
+Verbunden
+Gespeichert
+Gesichert
+Offen
+Gekoppelt
+Bester Treffer
+Apps
+Windows-Tools
+Web
+Suchen
+Allgemein
+Aussehen
+Leiste
+Übersicht
+Start und Suche
+Tastenkürzel
+Wetter
+Datenschutz
+Info
+Grundlagen
+Wie du genannt wirst
+Klein
+Normal
+Groß
+Größer
+Uhr
+Automatisch
+Sprache
+Für diese App, ihr Ordnerfenster und ihren Task-Manager
+Wie Windows
+Woche beginnt am Montag
+Mit Windows starten
+Task-Manager ersetzen
+Strg+Umschalt+Esc öffnet den eingebauten
+Menü auf dem Desktop
+Für Rechtsklick und Strg+V dort; mit Umschalt zeigt Windows seines
+Datei-Explorer ersetzen
+Ordner und Laufwerke öffnen sich im eingebauten Fenster, bis du Bloody Smooth beendest
+Archive hier öffnen
+ZIP-Dateien öffnen sich wie Ordner; aus: in der App von Windows
+Glas
+Design
+Hell
+Wie Windows
+Hintergrund
+Live zeigt unscharf, was dahinter ist
+Live
+Einfarbig
+Tönung
+Wie stark das Glas gefärbt ist
+Akzent
+Automatisch folgt dem Hintergrundbild
+Schriftart
+Name einer installierten Schrift; leer für die des Systems
+Bewegung
+Charakter
+Federnd
+Ruhig
+Tempo
+Gemütlich
+Flott
+Lange Titel laufen lassen
+Farbe vom Albumcover
+Während Musik läuft
+Platz auf dem Bildschirm
+Unten
+Oben
+Von selbst ausblenden
+Zeiger am Rand ruhen lassen holt sie zurück
+Nie
+Wenn sie stört
+Immer
+Auf jedem Bildschirm
+Mit nur einem Bildschirm macht es keinen Unterschied
+Schwebende Bereiche
+Öffnen, ohne die Symbole auf der Leiste zu verschieben
+Platz für die Leiste freihalten
+Maximierte Fenster enden darüber
+Inseln
+Anordnung
+In der Mitte: Die Uhr kommt ans Ende
+Üblich
+Apps in der Mitte
+Oder zieh die Inseln auf der Leiste hin und her.
+Uhr für sich
+Apps in der Bildschirmmitte halten
+Datenträger
+Auf der Datenträger-Insel
+Aktivität
+Speicher
+Prozessor
+Zählt, welche App vorn ist, nur solange dies an ist
+GitHub-Aktivität
+GitHub-Benutzername
+Zeigt die öffentlichen Beiträge dieses Benutzers
+Der Pfeil zeigt alle; hefte an, was auf die Leiste soll
+Offene Apps
+Bei mehr als einem Bildschirm
+Auf jeder Leiste
+Auf ihrem Bildschirm
+Mittelklick schließt eine App
+Schließt alle ihre Fenster, statt ein neues zu öffnen
+Größe der App-Symbole
+Symbole vergrößern
+Namen beim Zeigen
+Was die Pille öffnet
+Timer und Fokus
+Merkt sich, was du kopiert hast
+Kalender
+Dauer
+Wenn der Timer endet
+Klang
+Glocke
+Alarm
+Klingeln
+Eigener
+Mein eigener Klang
+Eine WAV-, MP3- oder WMA-Datei
+Wählen
+Kalender
+Kalender hinzufügen
+Private .ics-Adresse von Google, Outlook oder Apple, dann Eingabe
+Schnellsuche (Alt+Leertaste)
+Im Web suchen mit
+Dateien finden
+Nutzt den Index, den Windows ohnehin führt
+Start
+Zuletzt benutzte Dateien zeigen
+Alle Apps zeigen
+Sonst nur die angehefteten; die Suche findet weiter alles
+Gut zu wissen
+Tippe eine Rechnung, um sie auszurechnen, „timer 10“ für einen Timer, „yt“ oder „gh“ und ein paar Wörter, um dort zu suchen.
+Nicht stören
+Neue warten leise in der Übersicht
+In der Pille zeigen
+Wie lange
+Anmeldecodes anbieten
+Ein Code aus einer Nachricht ist mit einem Klick kopiert
+Bildschirmfotos
+Sie warten kurz in der Pille, damit du sie dorthin ziehen kannst, wo du sie brauchst
+Mikrofon und Kamera
+Ein Zeichen, solange ein Programm sie nutzt, und am Anfang sein Name
+Von anderen Programmen
+Windows zeigt auch eigene Banner
+Dort kannst du sie ausschalten
+Einstellungen öffnen
+Von Windows übernommen
+Windows-Taste
+Start, Win+1…9, Win+A, Win+N, Win+B, Win+S
+Deine Ordner im Ordnerfenster von hier statt im Datei-Explorer
+Live-Fensterwechsler; tippen filtert, Entf schließt
+Schnellsuche in der Bildschirmmitte, in jedem Programm
+Lautstärketasten
+Die Pille zeigt die Lautstärke statt der Blase von Windows
+Braucht „Merken, was ich kopiere“ unter Datenschutz
+Der eingebaute Task-Manager
+Alle Tastenkürzel
+Schnellsuche
+Ein Ergebnis als Administrator öffnen
+App auf der Leiste öffnen oder zu ihr wechseln
+Neues Fenster dieser App
+Schnelleinstellungen
+Ordner
+Lautstärke jeder App
+Was du kopiert hast
+Fenster wechseln
+Wechsler offen halten
+Task-Manager
+Ist ein Fenster vorn, das als Administrator läuft, behält Windows diese Tasten für sich.
+Was hier bleibt
+Kein Konto, keine Verfolgung. Aufgaben, behaltene Clips, Bildschirmzeit und App-Verlauf liegen in einem Ordner auf diesem PC.
+Merken, was ich kopiere
+Kennwörter aus Kennwortmanagern werden immer ausgelassen
+App-Verlauf
+Was jedes Programm in 30 Tagen verbraucht hat; Ausschalten löscht es
+Was ins Netz geht
+Nur was du einrichtest: GitHub für einen Benutzernamen, Open-Meteo für einen Ort, deine Kalender. Websuchen öffnen sich im Browser.
+Deine Daten
+Ordner öffnen
+Version
+In Blood geschrieben. Ein unabhängiges Projekt ohne Verbindung zu Microsoft.
+Beenden
+Windows bekommt seine Tastenkürzel sofort zurück
+Win
+Tab
+{0} px
+Benutzername
+Ort suchen
+Klar
+Teils bewölkt
+Bewölkt
+Nebel
+Regen
+Schnee
+Gewitter
+Ort
+Das Wetter kommt von Open-Meteo, sobald du einen Ort wählst
+Wählen
+Kein Ort mit diesem Namen gefunden.
+Open-Meteo ist gerade nicht erreichbar.
+Temperatur
+Wetter von Open-Meteo.com (CC BY 4.0). Es erhält, was du zur Suche deines Orts tippst, und die Lage dieses Orts.
+Gefühlt
+Wind
+{0} km/h
+Luftfeuchte
+Kein Netzwerk
+, Akku {0}{1}
+, lädt
+Datenträger, {0} aktiv
+Datenträger, {0} frei
+Speicher, {0}, {1} belegt
+Prozessor, {0}
+Wetter, {0}, {1}
+Schnelleinstellungen, {0}, {1}{2}
+Netzwerk, {0} herunter, {1} hinauf
+Bildschirmzeit, {0}
+GitHub, {0} Beitrag heute¦GitHub, {0} Beiträge heute
+{0}, {1} wird von {2} benutzt
+Kamera
+Mikrofon
+, 1 Fenster
+, {0} Fenster
+, vorn
+Apps, Dateien und Web durchsuchen
+Apps und letzte Dateien
+Ergebnisse
+Sperren
+Ein/Aus
+, 1 Termin
+, {0} Termine
+, heute
+Timer, noch {0}
+Timer, {0} Minuten
+Hier ist noch nichts. Was du kopierst oder ablegst, wartet hier
+Termin hinzufügen, etwa Mittagessen 13:00
+Einstellungen der Übersicht
+Weniger Zeit
+Mehr Zeit
+Timer anhalten
+Timer starten
+{0} Minuten Fokus
+Voriger Titel
+Nächster Titel
+Mitteilungen, {0}
+Alle Mitteilungen löschen
+Voriger Monat
+Vorige Woche
+Nächster Monat
+Nächste Woche
+Datei
+Text
+{0} entfernen
+Mitteilung von {0} entfernen
+Hier ist nichts
+WLAN-Netzwerke, {0}
+Bluetooth-Geräte, {0}
+Tonausgaben, {0}
+Nächster Energiemodus, jetzt {0}
+Energiemodi, {0}
+Helligkeit
+Lautstärke
+Lautstärke von {0}
+{0} auf der Leiste behalten
+{0}, {1}, Signal {2}
+Zwischenablage
+Liste leeren
+, behalten
+Fenster
+Tippe, um ein Fenster zu finden
+{0} schließen
+Wie das Hintergrundbild
+Blau
+Violett
+Pink
+Rosé
+Orange
+Gelb
+Grün
+Türkis
+Tag davor
+Tag danach
+1~{0}, {1} Beitrag heute¦{0}, {1} Beiträge heute
+{0} in dieser Woche
+{0} Tag in Folge¦{0} Tage in Folge
+Nichts zu zeigen für {0}
+Gefühlt {0}
+Wind {0} km/h
+Luftfeuchte {0}
+{0}, {1}, {2}, Regenrisiko {3}
+{0}, {1}, {2} bis {3}
+Soundeinstellungen
+Bluetooth und Geräte
+WLAN-Einstellungen
+Netzwerk und Internet
+VPN-Einstellungen
+Personalisierung
+Farben
+Sperrbildschirm
+Installierte Apps
+Standard-Apps
+Autostart-Apps
+Netzbetrieb und Akku
+Speicherplatz
+Benachrichtigungen
+Datum und Uhrzeit
+Sprache und Region
+Drucker und Scanner
+Mauseinstellungen
+Touchpad
+Konten
+Anmeldeoptionen
+Datenschutz und Sicherheit
+Info zu diesem PC
+Eingabeaufforderung
+Computerverwaltung
+Systemsteuerung
+Geräte-Manager
+DirectX-Diagnoseprogramm
+Datenträgerbereinigung
+Datenträgerverwaltung
+Umgebungsvariablen
+Ereignisanzeige
+Gruppenrichtlinien-Editor
+Lokale Sicherheitsrichtlinie
+Netzwerkverbindungen
+Laufwerke optimieren
+Leistungsüberwachung
+Energieoptionen
+Programme und Features
+Registrierungs-Editor
+Ressourcenmonitor
+Ausführen
+Dienste
+Audiogeräte
+Systemkonfiguration
+Systeminformationen
+Systemeigenschaften
+Aufgabenplanung
+Windows-Firewall
+Windows-Version
+Bei {0} nach {1} suchen
+Timer für {0} Min. starten
+Im Web nach {0} suchen
+Angeheftet
+Alle Apps
+Explorer
+Spiel
+App
+Einstellung
+Windows-Tool
+Eingabe kopiert es
+Timer
+Datenträger
+CPU-Zeit
+Speicher höchstens
+Programm
+Regel
+Läuft gerade
+Herausgeber
+Startet über
+Status
+Benutzer
+Prozesse
+Threads
+Handles
+Beschreibung
+Start
+{0},{1} %
+{0},{1} Gbps
+{0},{1} Mbps
+{0},{1} Kbps
+{0},{1}{2} GHz
+Auslastung
+Betriebszeit
+Basistakt
+Kerne
+Logische Prozessoren
+Belegt
+Verfügbar
+Zugesichert
+Im Cache
+Ausgelagerter Pool
+Nicht ausgel. Pool
+{0} von {1} ({2})
+Datenträger {0} ({1})
+Datenträger {0}
+Aktive Zeit
+Lesen
+Schreiben
+Empfangen
+Senden
+Verbindungstempo
+GPU {0}
+0 MB/s
+Hintergrundprozesse
+Windows-Prozesse
+Angehalten
+Läuft
+Autostart-Ordner
+Store-App
+Registrierung
+Aktiviert
+Deaktiviert
+Wechselt
+niedrig
+unter normal
+normal
+über normal
+hoch
+Priorität immer {0}
+Immer im Effizienzmodus
+Nur die Hälfte der Kerne
+{0} bei über {1} CPU für {2} s
+Priorität senken
+Melden
+Letzte {0} Tage
+Regel löschen
+Deaktivieren
+Task beenden
+Aktivieren
+{0}. Regeln wirken, solange Bloody Smooth läuft
+Regel gelöscht: {0}
+Regel hinzugefügt: {0}, {1}
+Letzte 7 Tage
+Letzte 30 Tage
+Windows ließ nicht zu, {0} ganz zu beenden
+Windows braucht {0}, darum läuft es weiter
+Das ließ sich nicht ändern
+Windows ändert es als Administrator
+{0} ließ sich nicht ändern
+Dateipfad öffnen
+Dieses Programm vergessen
+Alle Programme vergessen
+Regel geändert: {0}, Priorität immer {1}
+Windows ließ das nicht zu
+Die Priorität gilt, bis {0} endet
+{0} blieb unberührt, weil es nicht stillstehen darf
+{0} läuft weiter
+{0} steht still, bis du Fortsetzen wählst
+{0} läuft wieder wie gewohnt
+Das gilt, bis {0} endet
+Die Befehlszeile ist in der Zwischenablage
+Windows verrät die Befehlszeile von {0} nicht
+Mit allem Gestarteten beenden
+Priorität
+Niedrig
+Unter normal
+Über normal
+Hoch
+Diese Priorität immer behalten
+Regeln
+Priorität senken bei über 25 % CPU für 60 s
+Melden bei über 25 % CPU für 60 s
+Immer nur die Hälfte der Kerne
+Effizienzmodus
+Nur die Hälfte der Kerne
+Fortsetzen
+Anhalten
+Befehlszeile kopieren
+Im Web suchen
+Benutzer
+Durchsatz
+Belegter Speicher
+60 Sekunden
+Einen Moment…
+Noch keine Regeln. Ein Rechtsklick auf einen Prozess bietet sie an.
+Noch nichts. Es füllt sich, während Bloody Smooth läuft.
+Der App-Verlauf ist aus. Einstellungen, Datenschutz schaltet ihn ein.
+Nichts hat das im Namen
+{0} Prozess¦{0} Prozesse
+Tippen zum Suchen
+{0} App¦{0} Apps
+{0} Benutzer¦{0} Benutzer
+{0} Programm¦{0} Programme
+{0} Regel¦{0} Regeln
+{0} Dienst¦{0} Dienste
+{0} Zeile¦{0} Zeilen
+, sortiert
+{0} Fenster¦{0} Fenster
+Kein Fenster ist offen
+{0} %
+Beschäftigt
+USB-Laufwerk
+Lokaler Datenträger
+Aktiv
+Getrennt
+Manuell
+Klänge
+Klang für den Timer
+ddd d.
+{0}. {1} {2}
+Jan
+Feb
+März
+Apr
+Mai
+Juni
+Juli
+Aug
+Sept
+Okt
+Nov
+Dez
+Archiv
+Montag
+Dienstag
+Mittwoch
+Donnerstag
+Freitag
+Samstag
+Sonntag
+Januar
+Februar
+März
+April
+Mai
+Juni
+Juli
+August
+September
+Oktober
+November
+Dezember
+Januar
+Februar
+März
+April
+Mai
+Juni
+Juli
+August
+September
+Oktober
+November
+Dezember
+morgen
+heute
+Einstellungen
+{0}/s
+Angehalten
+Autostart-Apps
+Sortieren
+Angeheftete Dateien
+Auf Version {0} aktualisiert
+GitHub wird nach neuen Versionen gefragt, ohne etwas über dich. Unter Info lässt sich das abschalten.
+Selbst aktualisieren
+Sucht alle sechs Stunden eine neue Version und installiert sie, während du weg bist
+Neue Version wird gesucht…
+Du hast die neueste Version
+Version {0} ist bereit
+Die neue Version kam beschädigt an und wurde verworfen
+In den Ordner des Programms kann nicht geschrieben werden
+Version {0} ist nicht gestartet, daher blieb die alte
+Neue Version
+Installieren
+Jetzt suchen

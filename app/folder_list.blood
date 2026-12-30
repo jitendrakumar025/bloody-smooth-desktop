@@ -1,0 +1,230 @@
+/// The entries of a folder: reading the lines from Windows, ordering, filtering, and the paths around them.
+namespace smooth.folder
+
+pub struct Entry {
+    name: str
+    date: str = ""
+    size: str = ""
+    type: str = ""
+    dir: bool = false
+    bytes: u64 = 0
+    /// Orders by date; the number itself has no meaning.
+    when: u64 = 0
+    picked: bool = false
+    cut: bool = false
+    /// The size of this folder is known.
+    known: bool = false
+    /// Windows hides this one.
+    hidden: bool = false
+    /// The folder that something in the Recycle Bin was in.
+    was: str = ""
+}
+
+@derive(Copy, Eq)
+pub enum Column { Name, Date, Type, Size }
+
+/// Sizes as folder windows show them: whole KB, and one decimal from 1 MB on.
+pub fn human(bytes: u64) -> str {
+    let kb = (bytes + 1023) / 1024
+    if kb < 1024 { return smooth.tr("{0} KB", ["${kb}"]) }
+    let unit: u64 = 1048576
+    let i: u64 = 0
+    while i < 2 && bytes / unit >= 1024 { unit *= 1024; i += 1 }
+    let whole = bytes / unit
+    if whole >= 100 { smooth.tr(["{0} MB", "{0} GB", "{0} TB"][i], ["${whole}"]) } else { smooth.tr(["{0}.{1} MB", "{0}.{1} GB", "{0}.{1} TB"][i], ["${whole}", "${bytes % unit * 10 / unit}"]) }
+}
+
+fn lower(b: u8) -> u8 { if b >= 'A' && b <= 'Z' { b + 32 } else { b } }
+
+fn upper(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        out.push_byte(if b >= 'a' && b <= 'z' { b - 32 } else { b })
+    }
+    out.to_str() ?? s.clone()
+}
+
+fn digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+/// Orders names as people read them: case does not count, and "File 9" comes before "File 10".
+pub fn order(a: str, b: str) -> std.Ordering {
+    let (i, j): (u64, u64) = (0, 0)
+    while i < a.len() && j < b.len() {
+        if digit(a.byte(i)) && digit(b.byte(j)) {
+            while i < a.len() && a.byte(i) == '0' { i += 1 }
+            while j < b.len() && b.byte(j) == '0' { j += 1 }
+            let (p, q) = (i, j)
+            while i < a.len() && digit(a.byte(i)) { i += 1 }
+            while j < b.len() && digit(b.byte(j)) { j += 1 }
+            if i - p != j - q { return if i - p < j - q { .Less } else { .Greater } }
+            for k in 0..i - p {
+                let (x, y) = (a.byte(p + k), b.byte(q + k))
+                if x != y { return if x < y { .Less } else { .Greater } }
+            }
+        } else {
+            let (x, y) = (lower(a.byte(i)), lower(b.byte(j)))
+            if x != y { return if x < y { .Less } else { .Greater } }
+            i += 1
+            j += 1
+        }
+    }
+    number(a.len() - i, b.len() - j)
+}
+
+fn number(a: u64, b: u64) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+/// What was found further down is ordered by its name, not by the folder it is in.
+fn by_name(a: Entry, b: Entry) -> std.Ordering {
+    let o = order(tail(a.name), tail(b.name))
+    if o == .Equal { order(a.name, b.name) } else { o }
+}
+
+/// The last part of a name that has its folder in front, as files that were found further down do.
+pub fn tail(name: str) -> str {
+    let i = name.len()
+    while i > 0 && name.byte(i - 1) != '\\' { i -= 1 }
+    name[i..name.len()].clone()
+}
+
+/// The same place as `old` with another name.
+pub fn beside(old: str, name: str) -> str { let k = old.len() - tail(old).len(); "${old[0..k]}${name}" }
+
+/// Folders first, then by the column, and by name where the column is the same.
+fn compare(a: Entry, b: Entry, by: Column, down: bool) -> std.Ordering {
+    if a.dir != b.dir { return if a.dir { .Less } else { .Greater } }
+    let o = match by {
+        .Name => by_name(a, b)
+        .Date => number(a.when, b.when)
+        .Type => order(a.type, b.type)
+        .Size => number(a.bytes, b.bytes)
+    }
+    if o == .Equal { return by_name(a, b) }
+    if !down { return o }
+    if o == .Less { .Greater } else { .Less }
+}
+
+pub fn sort(mut v: Vec<Entry>, by: Column, down: bool) {
+    v.sort_by({ a, b => compare(a, b, by, down) })
+}
+
+/// Where the ending of a name starts, after its dot; the length of the name when it has none.
+fn ending(name: str) -> u64 {
+    let i = name.len()
+    while i > 0 && name.byte(i - 1) != '.' && name.byte(i - 1) != '\\' { i -= 1 }
+    if i > 0 && name.byte(i - 1) == '\\' { return name.len() }
+    if i <= 1 { name.len() } else { i }
+}
+
+/// Pictures and films, which are better seen than read.
+pub fn is_picture(name: str) -> bool {
+    let i = ending(name)
+    if i >= name.len() { return false }
+    let part: str = name[i..name.len()].clone()
+    let end = upper(part)
+    for p in ["JPG", "JPEG", "PNG", "GIF", "WEBP", "BMP", "HEIC", "AVIF", "TIF", "TIFF", "JXL", "PSD", "MP4", "MOV", "MKV", "WEBM", "AVI", "WMV"] { if end == p { return true } }
+    false
+}
+
+pub fn kind(name: str) -> str {
+    let i = ending(name)
+    if i >= name.len() { return smooth.t("File") }
+    let part: str = name[i..name.len()].clone()
+    let end = upper(part)
+    smooth.tr("{0} file", ["${end}"])
+}
+
+/// Whether something can be started as administrator, by the end of its name.
+pub fn may_admin(name: str) -> bool {
+    let i = ending(name)
+    if i >= name.len() { return false }
+    let part: str = name[i..name.len()].clone()
+    let end = upper(part)
+    for p in ["EXE", "BAT", "CMD", "MSC", "CPL", "LNK"] { if end == p { return true } }
+    false
+}
+
+/// Whether `name` has `part` in it, in any case. Everything has an empty part.
+pub fn has(name: str, part: str) -> bool { part.is_empty() || upper(name).contains(upper(part)) }
+
+/// Reads the lines that `sb_list` writes: kind, size, order of the date, date, name. Keeps names with `part` in them.
+pub fn parse(text: str, part: str) -> Vec<Entry> {
+    let all: Vec<Entry> = []
+    for line in text.lines() {
+        let f = line.split("\t")
+        if f.len() < 5 || f.len() > 6 || !has(tail(f[4]), part) { continue }
+        let dir = f[0] == "D" || f[0] == "d"
+        // Only folders in an archive come with a size.
+        let bytes = std.num.parse_u64(f[1]) ?? 0
+        all.push(Entry {
+            name: f[4].clone(), date: f[3].clone(), dir, bytes, when: std.num.parse_u64(f[2]) ?? 0
+            known: dir && bytes > 0
+            size: if dir && bytes == 0 { "" } else { human(bytes) }
+            type: if dir { smooth.t("File folder") } else { kind(f[4]) }
+            hidden: f[0] == "d" || f[0] == "f"
+            was: if f.len() == 6 { f[5].clone() } else { "" }
+        })
+    }
+    move all
+}
+
+/// The folder above. Above a drive is This PC, which has an empty path.
+pub fn above(path: str) -> str {
+    let end = path.len()
+    if end <= 3 { return "" }
+    if path.byte(end - 1) == '\\' { end -= 1 }
+    let i = end
+    while i > 0 && path.byte(i - 1) != '\\' { i -= 1 }
+    if i == 0 { return "" }
+    if path.starts_with("\\\\") && i <= 2 { return NET.clone() }
+    if i <= 3 { path[0..i].clone() } else { path[0..i - 1].clone() }
+}
+
+pub fn below(path: str, name: str) -> str {
+    if path.is_empty() { name.clone() } else if path == NET { "\\\\${name}" } else if path.ends_with("\\") { "${path}${name}" } else { "${path}\\${name}" }
+}
+
+/// The last part of a path, as a tab shows it.
+pub fn last(path: str) -> str {
+    if path.is_empty() { return smooth.t("This PC") }
+    if path == BIN { return smooth.t("Recycle Bin") }
+    if path == NET { return smooth.t("Network") }
+    if path.len() <= 3 { return path.clone() }
+    let i = path.len()
+    while i > 0 && path.byte(i - 1) != '\\' { i -= 1 }
+    path[i..path.len()].clone()
+}
+
+/// The path and all folders above it, from the drive down.
+pub fn chain(path: str) -> Vec<str> {
+    let up: Vec<str> = []
+    let p = path.clone()
+    while !p.is_empty() {
+        let next = above(p)
+        up.push(move p)
+        p = move next
+    }
+    let out: Vec<str> = []
+    for i in 0..up.len() { out.push(up[up.len() - 1 - i].clone()) }
+    move out
+}
+
+/// A typed path without quotes, spaces around it, or a separator at the end.
+pub fn tidy(typed: str) -> str {
+    let t = typed.replace("\"", "").replace("/", "\\").trim().clone()
+    while t.len() > 3 && t.ends_with("\\") { t = t[0..t.len() - 1].clone() }
+    if t.len() == 2 && t.byte(1) == ':' { t.push("\\") }
+    if upper(t) == "RECYCLE BIN" { t = BIN.clone() }
+    if upper(t) == "NETWORK" { t = NET.clone() }
+    move t
+}
+
+/// Whether Windows allows a name.
+pub fn allowed(name: str) -> bool {
+    if name.is_empty() || name.ends_with(".") || name.ends_with(" ") { return false }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if b < 32 || b == '\\' || b == '/' || b == ':' || b == '*' || b == '?' || b == '"' || b == '<' || b == '>' || b == '|' { return false }
+    }
+    true
+}

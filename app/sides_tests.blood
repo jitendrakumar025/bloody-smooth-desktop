@@ -1,0 +1,46 @@
+namespace smooth.bar
+
+fn one(key: str, pinned: bool, windows: Vec<u64>) -> App { App { key: key.clone(), start: key.clone(), pinned: pinned, windows: windows.clone() } }
+
+fn named(apps: Vec<App>) -> str {
+    let all: Vec<str> = []
+    for a in apps { all.push(if a.pinned { "${a.key}*" } else { a.key.clone() }) }
+    std.text.join(all, " ")
+}
+
+test "each window knows its screen" {
+    let all = parse_windows("1\ta.exe\t1\tNotes\t0\n2\tb.exe\t0\tCharts\t1\n3\tc.exe\t0\tOld line")
+    assert all.len() == 3
+    assert on_side(all, 0).len() == 2
+    assert on_side(all, 1).len() == 1
+    assert smooth.plain(on_side(all, 1)[0].key) == "b.exe"
+    assert on_side(all, 2).is_empty()
+}
+
+test "other bars take over pins and order, and keep their open apps" {
+    let here: Vec<App> = [one("b", true, []), one("a", true, [1]), one("x", false, [2])]
+    let there: Vec<App> = [one("a", true, []), one("b", true, [5]), one("old", true, []), one("gone", true, [6]), one("y", false, [7])]
+    follow_one(mut there, here)
+    assert smooth.plain(named(there)) == "b* a* gone y"
+    assert there[0].windows.contains(5)
+}
+
+test "a new bar begins with the pinned apps" {
+    let here: Vec<App> = [one("a", true, [1]), one("x", false, [2])]
+    let there: Vec<App> = []
+    follow_one(mut there, here)
+    assert smooth.plain(named(there)) == "a*"
+    assert there[0].windows.is_empty()
+}
+
+test "a bar is the same only when nothing moved" {
+    let a = Layout { wide: 500 }
+    let b = Layout { wide: 500 }
+    assert same_places(a, b)
+    b.cpu = (40, 135)
+    assert !same_places(a, b)
+    a.cpu = (40, 135)
+    assert same_places(a, b)
+    a.wide = 501
+    assert !same_places(a, b)
+}

@@ -1,0 +1,81 @@
+namespace smooth.bar
+
+fn text_clip(t: str) -> Clip { Clip { sort: sort_of(t), text: t.clone(), at: 0 } }
+
+test "texts are told apart" {
+    assert sort_of("https://a.b/c") == .Link && sort_of("www.blood.org") == .Link && sort_of("https://a.b and more") == .Text
+    assert sort_of("#2f7cf6") == .Colour && sort_of("#abc") == .Colour && sort_of("#abcd1") == .Text && sort_of("#ggg") == .Text && sort_of("") == .Text
+    assert colour_of("#2f7cf6") == 0xFF2F7CF6 && colour_of(" #1af") == 0xFF11AAFF
+}
+test "the latest clip is first, only once, and kept ones stay" {
+    let c = Clips {}
+    for t in ["a", "b", "a"] { let _ = add_clip(mut c, text_clip(t)) }
+    assert c.all.len() == 2 && smooth.plain(c.all[0].text) == "a"
+    c.all[1].kept = true
+    for i in 0..70 { let _ = add_clip(mut c, text_clip("n${i}")) }
+    assert c.all.len() == 61 && smooth.plain(c.all[60].text) == "b"
+    let _ = add_clip(mut c, text_clip("b"))
+    assert c.all[0].kept && c.all.len() == 61
+}
+test "pictures that fall out are named" {
+    let c = Clips {}
+    let _ = add_clip(mut c, Clip { sort: .Picture, text: "x.png" })
+    let gone: Vec<str> = []
+    for i in 0..60 { for g in add_clip(mut c, text_clip("n${i}")) { gone.push(g.clone()) } }
+    assert gone.len() == 1 && smooth.plain(gone[0]) == "x.png"
+}
+test "the list has groups, tabs and a search" {
+    let c = Clips {}
+    for t in ["Meet at eight", "https://www.rust-lang.org/learn", "the blue folder"] { let _ = add_clip(mut c, text_clip(t)) }
+    let _ = add_clip(mut c, Clip { sort: .Files, text: "C:\\a\\blue.txt\nC:\\a\\b.txt\n", at: 0 })
+    c.all[3].kept = true
+    fill_clips(mut c)
+    assert c.lines.len() == 4 && c.heads.len() == 2 && c.lines[0].clip == 3 && c.lines[1].y == 30 + LINE_H + 30
+    c.query = "BLUE"
+    fill_clips(mut c)
+    assert c.lines.len() == 2
+    c.tab = 3
+    fill_clips(mut c)
+    assert c.lines.len() == 1 && smooth.plain(clip_name(c.all[0])) == "blue.txt and 1 more" && smooth.plain(clip_note(c.all[0], 130)) == "2 min · a"
+    c.query = "zzz"
+    fill_clips(mut c)
+    assert c.picked == NONE && picked_clip(c) is .None
+}
+test "kept clips come back as they were" {
+    let c = Clips {}
+    let odd = "one\\n\r\n\ttwo\\"
+    let _ = add_clip(mut c, Clip { sort: .Text, text: odd.clone(), kept: true })
+    let _ = add_clip(mut c, text_clip("secret"))
+    let _ = add_clip(mut c, Clip { sort: .Picture, text: "C:\\n\\t.png", kept: true, w: 30, h: 20, shot: true })
+    let d = Clips {}
+    read_clips(mut d, write_clips(c))
+    assert d.all.len() == 2 && d.all[1].text == odd && smooth.plain(d.all[0].text) == "C:\\n\\t.png" && d.all[0].w == 30 && d.all[0].shot && smooth.plain(clip_note(d.all[1], 5)) == "Kept"
+}
+test "links are shown short" {
+    assert smooth.plain(clip_name(text_clip("https://www.rust-lang.org/learn/"))) == "rust-lang.org/learn" && smooth.plain(host("https://www.rust-lang.org/learn")) == "rust-lang.org"
+}
+test "buttons are only on the picked line" {
+    let c = Clips {}
+    for t in ["a", "b"] { let _ = add_clip(mut c, text_clip(t)) }
+    fill_clips(mut c)
+    assert knob_at(c, 392, LTOP + 40, 600) == .Copy && knob_at(c, 392, LTOP + 40 + LINE_H, 600) == .Line { i: 1 } && knob_at(c, 100, LTOP + 40, 600) == .Line { i: 0 }
+    assert knob_at(c, 30, 40, 600) == .Clear && knob_at(c, 850, 40, 600) == .Tab { i: 3 } && knob_at(c, 600, 510, 600) == .Paste
+}
+test "quick search has the best on top and the rest in groups" {
+    let apps: Vec<Entry> = [Entry { kind: .App, key: "1", name: "Notes" }, Entry { kind: .App, key: "2", name: "Notepad" }]
+    let files: Vec<Entry> = [Entry { kind: .File, key: "f", name: "notes.txt" }]
+    let k = Seek {}
+    fill_seek(mut k, answers(apps, [], [], "no", files, 5, 0))
+    assert k.answers[0].entry.kind == .App && k.answers[1].entry.kind == .App && k.answers[k.answers.len() - 1].entry.kind == .Web
+    assert smooth.plain(k.heads[0].1) == "Top hit" && smooth.plain(k.heads[1].1) == "Apps" && k.h % 2 == 0
+    fill_seek(mut k, answers(apps, [], [], "2+3", [], 5, 0))
+    assert smooth.plain(k.answers[0].entry.key) == "5"
+    fill_seek(mut k, [])
+    assert k.h == SEEK_LINE && k.answers.is_empty()
+}
+test "a panel in the middle moves the islands" {
+    let l = Layout { disk: (0, 100), status: (108, 200), pill: (316, 150), apps: (474, 200), clock: 200, time: 230 }
+    assert make_middle(mut l, 674, 880) == 880 && l.panel == 0 && l.disk.0 == 103 && l.apps.0 == 577 && l.clock == 303 && l.memory.0 == 0
+    let k = Layout { apps: (900, 240) }
+    assert make_middle(mut k, 1140, 660) == 1140 && k.panel == 240 && k.apps.0 == 900
+}

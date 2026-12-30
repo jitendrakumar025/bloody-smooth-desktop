@@ -1,0 +1,121 @@
+/// The Recycle Bin as a folder: its entries come from `native/bin.c`, and `native/files.c` puts them back or deletes them.
+namespace smooth.folder
+
+/// Its path. No folder can have this one.
+pub const BIN: str = "::bin"
+
+pub fn binned(s: State) -> bool { path(s) == BIN }
+
+/// The path as people read it. The drives have the name that is given.
+fn called(s: State, drives: str) -> str {
+    if binned(s) { return smooth.t("Recycle Bin") }
+    if path(s) == NET { return smooth.t("Network") }
+    if path(s).is_empty() { return drives.clone() }
+    path(s).to_owned()
+}
+
+/// The question before something is deleted for good.
+pub struct Ask { on: bool = false, paths: str = "", count: u64 = 0, all: bool = false, hot: i32 = -1 }
+
+/// Where an entry really is. One in the bin has its place there in front of its name.
+pub fn real(s: State, e: Entry) -> str {
+    if !binned(s) { return below(path(s), e.name) }
+    let k = e.name.len() - tail(e.name).len()
+    if k > 0 { e.name[0..k - 1].clone() } else { "" }
+}
+
+fn bin_listing() -> str needs { smooth.Files } {
+    let cap: u64 = 65536
+    loop {
+        let buf = Vec.filled<u8>(cap, 0u8)
+        let n = smooth.Files.bin_list(mut buf.items.slice_mut(0, cap))
+        if n > cap { cap = n + 65536; continue }
+        return std.text.from_utf8_slice(buf.view_of()[0..n]) ?? ""
+    }
+}
+
+/// The paths of what is picked, or of all that is in the bin.
+pub fn bin_paths(s: State, all: bool) -> (str, u64) {
+    let v: Vec<str> = []
+    for e in s.entries { if all || e.picked { v.push(real(s, e)) } }
+    let n = v.len()
+    (std.text.join(v, "\n"), n)
+}
+
+/// What the tools do in the bin: the place of New puts things back, and all others that change files are off.
+pub fn bin_can(s: State, id: i32) -> bool { if id == NEW { rows(s) > 0 } else if id == TRASH { picked(s) > 0 } else { false } }
+
+/// Puts back what is picked. Without anything picked it is all that is listed.
+fn restore(mut s: State) needs { smooth.Layer, smooth.Files } {
+    if smooth.Files.busy() == 1 { s.note = smooth.t("Something else is still under way"); all_of(); return }
+    let (what, n) = bin_paths(s, picked(s) == 0)
+    if n == 0 { return }
+    let _ = smooth.Files.bin_do(0, std.bytes.of_str(what))
+    s.note = if n == 1 { smooth.t("Put back where it was") } else { smooth.tr("{0} items put back where they were", ["${n}"]) }
+    all_of()
+}
+
+/// Asks first, because nothing can bring back what is deleted from the bin.
+fn ask_erase(mut s: State, all: bool) needs { smooth.Layer, smooth.Files } {
+    if smooth.Files.busy() == 1 { s.note = smooth.t("Something else is still under way"); all_of(); return }
+    // Emptying is about everything in the bin, not only about what the filter leaves.
+    if all && !s.filter.is_empty() { set_filter(mut s, "") }
+    let (what, n) = bin_paths(s, all)
+    if n == 0 { return }
+    s.ask = Ask { on: true, paths: move what, count: n, all }
+    s.hot = .Nothing
+    all_of()
+}
+
+fn answer(mut s: State, yes: bool) needs { smooth.Layer, smooth.Files } {
+    let what = s.ask.paths.clone()
+    s.ask = Ask {}
+    if yes && !what.is_empty() { let _ = smooth.Files.bin_do(1, std.bytes.of_str(what)) }
+    all_of()
+}
+
+fn ask_card(s: State) -> Area { let w = std.num.min<i32>(440, s.w - 40); Area { x: (s.w - w) / 2, y: (s.h - 168) / 2, w, h: 168 } }
+/// The buttons: 0 leaves all as it is, 1 deletes.
+pub fn ask_button(s: State, i: i32) -> Area {
+    let c = ask_card(s)
+    let w = if i == 0 { 100 } else { 168 }
+    Area { x: c.x + c.w - 20 - w - if i == 0 { 178 } else { 0 }, y: c.y + c.h - 48, w, h: 30 }
+}
+pub fn ask_hit(s: State, x: i32, y: i32) -> i32 {
+    for i in 0i32..2 { let b = ask_button(s, i); if x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h { return i } }
+    NONE
+}
+
+fn draw_ask(s: State) needs { smooth.Layer } {
+    let c = ask_card(s)
+    fill(0, 0, s.w, s.h, 0, 0xB0000000)
+    fill(c.x, c.y, c.w, c.h, 10, 0xFF1C1C1F)
+    smooth.Layer.edge_round(c.x, c.y, c.w, c.h, 10, 0x24FFFFFF)
+    let n = s.ask.count
+    let title = if s.ask.all { smooth.t("Empty the Recycle Bin?") } else if n == 1 { smooth.t("Delete this item permanently?") } else { smooth.tr("Delete {0} items permanently?", ["${n}"]) }
+    smooth.Layer.text(c.x + 20, c.y + 18, c.w - 40, std.bytes.of_str(title), 15, smooth.SEMIBOLD, 0, smooth.TEXT)
+    write(c.x + 20, c.y + 50, c.w - 40, if n == 1 { smooth.t("1 item will be gone for good.") } else { smooth.tr("{0} items will be gone for good.", ["${n}"]) }, smooth.MUTED)
+    write(c.x + 20, c.y + 70, c.w - 40, smooth.t("This cannot be undone."), smooth.MUTED)
+    for i in 0i32..2 {
+        let b = ask_button(s, i)
+        fill(b.x, b.y, b.w, b.h, 6, if i == 1 { 0xFFC24038 } else { RAISED })
+        if s.ask.hot == i { fill(b.x, b.y, b.w, b.h, 6, HOVER) }
+        smooth.Layer.text(b.x, b.y + 6, b.w, std.bytes.of_str(if i == 0 { smooth.t("Cancel") } else if s.ask.all { smooth.t("Empty Recycle Bin") } else { smooth.t("Delete permanently") }), 13, smooth.REGULAR, 2, if i == 1 { 0xFFFFF6F0 } else { smooth.TEXT })
+    }
+}
+
+/// The menu in the bin.
+fn bin_menu(mut s: State, x: i32, y: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell } {
+    let some = picked(s) > 0
+    let any = rows(s) > 0
+    let one = picked(s) == 1
+    let text: Vec<str> = ["${grey(some)}${smooth.t("Restore")}", "${grey(any)}${smooth.t("Restore all")}", "-", "${grey(one)}${smooth.t("Look inside")}\t${smooth.keys("Space")}", "${grey(some)}${smooth.t("Delete permanently")}\t${smooth.keys("Del")}", "${grey(any)}${smooth.t("Empty Recycle Bin")}", "-", "${grey(any)}${smooth.t("Select all")}\t${smooth.keys("Ctrl+A")}", smooth.t("View and order")]
+    let got = smooth.Layer.menu(std.bytes.of_str(std.text.join(text, "\n")), x, y)
+    if got == 1 { restore(mut s) }
+    else if got == 2 { pick(mut s, NONE, 0); restore(mut s) }
+    else if got == 4 { look(mut s) }
+    else if got == 5 { ask_erase(mut s, false) }
+    else if got == 6 { ask_erase(mut s, true) }
+    else if got == 8 { pick_all(mut s) }
+    else if got == 9 { view_menu(mut s, x, y, ALL_OF_IT) }
+}

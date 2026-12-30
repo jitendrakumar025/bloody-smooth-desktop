@@ -1,0 +1,66 @@
+namespace smooth.bar
+
+/// What is wrong with a list of things for a screen reader: a number that is there twice, or something without a name.
+fn faults(all: Vec<smooth.Said>) -> str {
+    for i in 0..all.len() {
+        if all[i].name.trim().is_empty() { return "no name: ${all[i].id}" }
+        for j in 0..i { if all[i].id == all[j].id { return "twice: ${all[i].id} ${all[i].name}" } }
+    }
+    ""
+}
+fn told(all: Vec<smooth.Said>, id: i32) -> str { for t in all { if t.id == id { return t.name.clone() } }; "none" }
+fn here(all: Vec<smooth.Said>) -> str { for t in all { if t.state & smooth.IS_HERE != 0 { return t.name.clone() } }; "none" }
+
+fn spoken_bar() -> State {
+    let s = State {}
+    s.apps = row(["C:\\Links\\Notes.lnk", "C:\\web.exe"])
+    s.apps[0].windows = [5, 6]
+    s.lay.pill = (400, 200)
+    s.lay.apps = (620, 160)
+    s.lay.memory = (10, 100)
+    s.lay.panel_h = 500
+    s.mem_used = 8589934592
+    s.mem_all = 17179869184
+    s
+}
+test "the bar has a name for everything" {
+    let s = spoken_bar()
+    let all = spoken(s)
+    assert smooth.plain(faults(all)) == ""
+    assert smooth.plain(told(all, 100)) == "Notes, 2 windows" && smooth.plain(told(all, 101)) == "web"
+    assert smooth.plain(told(all, 2)).starts_with("Memory, 49%")
+    assert smooth.plain(here(all)) == "none"
+}
+test "results are told with the picked one, and what is scrolled away is not in sight" {
+    let s = spoken_bar()
+    s.start.open = true
+    s.start.query = "n"
+    for i in 0i32..30i32 { s.start.items.push(Item { entry: Entry { kind: .App, key: "k${i}", name: "App ${i}" }, x: 10, y: i * 50, w: 600, h: 50, tile: false }) }
+    s.start.picked = 1
+    let all = spoken(s)
+    assert smooth.plain(faults(all)) == "" && here(all).starts_with("App 1,")
+    let last = all.len()
+    for i in 0..all.len() { if all[i].id == 1029 { last = i } }
+    assert all[last].state & smooth.IS_AWAY != 0 && all[last].at == 30 && all[last].of == 30
+}
+test "every page of the settings has its names" {
+    let s = spoken_bar()
+    s.sets.open = true
+    for i in 0..set_pages().len() {
+        s.sets.page = i.to_i32()
+        s.sets.rows = page_rows(i.to_i32())
+        let _ = place_rows(mut s.sets.rows)
+        let all = spoken(s)
+        assert smooth.plain(faults(all)) == ""
+        assert here(all) == set_pages()[i].0
+    }
+}
+test "the switcher tells the marked window" {
+    let s = spoken_bar()
+    s.turn = many(4)
+    s.turn.shown = [0, 1, 2, 3]
+    s.turn.open = true
+    s.turn.picked = 2
+    let all = spoken(s)
+    assert smooth.plain(faults(all)) == "" && smooth.plain(here(all)) == "Window 2"
+}

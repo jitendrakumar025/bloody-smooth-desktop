@@ -1,0 +1,930 @@
+{0},{1} TB
+{0} GB
+{0},{1} GB
+Elnémítva
+Hangerő {0}
+Töltés, {0}
+Akkumulátorról, {0}
+Fókusz {0}
+Levétel a sávról
+Rögzítés a sávra
+Ablak bezárása
+Mind a(z) {0} ablak bezárása
+Új ablak
+Beállítások
+Feladatkezelő
+Windows-beállítások
+Kilépés: Bloody Smooth
+Másolva
+Asztal megjelenítése
+Képernyőidő
+Háttérkép
+{0} egy másik programé
+Jó éjt, {0}
+Jó reggelt, {0}
+Jó napot, {0}
+Jó estét, {0}
+Alt
+Szóköz
+aktív
+szabad
+ma
+{0} KB/s
+{0} MB/s
+{0},{1} MB/s
+Képernyőkép
+Kép
+most
+{0} perc
+{0} óra
+{0} nap
+Megtartva
+{0} karakter
+Legutóbbi
+Nyomja meg újra a lista ürítéséhez. A megtartottak maradnak.
+Keresés a másoltak között
+Mind
+Képek
+Szövegek
+Fájlok
+Itt jelenik meg, amit másol
+Nincs ilyen
+Beillesztés
+Csak másolás
+Megtartás
+Törlés
+Bezárás
+{0} elem
+Enter
+Ctrl
+Del
+Esc
+{0} {1}.
+{1}, {0}
+{1}. {0}
+Visszavonás
+Visszavonás: {0}
+Nézet
+Nagy ikonok
+Közepes ikonok
+Kis ikonok
+Ikonok automatikus elrendezése
+Ikonok rácshoz igazítása
+Asztali ikonok megjelenítése
+Rendezés
+Név
+Méret
+Típus
+Módosítva
+Frissítés
+Parancsikon beillesztése
+Új mappa
+Új szöveges dokumentum
+Megnyitás a Terminálban
+PowerShell megnyitása rendszergazdaként
+Képernyő beállításai
+Testreszabás
+Bloody Smooth beállításai
+A Windows menüje
+Megnyitás
+Futtatás rendszergazdaként
+Megnyitás ezzel
+Kivágás
+Másolás
+Parancsikon létrehozása
+Átnevezés
+Csomagolás ZIP-fájlba
+Kicsomagolás
+Másolás elérési útként
+Tulajdonságok
+Még folyamatban van egy másik művelet
+Kicsomagolás
+Csomagolás
+{0} % kész
+Kész
+Shift
+jobb kattintás
+{0} mp
+{0} p
+{0} ó {1} p
+Ma
+Tegnap
+A sajátjait ide tegye: Képek\Wallpapers.
+A számlálás most kezdődik
+Aznap nem volt mit feljegyezni
+Kinek a hozzájárulásai?
+Adjon meg egy felhasználónevet a beállításokban
+Senkit sem hívnak így: {0}
+Ellenőrizze a nevet a beállításokban
+A GitHub nem érhető el
+Néhány percenként újra próbálkozik
+Még nincs mit mutatni
+{0} oldalán nincsenek hozzájárulások
+Egy pillanat
+{0} oldalának olvasása
+Profil megnyitása
+Hét
+Sorozat
+{0} az elmúlt évben
+{0} szabad
+Hálózati meghajtó
+Meghajtó
+Számítógép
+Megosztott
+Ez a gép
+Új név
+Keresés ebben a mappában
+Cím
+A név nem végződhet pontra, és nem lehet benne \ / : * ? " < > |
+Nincs ilyen mappa: {0}
+A Windows nem engedi, hogy ebben a mappában bármi új készüljön
+Ami a Lomtárban van, azt megnyitás előtt vissza kell állítani
+Mappa
+Szöveges dokumentum
+másolás
+áthelyezés
+törlés
+átnevezés
+visszaállítás
+létrehozás
+Nincs mit újra elvégezni
+Nincs mit visszavonni
+Újra elvégezve: {0}
+Visszavonva: {0}
+Megnyitás új lapon
+Betekintés
+Megjelenítés a mappájában
+Összes átnevezése
+Mégis
+Kijelöltek kicsomagolása
+Összes kijelölése
+Nézet és sorrend
+Asztal
+Letöltések
+Dokumentumok
+Zene
+Videók
+Lomtár
+Saját mappa
+Nem sikerült mindent visszahozni
+Hálózat
+Visszakerült a helyére
+{0} elem visszakerült a helyére
+Kiüríti a Lomtárat?
+Véglegesen törli ezt az elemet?
+Véglegesen töröl {0} elemet?
+1 elem örökre elvész.
+{0} elem örökre elvész.
+Ezt nem lehet visszavonni.
+Mégse
+Lomtár ürítése
+Végleges törlés
+Visszaállítás
+Mind vissza
+Hálózati meghajtó
+Másolás
+Áthelyezés
+Törlés
+Átnevezés
+Folyamatban
+Visszaállítás
+{0}   {1} %   |   Esc leállítja
+1 elem
+{0} elem
+{0}   |   Keresés az almappákban
+{0}   |   {1} kijelölve
+{0}   |   {1} kijelölve   {2}
+Új
+Szabad hely
+Törölve
+A jelszavas fájlok kimaradtak, mert itt nem csomagolhatók ki
+Néhány fájl kimaradt, mert a tömörítésük itt nem ismert
+Valami ebben az archívumban sérült, ezért kimaradt
+Nincs több hely, vagy a Windows itt nem engedi az írást
+Leállítva
+Az egyik fájl nem olvasható
+Ez itt túl nagy. Előbb csomagolja ki az archívumot
+Másolva. Most már bármelyik mappába beilleszthető
+{0} KB
+Fájl
+{0}-fájl
+Mappa
+{0} MB
+{0} TB
+{0},{1} MB
+Fájlmappa   1 elem   {0}   {1}
+Fájlmappa   {0} elem   {1}   {2}
+Ez a fájl üres
+A Windows nem tudja lejátszani ezt a fájlt
+A név nem lehet üres, nem végződhet pontra, és nem lehet benne \ / : ? " < > |
+Több fájl neve is ez lenne: {0}
+Már van ilyen: {0}
+Néhány név csak helyet cserélne. Válasszon előbb másikat
+{0} elem átnevezése
+erre
+Csere
+*  a régi név      #  egy szám      ###  olyan szám, mint 001
+Semmi sem változna
+1 név megváltozik
+{0} név megváltozik
+Számítógépek keresése
+Várakozás a válaszra
+Ez az archívum nem nyitható meg
+Ez a számítógép nem engedi be
+Név és jelszó kell hozzá. Az F5 újra megkérdezi
+Ez a számítógép nem válaszol, vagy nincs rajta ilyen mappa
+Ez a meghajtó nem válaszol
+Ez a mappa nem nyitható meg
+Keresés az almappákban
+Itt semminek a nevében sincs ez
+A Lomtárban semminek a nevében sincs ez
+Sem itt, sem az almappákban nincs ilyen nevű
+Nincs találat. Lehet, hogy a számítógépek keresése ki van kapcsolva
+Ez a számítógép nem oszt meg mappát
+A Lomtár üres
+Ez a mappa üres
+Hely
+{0} elem kijelölve
+ZIP-fájl
+Felbontás
+Itt volt
+A részletekhez szélesítse az ablakot
+Vissza
+Előre
+Fel
+Terminál megnyitása itt
+Továbbiak
+Terminál rendszergazdaként
+Részletek panel
+Részletek
+{0} lap bezárása
+Új lap
+Keresés ebben a mappában, {0}
+Ugrás ide: {0}
+Cím, {0}
+Helyek
+{0}, hálózati meghajtó
+{0}, {1} szabad, összesen {2}
+mappa
+kivágva
+rejtett
+{0}, csökkenő
+{0}, növekvő
+{0} Örökre elvész: {1}. Ezt nem lehet visszavonni.
+Új név. A csillag a régi név, a kettős kereszt egy szám
+Csere erre
+{0} új neve {1}
+Szünet
+Lejátszás
+Pozíció
+{0} / {1}
+Korábban ezen a héten
+Múlt héten
+Korábban ebben a hónapban
+Múlt hónapban
+Korábban ebben az évben
+Nagyon régen
+Extra nagy ikonok
+Rendezés név szerint
+Rendezés dátum szerint
+Rendezés típus szerint
+Rendezés méret szerint
+Legnagyobb vagy utolsó elöl
+Csoportosítás dátum szerint
+Csoportosítás típus szerint
+Kisebb térköz
+Rejtett elemek
+A Windows védett fájljai
+{0} és még {1}
+Kód másolása: {0}
+{0} {1} perc múlva
+{0} most
+A fókusz véget ért, tartson szünetet
+Lejárt az idő
+Félretéve
+Itt még nincs semmi
+Amit másol vagy ideejt, itt várja
+Nincs teendő
+Írjon alul valamit a hozzáadáshoz
+Nincs értesítés
+Mindent látott
+Leállítás
+Indítás
+Befejezés
+Félretett
+Teendők
+Értesítések
+Értesítések  {0}
+Összes törlése
+H
+K
+Sze
+Cs
+P
+Szo
+V
+Nincs terv
+még {0}
+Teendő hozzáadása
+{0}: ebéd 13:00
+Ejtse ide a megőrzéshez
+Kamera és mikrofon
+Kamera
+Mikrofon
+Lassítva: {0}
+{0}: {1} CPU
+Olvasás
+Ezen a címen nincs naptár
+Most nem olvasható
+Eltávolítás
+Nincs kimenet
+Energiatakarékos
+Kiegyensúlyozott
+Teljesítmény
+Egyéni
+Ki
+Nincs
+Be
+{0} csatlakozva
+Csatlakozás
+Nincs kapcsolat
+{0} másolva
+Alvó állapot
+Újraindítás
+Leállítás
+Hang
+Energia
+Csend
+Fókusz
+Sötét
+Színválasztó
+Éjszakai fény
+Kivetítés
+Kisegítők
+Tálcaikonok
+Energiamód
+Hálózatok keresése
+A Wi-Fi ki van kapcsolva
+Nincs párosított eszköz
+A Bluetooth ki van kapcsolva
+Nincs tálcaikon
+Nincs hangkimenet
+Továbbiak a Windows-beállításokban
+Alkalmazások hangereje
+Csatlakozva
+Mentve
+Védett
+Nyílt
+Párosítva
+Legjobb találat
+Alkalmazások
+Windows-eszközök
+Web
+Keresés
+Általános
+Megjelenés
+Sáv
+Kezdőpanel
+Start és keresés
+Billentyűk
+Időjárás
+Adatvédelem
+Névjegy
+Alapok
+Hogyan szólítsuk
+Kicsi
+Normál
+Nagy
+Nagyobb
+Óra
+Automatikus
+Nyelv
+Az alkalmazás, a mappaablak és a feladatkezelő nyelve
+Mint a Windows
+A hét hétfővel kezdődik
+Indítás a Windowszal
+Feladatkezelő cseréje
+A Ctrl+Shift+Esc a beépítettet nyitja meg
+Menü az asztalon
+Jobb kattintáshoz és Ctrl+V-hez; Shifttel a Windows a sajátját mutatja
+Fájlkezelő cseréje
+A mappák és meghajtók a beépített ablakban nyílnak meg, amíg ki nem lép a Bloody Smoothból
+Archívumok megnyitása itt
+A ZIP-fájlok mappaként nyílnak meg; kikapcsolva a Windows alkalmazásában
+Üveg
+Téma
+Világos
+Mint a Windows
+Háttér
+Az élő elmosva mutatja, ami mögötte van
+Élő
+Egyszínű
+Árnyalat
+Milyen erősen színezett az üveg
+Kiemelés
+Az automatikus a háttérképet követi
+Betűtípus
+Egy telepített betűtípus neve; üresen a rendszeré
+Mozgás
+Jelleg
+Rugózó
+Nyugodt
+Sebesség
+Laza
+Gyors
+Hosszú címek görgetése
+Szín az albumborítóról
+Zenelejátszás közben
+Hely a képernyőn
+Alul
+Felül
+Elrejtőzik magától
+Várjon a szélén, és visszajön
+Soha
+Ha útban van
+Mindig
+Minden képernyőn
+Egyetlen képernyőnél nincs különbség
+Lebegő panelek
+Panelek megnyitása a sáv ikonjainak elmozdítása nélkül
+Hely fenntartása a sávnak
+A teljes méretű ablakok fölötte érnek véget
+Szigetek
+Elrendezés
+Középen: az óra a végére kerül
+Szokásos
+Alkalmazások középen
+Vagy húzza a szigeteket a sáv mentén.
+Külön óra
+Alkalmazások a képernyő közepén
+Lemezek
+A lemez szigetén
+Aktivitás
+Memória
+Processzor
+Számolja, melyik alkalmazás van elöl, csak amíg be van kapcsolva
+GitHub-aktivitás
+GitHub-felhasználónév
+A felhasználó nyilvános hozzájárulásait mutatja
+A nyíl mindet mutatja; rögzítse azokat, amelyeket a sávon szeretne
+Nyitott alkalmazások
+Több képernyő esetén
+Minden sávon
+A saját képernyőjén
+Középső gomb bezárja az alkalmazást
+Bezárja minden ablakát, és nem nyit újat
+Alkalmazásikonok mérete
+Ikonok nagyítása
+Nevek rámutatáskor
+Mit nyit meg a kapszula
+Időzítő és fókusz
+Megjegyzi, amit másolt
+Naptár
+Hossz
+Amikor lejár az időzítő
+Hang
+Harang
+Riasztás
+Csengés
+Saját
+Saját hangom
+WAV-, MP3- vagy WMA-fájl
+Tallózás
+Naptárak
+Naptár hozzáadása
+Privát .ics-cím a Google-től, Outlooktól vagy Apple-től, majd Enter
+Gyorskeresés (Alt+Szóköz)
+Webes keresés ezzel
+Fájlok keresése
+A Windows meglévő indexét használja
+Start
+Legutóbbi fájlok megjelenítése
+Minden alkalmazás megjelenítése
+Különben csak a rögzítettek; a keresés továbbra is mindent megtalál
+Jó tudni
+Írjon be egy műveletet a kiszámításához, „timer 10” időzítőt indít, „yt” vagy „gh” és pár szó pedig ott keres.
+Ne zavarjanak
+Az újak csendben várnak a kezdőpanelen
+Megjelenítés a kapszulában
+Mennyi ideig
+Belépési kódok felajánlása
+Az üzenetben érkező kód egy kattintással másolható
+Képernyőképek
+Egy ideig a kapszulában várnak, hogy odahúzhassa, ahová kell
+Mikrofon és kamera
+Jelzés, amíg egy program használja, az elején a nevével
+Más programoktól
+A Windows a saját értesítéseit is mutatja
+Ott kikapcsolhatja őket
+Beállítások megnyitása
+A Windowstól átvéve
+Windows billentyű
+Start, Win+1…9, Win+A, Win+N, Win+B, Win+S
+Mappái az itteni ablakban a Fájlkezelő helyett
+Élő ablakváltó; gépelésre szűr, a Del bezár
+Gyorskeresés a képernyő közepén, bármely programban
+Hangerőgombok
+A kapszula mutatja a hangerőt a Windows buboréka helyett
+Ehhez kell: „Megjegyzi, amit másolok”, az Adatvédelem alatt
+A beépített feladatkezelő
+Összes billentyűparancs
+Gyorskeresés
+Találat megnyitása rendszergazdaként
+A sáv egyik alkalmazásának megnyitása vagy váltás rá
+Az alkalmazás új ablaka
+Gyorsbeállítások
+Mappák
+Hangerő alkalmazásonként
+Amit másolt
+Váltás az ablakok között
+Az ablakváltó nyitva tartása
+Feladatkezelő
+Amíg rendszergazdaként futó ablak van elöl, a Windows megtartja magának ezeket a billentyűket.
+Ami itt marad
+Nincs fiók, nincs követés. A teendők, megtartott másolatok, képernyőidő és előzmények egy mappában vannak ezen a gépen.
+Megjegyzi, amit másolok
+A jelszókezelők jelszavai mindig kimaradnak
+Előzmények
+Mit használt az egyes programok 30 nap alatt; kikapcsoláskor törlődik
+Ami az internetre kerül
+Csak amit beállít: GitHub egy névhez, Open-Meteo egy városhoz, a naptárai. A webes keresés a böngészőben nyílik meg.
+Az Ön adatai
+Mappa megnyitása
+Verzió
+Blood nyelven íródott. Független projekt, nincs kapcsolatban a Microsofttal.
+Kilépés
+A Windows azonnal visszakapja a billentyűparancsait
+Win
+Tab
+{0} px
+Felhasználónév
+Város keresése
+Derült
+Kissé felhős
+Felhős
+Köd
+Eső
+Hó
+Vihar
+Város
+Az időjárást az Open-Meteo adja, ha választ egy várost
+Használat
+Nincs ilyen nevű város.
+Az Open-Meteo most nem érhető el.
+Hőmérséklet
+Időjárás: Open-Meteo.com (CC BY 4.0). Megkapja, amit a város kereséséhez beír, és a város helyét.
+Hőérzet
+Szél
+{0} km/h
+Páratartalom
+Nincs hálózat
+, akkumulátor {0}{1}
+, töltés
+Lemez, {0} aktív
+Lemez, {0} szabad
+Memória, {0}, {1} használatban
+Processzor, {0}
+Időjárás, {0}, {1}
+Gyorsbeállítások, {0}, {1}{2}
+Hálózat, letöltés {0}, feltöltés {1}
+Képernyőidő, {0}
+GitHub, {0} hozzájárulás ma
+{0}, a(z) {1} használja: {2}
+kamera
+mikrofon
+, 1 ablak
+, {0} ablak
+, elöl
+Alkalmazások, fájlok és web keresése
+Alkalmazások és legutóbbi fájlok
+Találatok
+Zárolás
+Be- és kikapcsolás
+, 1 terv
+, {0} terv
+, ma
+Időzítő, hátravan {0}
+Időzítő, {0} perc
+Itt még nincs semmi. Amit másol vagy ideejt, itt várja
+Terv hozzáadása, például ebéd 13:00
+A kezdőpanel beállításai
+Kevesebb idő
+Több idő
+Időzítő leállítása
+Időzítő indítása
+Fókusz {0} percig
+Előző szám
+Következő szám
+Értesítések, {0}
+Összes értesítés törlése
+Előző hónap
+Előző hét
+Következő hónap
+Következő hét
+fájl
+szöveg
+{0} eltávolítása
+{0} értesítésének eltávolítása
+Itt nincs semmi
+Wi-Fi-hálózatok, {0}
+Bluetooth-eszközök, {0}
+Hangkimenetek, {0}
+Következő energiamód, most {0}
+Energiamódok, {0}
+Fényerő
+Hangerő
+{0} hangereje
+{0} a sávon marad
+{0}, {1}, jelerősség {2}
+Vágólap
+Lista ürítése
+, megtartva
+Ablakok
+Gépeljen egy ablak kereséséhez
+{0} bezárása
+Mint a háttérkép
+Kék
+Lila
+Rózsaszín
+Mályva
+Narancs
+Sárga
+Zöld
+Türkiz
+Előző nap
+Következő nap
+{0}, {1} hozzájárulás ma
+{0} ezen a héten
+{0} nap egymás után
+Nincs mit mutatni: {0}
+Hőérzet {0}
+Szél {0} km/h
+Páratartalom {0}
+{0}, {1}, {2}, eső esélye {3}
+{0}, {1}, {2} és {3} között
+Hangbeállítások
+Bluetooth és eszközök
+Wi-Fi-beállítások
+Hálózat és internet
+VPN-beállítások
+Személyre szabás
+Színek
+Zárolási képernyő
+Telepített alkalmazások
+Alapértelmezett alkalmazások
+Indítási alkalmazások
+Energia és akkumulátor
+Tárhely
+Értesítések beállításai
+Dátum és idő
+Nyelv és régió
+Nyomtatók és szkennerek
+Egérbeállítások
+Érintőpad
+Fiókok
+Bejelentkezési lehetőségek
+Adatvédelem és biztonság
+A gép névjegye
+Parancssor
+Számítógép-kezelés
+Vezérlőpult
+Eszközkezelő
+DirectX diagnosztikai eszköz
+Lemezkarbantartó
+Lemezkezelés
+Környezeti változók
+Eseménynapló
+Csoportházirend-szerkesztő
+Helyi biztonsági házirend
+Hálózati kapcsolatok
+Meghajtók optimalizálása
+Teljesítményfigyelő
+Energiagazdálkodás
+Programok és szolgáltatások
+Beállításszerkesztő
+Erőforrás-figyelő
+Futtatás
+Szolgáltatások
+Hangeszközök
+Rendszerkonfiguráció
+Rendszerinformáció
+Rendszertulajdonságok
+Feladatütemező
+Windows tűzfal
+Windows-verzió
+Keresés itt: {0}, erre: {1}
+Időzítő indítása {0} percre
+Keresés a weben: {0}
+Rögzítve
+Minden alkalmazás
+Fájlkezelő
+Játék
+Alkalmazás
+Beállítás
+Windows-eszköz
+Az Enter másolja
+Időzítő
+Lemez
+Processzoridő
+Legtöbb memória
+Program
+Szabály
+Most fut
+Kiadó
+Indító
+Állapot
+Felhasználó
+Folyamatok
+Szálak
+Leírók
+Leírás
+Indítás
+{0},{1}%
+{0},{1} Gbps
+{0},{1} Mbps
+{0},{1} Kbps
+{0},{1}{2} GHz
+Kihasználtság
+Üzemidő
+Alapsebesség
+Magok
+Logikai processzorok
+Használatban
+Elérhető
+Lekötött
+Gyorsítótárazott
+Lapozható készlet
+Nem lapozható
+{0} / {1} ({2})
+Lemez {0} ({1})
+Lemez {0}
+Aktív idő
+Olvasás
+Írás
+Fogadás
+Küldés
+Kapcsolat sebessége
+GPU {0}
+0 MB/s
+Háttérfolyamatok
+Windows-folyamatok
+Szünetel
+Fut
+Indítópult mappa
+Store-alkalmazás
+Beállításjegyzék
+Engedélyezve
+Letiltva
+Változik
+alacsony
+normál alatti
+normál
+normál feletti
+magas
+Mindig {0} prioritás
+Mindig hatékony módban
+Csak a magok fele
+{0}, ha {2} mp-ig {1} CPU fölött van
+Prioritás csökkentése
+Értesítsen
+Utolsó {0} nap
+Szabály törlése
+Letiltás
+Feladat befejezése
+Engedélyezés
+{0}. A szabályok addig működnek, amíg a Bloody Smooth fut
+Szabály törölve: {0}
+Szabály hozzáadva: {0}, {1}
+Utolsó 7 nap
+Utolsó 30 nap
+A Windows nem engedte teljesen leállítani: {0}
+A Windowsnak szüksége van erre: {0}, ezért fut tovább
+Ezt nem lehetett módosítani
+A Windows rendszergazdaként módosítja
+Nem lehetett módosítani: {0}
+Fájl helyének megnyitása
+Program elfelejtése
+Minden program elfelejtése
+Szabály módosítva: {0}, mindig {1} prioritás
+A Windows ezt nem engedte
+A prioritás addig él, amíg fut: {0}
+{0} érintetlen maradt, mert nem állhat meg
+{0} folytatódik
+{0} áll, amíg a Folytatást nem választja
+{0} újra a szokásos módon fut
+Ez addig él, amíg fut: {0}
+A parancssor a vágólapon van
+A Windows nem árulja el a parancssorát: {0}
+Befejezés mindennel, amit indított
+Prioritás
+Alacsony
+Normál alatti
+Normál feletti
+Magas
+Prioritás megtartása mindig
+Szabályok
+Prioritás csökkentése, ha 60 mp-ig 25% CPU fölött van
+Értesítsen, ha 60 mp-ig 25% CPU fölött van
+Mindig csak a magok fele
+Hatékony mód
+Csak a magok fele
+Folytatás
+Felfüggesztés
+Parancssor másolása
+Keresés a weben
+Felhasználók
+Átvitel
+Használt memória
+60 másodperc
+Egy pillanat…
+Még nincs szabály. Jobb kattintás egy folyamatra ad egyet.
+Még nincs semmi. Megtelik, amíg a Bloody Smooth fut.
+Az előzmények ki vannak kapcsolva. Beállítások, Adatvédelem: itt kapcsolható be.
+Semminek a nevében sincs ez
+{0} folyamat
+Gépeljen a kereséshez
+{0} alkalmazás
+{0} felhasználó
+{0} program
+{0} szabály
+{0} szolgáltatás
+{0} sor
+, rendezve
+{0} ablak
+Nincs nyitott ablak
+{0}%
+Foglalt
+USB-meghajtó
+Helyi lemez
+Aktív
+Leválasztva
+Kézi
+Hangok
+Az időzítő hangja
+d., ddd
+{2}. {1} {0}.
+jan
+febr
+márc
+ápr
+máj
+jún
+júl
+aug
+szept
+okt
+nov
+dec
+Archívum
+hétfő
+kedd
+szerda
+csütörtök
+péntek
+szombat
+vasárnap
+január
+február
+március
+április
+május
+június
+július
+augusztus
+szeptember
+október
+november
+december
+január
+február
+március
+április
+május
+június
+július
+augusztus
+szeptember
+október
+november
+december
+holnap
+ma
+Beállítások
+{0}/s
+Leállítva
+Indítási alkalmazások
+Rendezés
+Rögzített fájlok
+Frissítve a(z) {0} verzióra
+A GitHubtól új verziókat kérdez le, rólad szóló adatok nélkül. A Névjegy alatt kikapcsolható.
+Automatikus frissítés
+Hatóránként új verziót keres, és telepíti, amíg nem vagy a gépnél
+Új verzió keresése…
+A legújabb verziót használod
+A(z) {0} verzió készen áll
+Az új verzió sérülten érkezett, ezért törölve lett
+A program mappájába nem lehet írni
+A(z) {0} verzió nem indult el, ezért a régi maradt
+Új verzió
+Telepítés
+Keresés most

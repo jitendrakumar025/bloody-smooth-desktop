@@ -1,0 +1,132 @@
+/// The bars of several screens. One state serves them all: panels, music and settings are there once, and each bar only
+/// has its own layout, apps and place. The one at hand is in `State` itself, the others wait in `sides`.
+namespace smooth.bar
+
+/// What each bar has of its own.
+pub struct Side {
+    lay: Layout = Layout {}
+    hot: Hit = .Nothing
+    apps: Vec<App> = []
+    gone: i32 = 0
+    going: bool = false
+}
+
+/// What is put aside while another bar is looked after: the panel and what is held belong to the bar at hand.
+struct Visit { from: u64, was: bool, quick: bool, home: bool, start: bool, clips: bool, seek: bool, turn: bool, sets: bool, feed: i32, pressed: i32, drag_x: i32, carry: i32, down: Hit }
+
+/// Takes the bar of another screen at hand.
+fn turn_side(mut s: State, to: u64) needs { smooth.Layer } {
+    if to != s.side && to < s.sides.len() {
+        s.sides[s.side] = Side { lay: s.lay.clone(), hot: s.hot, apps: s.apps.clone(), gone: s.gone, going: s.going }
+        s.side = to
+        s.lay = s.sides[to].lay.clone()
+        s.hot = s.sides[to].hot
+        s.apps = s.sides[to].apps.clone()
+        s.gone = s.sides[to].gone
+        s.going = s.sides[to].going
+    }
+    smooth.Layer.side(s.side.to_u32())
+}
+
+/// Looks after another bar for a moment, as one without a panel. `leave` ends that.
+fn visit(mut s: State, to: u64) -> Visit needs { smooth.Layer } {
+    let v = Visit { from: s.side, was: s.visiting, quick: s.quick.open, home: s.home.open, start: s.start.open, clips: s.clips.open, seek: s.seek.open, turn: s.turn.open, sets: s.sets.open, feed: s.feed.open, pressed: s.pressed, drag_x: s.drag_x, carry: s.carry, down: s.down }
+    s.visiting = true
+    s.quick.open = false
+    s.home.open = false
+    s.start.open = false
+    s.clips.open = false
+    s.seek.open = false
+    s.turn.open = false
+    s.sets.open = false
+    s.feed.open = 0
+    s.pressed = NONE
+    s.drag_x = NONE
+    s.carry = NONE
+    s.down = .Nothing
+    turn_side(mut s, to)
+    v
+}
+
+fn leave(mut s: State, v: Visit) needs { smooth.Layer } {
+    turn_side(mut s, v.from)
+    s.visiting = v.was
+    s.quick.open = v.quick
+    s.home.open = v.home
+    s.start.open = v.start
+    s.clips.open = v.clips
+    s.seek.open = v.seek
+    s.turn.open = v.turn
+    s.sets.open = v.sets
+    s.feed.open = v.feed
+    s.pressed = v.pressed
+    s.drag_x = v.drag_x
+    s.carry = v.carry
+    s.down = v.down
+}
+
+fn close_all(mut s: State, back: bool) needs { smooth.Shell, smooth.Layer } {
+    close_start(mut s, back)
+    close_home(mut s, back)
+    close_quick(mut s, back)
+    close_clips(mut s, back)
+    close_seek(mut s, back)
+    close_turn(mut s, back)
+    close_sets(mut s, back)
+    close_feed(mut s, back)
+}
+
+/// What a shortcut opens comes on the screen with the pointer, unless a panel is open already.
+fn to_pointer(mut s: State) needs { smooth.Layer } {
+    if s.sides.len() > 1 && !panel_open(s) && s.pressed < 0 && s.down == .Nothing { turn_side(mut s, smooth.Layer.side_pointer().to_u64()) }
+}
+
+/// Gives each screen its bar, and takes away those of screens that are gone.
+fn see_sides(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    let n = std.num.max<u64>(smooth.Layer.screens(if smooth.prefs.on(s.prefs, smooth.prefs.EVERY) { 1 } else { 0 }).to_u64(), 1)
+    if s.side >= n {
+        close_all(mut s, true)
+        s.pressed = NONE
+        s.drag_x = NONE
+        s.carry = NONE
+        s.down = .Nothing
+        smooth.Shell.peek_hide(1)
+        turn_side(mut s, 0)
+    }
+    smooth.Layer.sides()
+    while s.sides.len() > n { let _ = s.sides.remove(s.sides.len() - 1) ?? break }
+    while s.sides.len() < n { let pins: Vec<App> = []; follow_one(mut pins, s.apps); s.sides.push(Side { apps: pins }) }
+    smooth.Layer.side(s.side.to_u32())
+}
+
+/// The windows that are on this screen.
+pub fn on_side(all: Vec<Window>, side: u64) -> Vec<Window> {
+    let out: Vec<Window> = []
+    for w in all { if w.side == side.to_i32() { out.push(w.clone()) } }
+    move out
+}
+
+/// Marks the app that asks for attention with this window.
+fn call_for(mut apps: Vec<App>, window: u64) {
+    for i in 0..apps.len() { if apps[i].windows.contains(window) && !apps[i].front { apps[i].alert = true } }
+}
+
+/// Lets the other bars have the same pinned apps in the same order as the one at hand.
+fn follow(mut s: State) {
+    for i in 0..s.sides.len() { if i != s.side { follow_one(mut s.sides[i].apps, s.apps) } }
+}
+
+/// Takes over what is pinned, and the order. Apps with a window here stay.
+pub fn follow_one(mut apps: Vec<App>, model: Vec<App>) {
+    let out: Vec<App> = []
+    for m in model {
+        let i = find(apps, m.key)
+        if i >= 0 {
+            let a = apps[i.to_u64()].clone()
+            a.pinned = m.pinned
+            if a.pinned || !a.windows.is_empty() { out.push(a) }
+        } else if m.pinned { out.push(App { key: m.key.clone(), start: m.start.clone(), pinned: true }) }
+    }
+    for a in apps { if find(model, a.key) < 0 && !a.windows.is_empty() { let b = a.clone(); b.pinned = false; out.push(b) } }
+    apps = move out
+}
