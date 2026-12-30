@@ -98,6 +98,14 @@ static bool text(const char *p, char *out, size_t cap) {
 
 typedef struct { uint32_t version; size_t size; uint8_t sum[32]; char url[300]; } Release;
 
+// Whether the release has a program at all. One may be published before its file is there, or without it.
+static bool has_file(const char *page) {
+    char s[300];
+    const char *a = after(page, "assets");
+    while ((a = after(a, "name"))) if (text(a, s, sizeof s) && !strcmp(s, FILE_NAME)) return true;
+    return false;
+}
+
 // Takes the program out of the release. False when something of it is missing or not as it should be.
 static bool read_release(const char *page, Release *r) {
     char s[300];
@@ -170,7 +178,8 @@ static LONG get(void) {
     else if (code == 200) {
         char tag[40];
         uint32_t there = text(after(page, "tag_name"), tag, sizeof tag) ? number(tag) : 0;
-        if (there && there <= mine) is = NEWEST;
+        // Without a file there is nothing to install, so this one is still the newest.
+        if (there && (there <= mine || !has_file(page))) is = NEWEST;
         else if (there && there == skipped()) { found = (LONG)there; is = FAILED; }
         else if (!read_release(page, &r)) is = WRONG;
         else {

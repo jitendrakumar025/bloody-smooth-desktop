@@ -1,5 +1,10 @@
 # Changes
 
+## 0.31.1
+
+- The same as 0.31.0, which was published without its program file.
+- Fixed: a release without a program file was called damaged.
+
 ## 0.31.0
 
 - The source code is public, under GPL-3.0.
