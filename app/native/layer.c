@@ -28,6 +28,7 @@ enum { HOLD_CTRL = 1, HOLD_SHIFT = 2, HOLD_ALT = 4, BY_DOUBLE = 8, BY_RIGHT = 16
 
 uint32_t sb_folders(uint32_t on);
 void taskbar_as(HWND h, bool tasks);
+void sb_taskbar(uint32_t on);
 LRESULT reader_root(HWND h, WPARAM w, LPARAM l);
 void reader_after(bool counts);
 void reader_tell(HWND h);
@@ -452,7 +453,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         break;
     case WM_MOUSEACTIVATE: if (glass) return MA_NOACTIVATE; break;
     // The end of the session ends this program without a further word, so folders go back to Explorer here.
-    case WM_ENDSESSION: if (w && glass) { sb_folders(0); sb_watch_end(); } return 0;
+    case WM_ENDSESSION: if (w && glass) { sb_folders(0); sb_watch_end(); sb_taskbar(0); } return 0;
     case WM_DESTROY: if (headed) head_keep(h); drop_close(h); PostQuitMessage(0); return 0;
     }
     if (told && m == told) { if (h == first) SetTimer(h, TIMER_LOOK, 10, NULL); return 0; }
@@ -745,6 +746,7 @@ uint32_t sb_window(const uint8_t *title, size_t n, int32_t w, int32_t h, uint32_
     first = win = bar ? open_bar(t, x, max(y, wa.top), ww, hh) : CreateWindowExW(ex, c.lpszClassName, t, style, x, max(y, wa.top), ww, hh, NULL, NULL, c.hInstance, NULL);
     if (!win) return 0;
     told = RegisterWindowMessageW(L"BloodySmoothSettings");
+    if (bar && GetEnvironmentVariableW(L"BLOODY_SMOOTH_HOME", NULL, 0)) SetPropW(win, L"BloodySmoothApart", (HANDLE)(_wgetenv(L"BLOODY_SMOOTH_TEST_ALONE") ? 2ull : 1ull));
     if (!bar) {
         int round = 2; // DWMWCP_ROUND
         DwmSetWindowAttribute(win, 33, &round, sizeof round); // DWMWA_WINDOW_CORNER_PREFERENCE

@@ -928,3 +928,5 @@ La version {0} n’a pas démarré, l’ancienne est donc restée
 Nouvelle version
 Installer
 Vérifier
+Masquer la barre des tâches de Windows
+Elle revient quand Bloody Smooth se ferme

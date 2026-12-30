@@ -22,8 +22,8 @@ test "nonsense in the file changes nothing" {
 }
 test "each setting has its own place" {
     let t = table()
-    assert t.len().to_i32() == UPDATES + 1
-    assert smooth.plain(t[LANGUAGE.to_u64()].0) == "language" && smooth.plain(t[UPDATES.to_u64()].0) == "updates" && smooth.plain(t[ICON.to_u64()].0) == "icon" && smooth.plain(t[FOCUS.to_u64()].0) == "focus" && smooth.plain(t[QUIET.to_u64()].0) == "quiet" && smooth.plain(t[ALT_TAB.to_u64()].0) == "alt_tab" && smooth.plain(t[CLIPS.to_u64()].0) == "clipboard" && smooth.plain(t[AT_TOP.to_u64()].0) == "at_top" && smooth.plain(t[HIDE.to_u64()].0) == "hide" && smooth.plain(t[OWN_CLOCK.to_u64()].0) == "clock_alone" && smooth.plain(t[TRAY.to_u64()].0) == "tray" && smooth.plain(t[TONE.to_u64()].0) == "tone"
+    assert t.len().to_i32() == WINBAR + 1
+    assert smooth.plain(t[LANGUAGE.to_u64()].0) == "language" && smooth.plain(t[WINBAR.to_u64()].0) == "hide_taskbar" && smooth.plain(t[UPDATES.to_u64()].0) == "updates" && smooth.plain(t[ICON.to_u64()].0) == "icon" && smooth.plain(t[FOCUS.to_u64()].0) == "focus" && smooth.plain(t[QUIET.to_u64()].0) == "quiet" && smooth.plain(t[ALT_TAB.to_u64()].0) == "alt_tab" && smooth.plain(t[CLIPS.to_u64()].0) == "clipboard" && smooth.plain(t[AT_TOP.to_u64()].0) == "at_top" && smooth.plain(t[HIDE.to_u64()].0) == "hide" && smooth.plain(t[OWN_CLOCK.to_u64()].0) == "clock_alone" && smooth.plain(t[TRAY.to_u64()].0) == "tray" && smooth.plain(t[TONE.to_u64()].0) == "tone"
     for i in 0..t.len() { assert t[i].1 >= t[i].2 && t[i].1 <= t[i].3 }
 }
 test "deep colours can carry white text" {

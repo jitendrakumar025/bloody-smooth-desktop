@@ -928,3 +928,5 @@ Programın klasörüne yazılamıyor
 Yeni sürüm
 Şimdi yükle
 Şimdi denetle
+Windows görev çubuğunu gizle
+Bloody Smooth kapanınca geri gelir

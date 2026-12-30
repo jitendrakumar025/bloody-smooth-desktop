@@ -1,0 +1,141 @@
+/* Colours are those of the wallpaper in the pictures and of the program itself, dark and light. */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#f9eeee, #1c1230);
+  --text: light-dark(#2a1826, #fbeef2);
+  --soft: light-dark(#674c5d, #cdb4c6);
+  --accent: light-dark(#a04050, #ff7487);
+  --on-accent: light-dark(#fff, #22101c);
+  --glass: light-dark(#f2e6ebe6, #20142ae6);
+  --edge: light-dark(#2a182626, #ffffff24);
+  --sky-1: light-dark(#ffe3d8, #3d1026);
+  --sky-2: light-dark(#d5dcec, #1d1638);
+  --w1: light-dark(#eebcbb, #6a1a32);
+  --w2: light-dark(#eeb9a6, #7b2143);
+  --w3: light-dark(#cdb1c4, #5d2557);
+  --w4: light-dark(#f9eeee, #1c1230);
+}
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
+
+* { box-sizing: border-box }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100% }
+body { margin: 0; background: var(--ground); color: var(--text); padding-bottom: 96px;
+       font: 400 1.0625rem/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif }
+h1, h2 { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; font-weight: 700; text-wrap: balance }
+h1 { font-size: clamp(3.4rem, 11.5vw, 9rem); line-height: .96; letter-spacing: -.045em; margin: 20px 0 0 -.05em }
+h2 { font-size: clamp(1.9rem, 4vw, 3rem); line-height: 1.1; letter-spacing: -.025em; margin: 0 0 24px }
+h3 { font-size: 1.0625rem; margin: 0 }
+p { margin: 0 0 16px; max-width: 68ch }
+a { color: var(--accent); text-underline-offset: 3px }
+img { display: block; max-width: 100%; height: auto }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px }
+[hidden] { display: none !important }
+.wide { width: min(1200px, 100% - 48px); margin-inline: auto }
+.small { font-size: .9375rem; color: var(--soft) }
+.lead { font-size: 1.1875rem }
+.skip { position: absolute; left: -999px }
+.skip:focus { left: 16px; top: 16px; z-index: 9; background: var(--ground); padding: 8px 16px }
+
+.button { display: inline-block; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer;
+          background: var(--accent); color: var(--on-accent); border: 0; border-radius: 16px; padding: 13px 24px }
+.button:hover { filter: brightness(1.08) }
+.button.quiet { background: none; color: var(--text); box-shadow: inset 0 0 0 1.5px var(--edge) }
+kbd { font: inherit; font-size: .875em; font-weight: 600; display: inline-block; min-width: 1.9em; text-align: center; padding: 1px 8px 2px;
+      border-radius: 6px; background: var(--glass); color: var(--text); box-shadow: inset 0 0 0 1px var(--edge), 0 2px 0 var(--edge) }
+
+header { position: relative; background: linear-gradient(120deg, var(--sky-1), var(--sky-2)); padding: 72px 0 210px }
+.waves { position: absolute; inset: 0; width: 100%; height: 100% }
+.w1 { fill: var(--w1) } .w2 { fill: var(--w2) } .w3 { fill: var(--w3) } .w4 { fill: var(--w4) }
+.intro { position: relative; display: grid; grid-template-columns: 1.6fr 1fr; gap: 48px; align-items: end }
+.pitch p { font-size: 1.1875rem }
+.pitch .small { font-size: 1rem; color: var(--text); margin: 0 }
+
+section { padding-bottom: 120px; scroll-margin-top: 32px }
+#keys { position: relative; margin-top: -90px }
+.keys { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px }
+.keys button { font: inherit; color: var(--text); cursor: pointer; display: flex; align-items: center; gap: 5px; padding: 10px 16px;
+               border: 0; border-radius: 14px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--edge) }
+.keys button span { margin-left: 6px }
+.keys button[aria-selected=true] { background: var(--accent); color: var(--on-accent); font-weight: 600 }
+#stage { aspect-ratio: 1760 / 1065; border-radius: 20px; overflow: hidden; box-shadow: 0 0 0 1px var(--edge), 0 14px 36px -12px #1d0a1c80;
+         background: linear-gradient(var(--sky-1), var(--w3)) }
+#stage img { width: 100%; height: 100%; object-fit: cover; object-position: bottom }
+/* The picture of the quick settings is wider: its left part has the panel. That of the folder is shown whole. */
+#stage[data-shows=quick] img { object-position: left bottom }
+#stage[data-shows=files] img { object-fit: contain; object-position: center; mask: linear-gradient(#0000 6.5%, #000 11%, #000 89%, #0000 93.5%) }
+#stage-text { font-size: 1.1875rem; margin: 24px 0 8px }
+
+.race { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin: 32px 0 24px }
+figure { margin: 0 }
+figcaption { margin-top: 14px }
+.race figcaption b, .race figcaption span { display: block }
+.race figcaption span { color: var(--soft) }
+.window { aspect-ratio: 16 / 9; border-radius: 12px; box-shadow: inset 0 0 0 1.5px var(--edge) }
+.window svg { display: block; width: 100%; height: 100%; border-radius: 12px; visibility: hidden }
+.window svg .inside { visibility: hidden }
+.shell .window svg, .ready .window svg, .ready .window svg .inside { visibility: visible }
+.f-back { fill: light-dark(#fff, #191919) } .f-head { fill: light-dark(#ece3e6, #2b2b2b) } .f-line { fill: light-dark(#d9ccd1, #4a4a4a) }
+.race-buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 64px }
+
+table { width: 100%; border-collapse: collapse; margin-bottom: 24px; font-variant-numeric: tabular-nums }
+caption { text-align: left; font-weight: 600; font-size: 1.1875rem; margin-bottom: 8px }
+thead th { font-weight: 400; color: var(--soft) }
+th { text-align: left; font-weight: 400 }
+th, td { padding: 12px 24px 12px 0; vertical-align: bottom }
+tbody th { width: 26% }
+tbody td { width: 37% }
+tbody td::before { content: ""; display: block; height: 12px; width: var(--part); border-radius: 6px; margin-bottom: 6px; background: var(--soft) }
+tbody td:nth-child(2)::before { background: var(--accent) }
+
+dl { display: grid; grid-template-columns: 1fr 1fr; gap: 36px 64px; margin: 16px 0 64px }
+dt { font-weight: 600; font-size: 1.1875rem; margin-bottom: 4px }
+dd { margin: 0; color: var(--soft); max-width: 56ch }
+.pair { display: grid; grid-template-columns: 1fr 1.1fr; gap: 32px; align-items: end }
+.pair img { border-radius: 14px; box-shadow: 0 0 0 1px var(--edge) }
+.pair figcaption { color: var(--soft) }
+
+.install { display: grid; grid-template-columns: 1.2fr 1fr; gap: 64px }
+ol { margin: 0; padding-left: 1.4em; font-size: 1.1875rem }
+li { padding-left: 8px; margin-bottom: 20px }
+li::marker { color: var(--accent); font-weight: 700 }
+.notes { color: var(--soft) }
+.notes h3 { color: var(--text) }
+footer { color: var(--soft); font-size: .9375rem; padding-bottom: 32px }
+
+/* The page has the bar of the program. */
+.bar { position: fixed; z-index: 5; inset: auto 0 14px; display: flex; justify-content: center; gap: 10px; pointer-events: none; padding: 0 12px }
+.island { pointer-events: auto; display: flex; align-items: center; gap: 2px; height: 48px; padding: 0 6px; border-radius: 24px; white-space: nowrap;
+          background: var(--glass); backdrop-filter: blur(18px); box-shadow: inset 0 0 0 1px var(--edge), 0 8px 24px #1d0a1c40; font-size: .9375rem }
+.island a, .island button { font: inherit; color: var(--text); text-decoration: none; background: none; border: 0; cursor: pointer;
+                            height: 36px; display: flex; align-items: center; padding: 0 13px; border-radius: 18px }
+.island a:hover, .island button:hover { background: var(--edge) }
+.island .home { padding: 0 9px }
+.home svg { fill: var(--accent) }
+.clock { padding: 0 18px; gap: 8px; font-variant-numeric: tabular-nums }
+.clock span { color: var(--soft) }
+
+@media (max-width: 860px) {
+  .intro, .install, dl, .pair { grid-template-columns: 1fr }
+  .intro { gap: 28px }
+  .install, dl { gap: 28px }
+  .clock { display: none }
+  section { padding-bottom: 88px }
+}
+@media (max-width: 560px) {
+  .wide { width: calc(100% - 32px) }
+  header { padding: 48px 0 170px }
+  .race { gap: 14px }
+  .race figcaption { font-size: .875rem }
+  .keys button { padding: 8px 12px }
+  /* A row for the name and one for the numbers, so that nothing gets narrow. */
+  tbody tr { display: grid; grid-template-columns: 1fr 1fr; padding: 8px 0 }
+  thead tr { display: grid; grid-template-columns: 1fr 1fr }
+  thead td { display: none }
+  tbody th, tbody td, thead th { width: auto; padding: 2px 16px 2px 0 }
+  tbody th { grid-column: 1 / -1 }
+  .source { display: none !important }
+  .bar { gap: 6px; padding: 0 6px }
+  .island a, .island button { padding: 0 9px }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } }

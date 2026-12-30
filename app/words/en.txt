@@ -928,3 +928,5 @@ Version {0} did not start, so the old one stayed
 New version
 Install now
 Check now
+Hide the taskbar of Windows
+It comes back when Bloody Smooth ends

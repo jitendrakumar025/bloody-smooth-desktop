@@ -928,3 +928,5 @@ d日 ddd
 新版本
 立即安装
 立即检查
+隐藏 Windows 任务栏
+Bloody Smooth 退出后会恢复

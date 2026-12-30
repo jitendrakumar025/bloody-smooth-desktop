@@ -928,3 +928,5 @@ Version {0} ist nicht gestartet, daher blieb die alte
 Neue Version
 Installieren
 Jetzt suchen
+Taskleiste von Windows ausblenden
+Sie kommt zurück, wenn Bloody Smooth endet

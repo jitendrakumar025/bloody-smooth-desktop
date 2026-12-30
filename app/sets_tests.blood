@@ -15,7 +15,7 @@ test "every page fits its rows and controls" {
 test "every setting is on a page" {
     let seen: Vec<i32> = []
     for page in 0i32..10i32 { for r in page_rows(page) { if r.id >= 0 { seen.push(r.id) } } }
-    for id in [smooth.prefs.USES, smooth.prefs.SHOTS, smooth.prefs.DESK, smooth.prefs.WIN_E, smooth.prefs.FOLDERS, smooth.prefs.ARCHIVES, smooth.prefs.HISTORY] { assert seen.contains(id) }
+    for id in [smooth.prefs.USES, smooth.prefs.SHOTS, smooth.prefs.DESK, smooth.prefs.WIN_E, smooth.prefs.FOLDERS, smooth.prefs.ARCHIVES, smooth.prefs.HISTORY, smooth.prefs.WINBAR] { assert seen.contains(id) }
     for id in smooth.prefs.THEME..smooth.prefs.TONE + 1 { assert seen.contains(id) }
 }
 test "shortcuts go back one by one" {

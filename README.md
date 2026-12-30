@@ -27,7 +27,7 @@ It has the same kind of bar, panels and windows, starts faster and needs less me
 | Processor at rest, bar | 0.03 % | 0.03 % |
 
 Measured on 30 December 2026 on one laptop (Intel Core i5-1235U, 16 GB, Windows 11). Times are the median of 10 starts, taken in turns.
-Memory is private memory at rest. Other computers give other numbers, and newer versions of smooth-desktop were not measured. `bench/compare.ps1`
+Memory is private memory at rest. Not counted is the small second process that brings the taskbar of Windows back after a crash (4.3 MB). Other computers give other numbers, and newer versions of smooth-desktop were not measured. `bench/compare.ps1`
 is the script.
 
 ## See it
@@ -77,7 +77,7 @@ Each of them can be given back to Windows in *Settings → Shortcuts*.
 
 1. Download [`bloody-smooth.exe`](https://github.com/jitendrakumar025/bloody-smooth-desktop/releases/latest/download/bloody-smooth.exe) and put it in a folder where it can stay.
 2. Start it. There is no installer.
-3. To stop it, open *Settings → About → Quit*. Windows gets its shortcuts back at once.
+3. To stop it, open *Settings → About → Quit*. The taskbar and the shortcuts of Windows are back at once.
 
 The program is not signed yet, so Windows may warn at the first start. The release page shows the SHA-256 of the file.
 
@@ -85,6 +85,7 @@ The program is not signed yet, so Windows may warn at the first start. The relea
 bloody-smooth.exe           the real thing
 bloody-smooth.exe --try     with settings of its own and without taking any keys
 bloody-smooth.exe --quit    ends it
+bloody-smooth.exe --restore brings the taskbar of Windows back, whatever happened
 ```
 
 *Update by itself* in *Settings → About* asks GitHub for new versions and is on at first. [SECURITY.md](SECURITY.md) says what else the

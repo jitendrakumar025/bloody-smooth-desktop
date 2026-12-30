@@ -928,3 +928,5 @@ d日 ddd
 新版本
 立即安裝
 立即檢查
+隱藏 Windows 工作列
+Bloody Smooth 結束後會恢復

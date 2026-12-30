@@ -928,3 +928,5 @@ A versão {0} não iniciou, então a antiga ficou
 Nova versão
 Instalar agora
 Verificar agora
+Ocultar a barra de tarefas do Windows
+Ela volta quando o Bloody Smooth é fechado

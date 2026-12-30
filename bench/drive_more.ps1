@@ -59,7 +59,7 @@ function AltSpace { Chord 0x12 0x20 }
 function Hit($x, $y, $W) { $q = Rect (Bar); Go (($q.L + $q.Rt) / 2 - [int](($W / 2 - $x) * $k)) ($q.T + [int]($y * $k)); Press 2 4; Rest 200 }
 function Back { [U]::GetForegroundWindow() -eq $f.Handle }
 function Has($s) { Until 1000 { (Get-Content "$env:BLOODY_SMOOTH_HOME\settings.txt" -ErrorAction SilentlyContinue) -contains $s } }
-$pages = 'HSSSMSHSMMMM', 'HSMMMMHSSSM', 'HSMMMMHMWSSSSSSSSMSMSMHMMSSS', 'HSSMSSSHSHSMHM', 'HSSMHSMHW', 'HMSSMMMHM', 'HMMMMMMMHSSSSSSSSSSSSSW', 'HMSW', 'HWMMHWS', 'HSWM'
+$pages = 'HSSSMSHSMMMM', 'HSMMMMHSSSM', 'HSMMMMMHMWSSSSSSSSMSMSMHMMSSS', 'HSSMSSSHSHSMHM', 'HSSMHSMHW', 'HMSSMMMHM', 'HMMMMMMMHSSSSSSSSSSSSSW', 'HMSW', 'HWMMHWS', 'HSWM'
 function Page($i) { Hit 100 (84 + 40 * $i) 880; $script:page = $i }
 # A row of the page, at x.
 function Row($i, $x = 300) {
@@ -122,12 +122,12 @@ try {
     $n = 0; for ($i = 1; $i -le $Apps; $i++) { Go ($q.Rt - (48 + 175) * $k - (25 + 42 * ($i - 1) + 21) * $k) $y; Rest 700; if (Label) { $n++; if ($n -eq 1) { Shot 'row-1-name' } } }; Check "names for apps that are not open ($n)" ($n -ge 1)
     Go ($q.L + 300) ($q.T - 300); Rest 300; Check 'and none elsewhere' (-not (Label))
     Go ($q.Rt - (48 + 80) * $k) $y; Press 2 4; Rest 600; Check 'network opens the Wi-Fi page' (IsOpen); [System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); Rest 400; Check 'and it closes' (-not (IsOpen))
-    Settings; $script:page = 2; Page 2; Row 7 760; Rest 200; Check "apps in the middle ($(Order))" ((Has 'clock_alone=1') -and (Has 'apps_centred=1') -and (Has 'islands=disk memory processor network apps screen-time github wallpaper pill tray status desktop clock')); Shot 'row-2-settings'
+    Settings; $script:page = 2; Page 2; Row 8 760; Rest 200; Check "apps in the middle ($(Order))" ((Has 'clock_alone=1') -and (Has 'apps_centred=1') -and (Has 'islands=disk memory processor network apps screen-time github wallpaper pill tray status desktop clock')); Shot 'row-2-settings'
     Row 11; Rest 200; Check 'one island less' (Has 'disk=0'); Keys '{ESC}'; Rest 400; Shot 'row-3-middle'; $q = Rect (Bar)
     Go ($q.Rt - 60 * $k) $y; Press 2 4; Rest 700; Check 'the clock at the end opens the home panel' (IsOpen); Shot 'row-4-home'; Keys '{ESC}'; Rest 400
     $q = Rect (Bar); Go (($q.L + $q.Rt) / 2 - (25 + 42 * $Apps + 27 - 27) / 2 * $k) $y; Press 2 4; Rest 700; Check 'Start is in the middle' (IsOpen); Shot 'row-5-start'; Keys '{ESC}'; Rest 400
     $q = Rect (Bar); Pull ($q.Rt - 60 * $k) ($q.L + 200 * $k) $y; Check "the clock can be dragged ($((Get-Content "$env:BLOODY_SMOOTH_HOME\settings.txt") -match '^islands='))" (-not (Has 'islands=disk memory processor network apps screen-time github wallpaper pill tray status desktop clock')); Shot 'row-6-dragged'
-    Settings; $script:page = 2; Page 2; Row 7 620; Check 'and all as usual again' ((Has 'clock_alone=0') -and (Has 'apps_centred=0') -and (Has 'islands=disk memory processor tray status pill apps screen-time github wallpaper network desktop clock')); Keys '{ESC}'; Rest 300; Shot 'row-7-usual'
+    Settings; $script:page = 2; Page 2; Row 8 620; Check 'and all as usual again' ((Has 'clock_alone=0') -and (Has 'apps_centred=0') -and (Has 'islands=disk memory processor tray status pill apps screen-time github wallpaper network desktop clock')); Keys '{ESC}'; Rest 300; Shot 'row-7-usual'
     $w = New-Object System.Windows.Forms.Form; $w.Text = 'Harbour plan'; $w.StartPosition = 'Manual'; $w.Bounds = New-Object System.Drawing.Rectangle 300, 200, 600, 300; $f.Hide(); $w.Show(); $w.Activate(); Rest 500
     $q = Rect (Bar); Go ($q.Rt - 20 * $k) $y; Press 2 4; Rest 900; $a = [U]::IsIconic($w.Handle); $there = There; Go ($q.Rt - 20 * $k) $y; Press 2 4; Rest 900; $b = [U]::IsIconic($w.Handle); Check 'show desktop puts the windows away' $a; Check 'the bar stays' $there; Check 'and brings them back' (-not $b); $w.Close()
   } else {

@@ -928,3 +928,5 @@ A(z) {0} verzió nem indult el, ezért a régi maradt
 Új verzió
 Telepítés
 Keresés most
+A Windows tálcájának elrejtése
+Visszatér, amikor a Bloody Smooth bezárul

@@ -4,6 +4,9 @@
 
 - The source code is public, under GPL-3.0.
 - New: `--try` runs the program with settings of its own and without taking keys, `--quit` ends it.
+- New: the taskbar of Windows goes away while the bar runs, and comes back when it ends, also after a crash. Can be switched off in *Settings → Bar*. `--restore` brings it back by hand.
+- Fixed: starting the program twice put two bars on top of each other. A newer file now takes the place of the one that runs.
+- Fixed: small boxes in some music titles.
 - Fixed: the first icon on the bar could stay empty after the start.
 
 ## 0.30.0

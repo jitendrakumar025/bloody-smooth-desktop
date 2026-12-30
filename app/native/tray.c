@@ -20,6 +20,7 @@
 HWND layer_window(void);
 extern const ULONG_PTR keys_mark; // on keys that this program presses, see keys.c
 void program_name(const wchar_t *path, wchar_t *out, int cap);
+void taskbar_lend(bool on);
 
 enum { MOST = 64, ENTRIES = 400, PROGRAMS = 600, SIDE = 64, MSG_TRAY = WM_APP + 11, PAUSE = 20000 };
 enum { USE_LEFT, USE_RIGHT, USE_DOUBLE, USE_MIDDLE };
@@ -309,7 +310,7 @@ static DWORD WINAPI tray_run(void *unused) {
             AcquireSRWLockShared(&lock);
             for (int k = 0; k < MOST; k++) if (icons[k].number == (uint32_t)c >> 2 && !icons[k].gone) i = icons[k];
             ReleaseSRWLockShared(&lock);
-            if (i.number) click_on(&i, c & 3);
+            if (i.number) { taskbar_lend(true); click_on(&i, c & 3); taskbar_lend(false); }
         }
         bool all = InterlockedExchange(&asked, 0);
         programs(NULL, &now);

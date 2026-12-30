@@ -928,3 +928,5 @@ Verze {0} se nespustila, proto zůstala ta stará
 Nová verze
 Nainstalovat
 Zkontrolovat
+Skrýt hlavní panel Windows
+Vrátí se, když Bloody Smooth skončí

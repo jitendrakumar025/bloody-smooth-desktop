@@ -65,7 +65,11 @@ typedef struct { char *s; size_t n, room; } Text;
 static void add(Text *t, const wchar_t *u, int n) {
     if (n > 600) n = 600;
     if (t->n + (size_t)n * 3 + 4 > t->room) { size_t room = t->room * 2 + (size_t)n * 3 + 4096; char *s = realloc(t->s, room); if (!s) return; t->s = s; t->room = room; }
-    int k = n ? WideCharToMultiByte(CP_UTF8, 0, u, n, t->s + t->n, (int)(t->room - t->n), NULL, NULL) : 0;
+    // Marks for the direction of writing have no picture and would show as a box.
+    wchar_t seen[600];
+    int m = 0;
+    for (int i = 0; i < n; i++) if (!((u[i] >= 0x2066 && u[i] <= 0x2069) || (u[i] >= 0x202A && u[i] <= 0x202E) || u[i] == 0x200E || u[i] == 0x200F || u[i] == 0xFEFF)) seen[m++] = u[i];
+    int k = m ? WideCharToMultiByte(CP_UTF8, 0, seen, m, t->s + t->n, (int)(t->room - t->n), NULL, NULL) : 0;
     for (int i = 0; i < k; i++) if ((unsigned char)t->s[t->n + (size_t)i] < 32) t->s[t->n + (size_t)i] = ' ';
     t->n += (size_t)k;
 }

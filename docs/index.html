@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bloody Smooth, a fast, light desktop for Windows 11</title>
+<meta name="description" content="A glass bar, Start, quick search, a folder window and a task manager for Windows 11, in one program of 2.4 MB. Free and open source.">
+<link rel="canonical" href="https://jitendrakumar025.github.io/bloody-smooth-desktop/">
+<meta property="og:title" content="Bloody Smooth">
+<meta property="og:description" content="A fast, light desktop for Windows 11, written in Blood.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://jitendrakumar025.github.io/bloody-smooth-desktop/">
+<meta property="og:image" content="https://jitendrakumar025.github.io/bloody-smooth-desktop/images/bloody-smooth-social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<script>
+  // The choice of the visitor, before anything is drawn.
+  try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t } catch {}
+</script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to the content</a>
+
+<header id="top">
+  <svg class="waves" viewBox="0 0 1600 1000" preserveAspectRatio="none" aria-hidden="true">
+    <path class="w1" d="M0 360C280 460 480 420 760 340S1300 270 1600 410V1000H0Z"/>
+    <path class="w2" d="M0 560C300 500 560 420 860 450S1350 580 1600 560V1000H0Z"/>
+    <path class="w3" d="M0 600C360 520 680 600 980 660S1400 740 1600 700V1000H0Z"/>
+    <path class="w4" d="M0 770C340 810 640 880 960 870S1380 820 1600 830V1000H0Z"/>
+  </svg>
+  <div class="wide intro">
+    <div>
+      <img class="logo" src="logo.svg" width="72" height="72" alt="">
+      <h1>Bloody Smooth</h1>
+    </div>
+    <div class="pitch">
+      <p>A new bar, Start menu, search, folder window and task manager for Windows 11. All of it is one small program.</p>
+      <p><a class="button" href="https://github.com/jitendrakumar025/bloody-smooth-desktop/releases/latest/download/bloody-smooth.exe">Download for Windows 11</a></p>
+      <p class="small">2.4 MB, free and open source. No installer, no account.</p>
+    </div>
+  </div>
+</header>
+
+<main id="content">
+  <section id="keys" class="wide" aria-labelledby="keys-title">
+    <h2 id="keys-title">Pick a key to see what it opens</h2>
+    <div class="keys" role="tablist" aria-labelledby="keys-title">
+      <button role="tab" id="tab-home" aria-controls="stage" aria-selected="true" data-picture="home" data-text="Music, a timer, to-dos, notifications and your calendar in one panel above the bar." data-alt="The home panel above the bar, with music, a timer, to-dos and a calendar"><kbd>Win</kbd><kbd>N</kbd><span>Home panel</span></button>
+      <button role="tab" id="tab-start" aria-controls="stage" aria-selected="false" tabindex="-1" data-picture="start" data-text="Your pinned apps, and one field that finds apps, files, settings and the web." data-alt="Start with pinned apps and a search field"><kbd>Win</kbd><span>Start</span></button>
+      <button role="tab" id="tab-search" aria-controls="stage" aria-selected="false" tabindex="-1" data-picture="search" data-text="Opens over any program. It also works out sums while you type." data-alt="Quick search with the answer to a sum"><kbd>Alt</kbd><kbd>Space</kbd><span>Quick search</span></button>
+      <button role="tab" id="tab-files" aria-controls="stage" aria-selected="false" tabindex="-1" data-picture="files" data-text="Tabs, pinned folders, previews with Space, ZIP archives, bulk rename and undo." data-alt="The folder window with a folder of pictures"><kbd>Win</kbd><kbd>E</kbd><span>Folders</span></button>
+      <button role="tab" id="tab-clips" aria-controls="stage" aria-selected="false" tabindex="-1" data-picture="clips" data-text="Everything you copied, ready to paste again." data-alt="The list of what was copied"><kbd>Win</kbd><kbd>V</kbd><span>Copied</span></button>
+      <button role="tab" id="tab-quick" aria-controls="stage" aria-selected="false" tabindex="-1" data-picture="quick" data-text="Wi-Fi, Bluetooth, sound for each app, brightness, power and a colour picker." data-alt="Quick settings with Wi-Fi, sound and brightness"><kbd>Win</kbd><kbd>A</kbd><span>Quick settings</span></button>
+    </div>
+    <div id="stage" role="tabpanel" aria-labelledby="tab-home" data-shows="home">
+      <picture><source srcset="images/home-light.png" media="(prefers-color-scheme: light)"><img src="images/home-dark.png" width="1760" height="1065" alt="The home panel above the bar, with music, a timer, to-dos and a calendar"></picture>
+    </div>
+    <p id="stage-text" aria-live="polite">Music, a timer, to-dos, notifications and your calendar in one panel above the bar.</p>
+    <p class="small">Each of these keys can be given back to Windows in the settings. The names, music and files in the pictures are made up.</p>
+  </section>
+
+  <section id="speed" class="wide" aria-labelledby="speed-title">
+    <h2 id="speed-title">Open a folder and compare</h2>
+    <p class="lead">smooth-desktop, written in Rust, is the program that gave us the idea. These two windows open as fast as both programs did on our laptop.</p>
+    <div class="race">
+      <figure class="ready"><div class="window" data-shell="89" data-full="215"></div><figcaption><b>Bloody Smooth 0.31.0</b><span>appears after 89 ms, finished after 215 ms</span></figcaption></figure>
+      <figure class="ready"><div class="window" data-shell="378" data-full="463"></div><figcaption><b>smooth-desktop 1.0.0</b><span>appears after 378 ms, finished after 463 ms</span></figcaption></figure>
+    </div>
+    <p class="race-buttons" hidden>
+      <button class="button" data-slow="1">Open both folders</button>
+      <button class="button quiet" data-slow="10">Open them 10 times slower</button>
+    </p>
+    <table>
+      <caption>Memory and size, less is better</caption>
+      <thead><tr><td></td><th scope="col">Bloody Smooth 0.31.0</th><th scope="col">smooth-desktop 1.0.0</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Memory of the bar</th><td style="--part:55%"><b>16.8 MB</b></td><td style="--part:100%">30.7 MB</td></tr>
+        <tr><th scope="row">Memory of a folder window</th><td style="--part:77%"><b>9.0 MB</b></td><td style="--part:100%">11.7 MB</td></tr>
+        <tr><th scope="row">Program file</th><td style="--part:23%"><b>2.4 MB</b></td><td style="--part:100%">10.3 MB</td></tr>
+      </tbody>
+    </table>
+    <p class="small">Measured on 30 December 2026 on one laptop with an Intel Core i5-1235U, 16 GB and Windows 11. Times are the median of 10 starts. Memory is private memory at rest, without the second process of 4.3 MB that brings the Windows taskbar back after a crash. At rest, both bars use about 0.03 % of the processor. Your computer will give other numbers, and we have not measured newer versions of smooth-desktop. <a href="https://github.com/jitendrakumar025/bloody-smooth-desktop/blob/main/bench/compare.ps1">Read the script that measured it</a>.</p>
+  </section>
+
+  <section id="features" class="wide" aria-labelledby="features-title">
+    <h2 id="features-title">What you get</h2>
+    <dl>
+      <div><dt>A bar on every screen</dt><dd>Apps, clock, weather, music, memory, processor, network and screen time. Put it at the bottom or the top, rearrange its parts, or let it hide.</dd></div>
+      <div><dt>A folder window that feels familiar</dt><dd>Close to the one in Windows, with folder sizes, groups, network folders and a search that looks further down.</dd></div>
+      <div><dt>A task manager with rules</dt><dd>Processes, performance, app history, startup, users and services. Rules for a program stay after it restarts.</dd></div>
+      <div><dt>Windows at a glance</dt><dd>A live <kbd>Alt</kbd> <kbd>Tab</kbd> switcher, a desktop menu, and screenshots that wait in the bar.</dd></div>
+      <div><dt>16 languages, dark and light</dt><dd>With names for screen readers. Most translations have not been checked by native speakers yet, and corrections are welcome.</dd></div>
+      <div><dt>Your data stays with you</dt><dd>No account and no statistics. It connects to GitHub for updates, and to the weather service and calendars only if you set them up.</dd></div>
+    </dl>
+    <div class="pair">
+      <figure><picture><source srcset="images/tasks-light.png" media="(prefers-color-scheme: light)"><img src="images/tasks-dark.png" width="1534" height="1020" loading="lazy" alt="The performance page of the task manager"></picture><figcaption>The task manager</figcaption></figure>
+      <figure><picture><source srcset="images/settings-light.png" media="(prefers-color-scheme: light)"><img src="images/settings-dark.png" width="1772" height="1071" loading="lazy" alt="The settings"></picture><figcaption>The settings, where every change applies at once</figcaption></figure>
+    </div>
+  </section>
+
+  <section id="install" class="wide" aria-labelledby="install-title">
+    <h2 id="install-title">Install it</h2>
+    <div class="install">
+      <ol>
+        <li><b>Download <a href="https://github.com/jitendrakumar025/bloody-smooth-desktop/releases/latest/download/bloody-smooth.exe">bloody-smooth.exe</a></b> and put it in a folder where it can stay.</li>
+        <li><b>Start it.</b> There is no installer. It needs Windows 11 on x64 and no administrator rights.</li>
+        <li><b>To stop it,</b> open Settings, then About, then Quit. The Windows taskbar and keys are back at once.</li>
+      </ol>
+      <div class="notes">
+        <h3>Windows may warn you</h3>
+        <p>The program is not signed yet, so Windows may show a warning at the first start. The <a href="https://github.com/jitendrakumar025/bloody-smooth-desktop/releases/latest">release page</a> shows the SHA-256 of the file, so you can check that you have the right one.</p>
+        <h3>It is an early version</h3>
+        <p>If something does not work, please <a href="https://github.com/jitendrakumar025/bloody-smooth-desktop/issues">open an issue</a>.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="wide">
+  <p>Bloody Smooth is written in <a href="https://github.com/anomalyco/blood">Blood</a> and C, and shared under the <a href="https://github.com/jitendrakumar025/bloody-smooth-desktop/blob/main/LICENSE">GPL-3.0</a> licence. You can <a href="https://github.com/jitendrakumar025/bloody-smooth-desktop">read the source code</a>, change it and <a href="https://github.com/jitendrakumar025/bloody-smooth-desktop/blob/main/CONTRIBUTING.md">contribute</a>.</p>
+  <p>An independent project, not connected with Microsoft, Blood or <a href="https://github.com/laroping/smooth-desktop">smooth-desktop</a>.</p>
+</footer>
+
+<nav class="bar" aria-label="Parts of this page">
+  <div class="island clock" hidden><span id="day"></span> <b id="time"></b></div>
+  <div class="island">
+    <a class="home" href="#top" aria-label="Top of the page"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="2" y="2" width="9" height="9" rx="3.5"/><rect x="13" y="2" width="9" height="9" rx="3.5"/><rect x="2" y="13" width="9" height="9" rx="3.5"/><rect x="13" y="13" width="9" height="9" rx="3.5"/></svg></a>
+    <a href="#keys">Keys</a><a href="#speed">Speed</a><a href="#features">Features</a><a href="#install">Install</a>
+  </div>
+  <div class="island end"><a class="source" href="https://github.com/jitendrakumar025/bloody-smooth-desktop">GitHub</a><button id="theme" type="button" hidden>Light</button></div>
+</nav>
+<script src="site.js"></script>
+</body>
+</html>

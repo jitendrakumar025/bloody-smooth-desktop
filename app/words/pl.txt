@@ -928,3 +928,5 @@ Wersja {0} nie uruchomiła się, więc została stara
 Nowa wersja
 Zainstaluj
 Sprawdź teraz
+Ukryj pasek zadań systemu Windows
+Wraca po zamknięciu Bloody Smooth

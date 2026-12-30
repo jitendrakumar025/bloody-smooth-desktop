@@ -928,3 +928,5 @@ Phiên bản {0} không khởi động được nên bản cũ được giữ l�
 Phiên bản mới
 Cài đặt ngay
 Kiểm tra ngay
+Ẩn thanh tác vụ của Windows
+Thanh này trở lại khi Bloody Smooth đóng

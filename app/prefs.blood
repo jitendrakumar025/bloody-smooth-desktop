@@ -85,6 +85,8 @@ pub const HISTORY: i32 = 63
 pub const LANGUAGE: i32 = 64
 /// Whether new versions are looked for and put in place.
 pub const UPDATES: i32 = 65
+/// The taskbar of Windows is away while the bar runs.
+pub const WINBAR: i32 = 66
 pub fn tongues() -> Vec<str> { ["English", "Čeština", "Deutsch", "Español", "Français", "Italiano", "Magyar", "Polski", "Português", "Tiếng Việt", "Türkçe", "Русский", "日本語", "简体中文", "繁體中文", "한국어"] }
 
 /// The name of each number in the file, what it is at first, and the least and the most it can be.
@@ -102,7 +104,7 @@ fn table() -> Vec<(str, i32, i32, i32)> {
      ("win_key", 1, 0, 1), ("volume_keys", 1, 0, 1), ("scroll_titles", 1, 0, 1), ("disk_activity", 0, 0, 1),
      ("size", 1, 0, 3), ("floating_panels", 0, 0, 1), ("keep_space", 0, 0, 1), ("cover_colour", 1, 0, 1),
      ("microphone_camera", 1, 0, 1), ("screenshots", 1, 0, 1), ("desktop_menu", 0, 0, 1), ("win_e", 1, 0, 1),
-     ("folders", 0, 0, 1), ("archives", 1, 0, 1), ("app_history", 1, 0, 1), ("language", 0, 0, 16), ("updates", 1, 0, 1)]
+     ("folders", 0, 0, 1), ("archives", 1, 0, 1), ("app_history", 1, 0, 1), ("language", 0, 0, 16), ("updates", 1, 0, 1), ("hide_taskbar", 1, 0, 1)]
 }
 
 pub struct Prefs {

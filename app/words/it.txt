@@ -928,3 +928,5 @@ La versione {0} non si è avviata, quindi è rimasta la vecchia
 Nuova versione
 Installa ora
 Controlla ora
+Nascondi la barra delle applicazioni di Windows
+Torna quando Bloody Smooth si chiude

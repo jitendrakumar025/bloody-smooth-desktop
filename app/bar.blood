@@ -670,7 +670,7 @@ pub fn run() -> u8 needs { smooth.Win, smooth.Layer, smooth.Shell, smooth.Files 
         let e = smooth.next()
         let from = smooth.Layer.side_now().to_u64()
         if from != s.side && from < s.sides.len() && elsewhere(mut s, from, e) { continue }
-        if e is .Quit { smooth.Layer.keep_space(0); let _ = smooth.Shell.folders(0); smooth.Shell.watch_end(); smooth.Shell.tone_stop(); smooth.Shell.tray(0); keep_screen(mut s); tidy_clips(s); return 0 }
+        if e is .Quit { smooth.Layer.keep_space(0); let _ = smooth.Shell.folders(0); smooth.Shell.watch_end(); smooth.Shell.tone_stop(); smooth.Shell.tray(0); smooth.Shell.taskbar(0); keep_screen(mut s); tidy_clips(s); return 0 }
         handle(mut s, e)
     }
 }

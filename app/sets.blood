@@ -101,6 +101,7 @@ pub fn page_rows(page: i32) -> Vec<SetRow> {
             switch(smooth.prefs.EVERY, smooth.t("On every screen"), smooth.t("With one screen there is no difference")),
             switch(smooth.prefs.FLOAT, smooth.t("Floating panels"), smooth.t("Open panels without moving the icons on the bar")),
             switch(smooth.prefs.SPACE, smooth.t("Keep space for the bar"), smooth.t("Maximised windows end above it")),
+            switch(smooth.prefs.WINBAR, smooth.t("Hide the taskbar of Windows"), smooth.t("It comes back when Bloody Smooth ends")),
             head(smooth.t("Islands")),
             choice(PRESET, smooth.t("Arrangement"), smooth.t("In the middle: the clock goes to the end"), [smooth.t("Usual"), smooth.t("Apps in the middle")]),
             words(smooth.t("Or drag the islands along the bar.")),
@@ -392,6 +393,7 @@ fn use_prefs(mut s: State) needs { smooth.Shell, smooth.Layer } {
     let _ = smooth.Shell.folders(if smooth.prefs.on(s.prefs, smooth.prefs.FOLDERS) { 1 } else { 0 })
     smooth.Shell.watch(if smooth.prefs.on(s.prefs, smooth.prefs.HISTORY) { 1 } else { 0 })
     smooth.Shell.tray(if smooth.prefs.on(s.prefs, smooth.prefs.TRAY) { 1 } else { 0 })
+    smooth.Shell.taskbar(if smooth.prefs.on(s.prefs, smooth.prefs.WINBAR) { 1 } else { 0 })
     smooth.Shell.dodge(if smooth.prefs.get(s.prefs, smooth.prefs.HIDE) == 1 || smooth.prefs.on(s.prefs, smooth.prefs.APPS_HERE) { 1 } else { 0 })
 }
 

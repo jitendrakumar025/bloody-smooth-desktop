@@ -64,7 +64,7 @@ function AltSpace { Chord 0x12 0x20 }
 function Hit($x, $y, $W) { $q = Rect (Bar); Go (($q.L + $q.Rt) / 2 - [int](($W / 2 - $x) * $k)) ($q.T + [int]($y * $k)); Press 2 4; Rest 200 }
 function Back { [U]::GetForegroundWindow() -eq $f.Handle }
 function Has($s) { Until 1000 { (Get-Content "$env:BLOODY_SMOOTH_HOME\settings.txt" -ErrorAction SilentlyContinue) -contains $s } }
-$pages = 'HSSSMSHSMMMM', 'HSMMMMHSSSM', 'HSMMMMHMWSSSSSSSSMSMSMHMMSSS', 'HSSMSSSHSHSMHM', 'HSSMHSMHW', 'HMSSMMMHM', 'HMMMMMMMHSSSSSSSSSSSSSW', 'HMSW', 'HWMMHWWS', 'HSMSWM'
+$pages = 'HSSSMSHSMMMM', 'HSMMMMHSSSM', 'HSMMMMMHMWSSSSSSSSMSMSMHMMSSS', 'HSSMSSSHSHSMHM', 'HSSMHSMHW', 'HMSSMMMHM', 'HMMMMMMMHSSSSSSSSSSSSSW', 'HMSW', 'HWMMHWWS', 'HSMSWM'
 function Page($i) { Hit 100 (84 + 40 * $i) 880; $script:page = $i }
 # A row of the page, at x.
 function Row($i, $x = 300) {
@@ -138,8 +138,8 @@ try {
     Settings; $script:page = 1; Page 1; Row 1 692; Keys '{ESC}'; Rest 700; Shot 'set-21-files-light'; $q = Rect $w.MainWindowHandle; Check 'an open folder window turns light too' ((Pixel ($q.L + 40) ($q.T + 60 * $k)).GetBrightness() -gt 0.7)
     [void]$w.CloseMainWindow(); Rest 300; $t = Start-Process $Exe -ArgumentList '--tasks' -PassThru; [void](Until 4000 { $t.Refresh(); $t.MainWindowHandle -ne $zero }); Rest 1500; $q = Rect $t.MainWindowHandle; Check 'so does the task manager' ((Pixel ($q.L + 40 * $k) ($q.T + 60 * $k)).GetBrightness() -gt 0.7); Shot 'set-22-tasks-light'; [void]$t.CloseMainWindow(); Rest 300
   } else {
-    Page 2; Row 11; Row 14; Check 'islands go' ((Has 'disk=0') -and (Has 'processor=0')); Keys '{ESC}'; Check 'the keyboard goes back after the menu' (Until 800 { Back }); Check 'the bar is narrower' ((Wide) -lt $w0 - 200); Shot 'act-1-islands'
-    Settings; Page 2; Row 11; Row 14; Row 12 835; Check 'the disk island tells the activity' (Has 'disk_activity=1'); Row 25 840; Row 25 790; Check 'icon size' (Has 'icon=30'); Page 0; Row 1; Keys '^{BACKSPACE}'; Keys 'Bo'; Check 'name' (Has 'name=Bo'); Keys '{ENTER}'
+    Page 2; Row 12; Row 15; Check 'islands go' ((Has 'disk=0') -and (Has 'processor=0')); Keys '{ESC}'; Check 'the keyboard goes back after the menu' (Until 800 { Back }); Check 'the bar is narrower' ((Wide) -lt $w0 - 200); Shot 'act-1-islands'
+    Settings; Page 2; Row 12; Row 15; Row 13 835; Check 'the disk island tells the activity' (Has 'disk_activity=1'); Row 26 840; Row 26 790; Check 'icon size' (Has 'icon=30'); Page 0; Row 1; Keys '^{BACKSPACE}'; Keys 'Bo'; Check 'name' (Has 'name=Bo'); Keys '{ENTER}'
     Row 3 724; Check 'the clock turns to 24 hours' (Has 'clock=1'); Row 5; Check 'weeks from Sunday' (Has 'monday=0')
     Row 7; $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; Check 'starts with Windows' ((Get-ItemProperty $run).'Bloody Smooth' -match 'bloody-smooth'); Row 7; Check 'and no longer' (-not (Get-ItemProperty $run).'Bloody Smooth'); Shot 'act-2-general'
     Page 3; Row 2; Row 3; Check 'home parts go' ((Has 'timer=0') -and (Has 'stash=0')); Row 8 835; Check 'focus 90' (Has 'focus=4'); Keys '{ESC}'
