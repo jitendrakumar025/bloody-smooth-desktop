@@ -8,7 +8,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-35d6b4" alt="GPL-3.0"></a>
 </p>
 
-![The home panel above the bar, with music, a timer, to-dos and a calendar](docs/images/home-dark.png)
+![The home panel above the bar, with music, a timer, to-dos and a calendar](docs/images/bloody-smooth-social.png)
 
 Bloody Smooth is a new program after the idea of [smooth-desktop](https://github.com/laroping/smooth-desktop), which is written in Rust.
 It has the same kind of bar, panels and windows, starts faster and needs less memory. No browser engine, no service, no account.
