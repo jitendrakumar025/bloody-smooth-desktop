@@ -260,7 +260,7 @@ extern service Layer {
     fn repaint(y: i32, h: i32) = "sb_repaint";
     fn every(ms: u32) = "sb_every";
     fn close() = "sb_close";
-    fn place(w: i32, h: i32, above: i32, shapes: [i32]) -> u32 = "sb_place";
+    fn place(w: i32, h: i32, above: i32, ms: u32, shapes: [i32]) -> u32 = "sb_place";
     fn at_top(top: u32) = "sb_at_top";
     fn keep_space(on: u32) = "sb_keep_space";
     fn size(percent: u32) = "sb_size";

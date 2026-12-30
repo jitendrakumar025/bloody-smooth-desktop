@@ -387,8 +387,8 @@ pub fn spread(mut s: State) {
 fn use_prefs(mut s: State) needs { smooth.Shell, smooth.Layer } {
     spread(mut s)
     smooth.Layer.at_top(if smooth.prefs.on(s.prefs, smooth.prefs.AT_TOP) { 1 } else { 0 })
-    // A bar that is always away needs no space.
-    smooth.Layer.keep_space(if smooth.prefs.on(s.prefs, smooth.prefs.SPACE) && smooth.prefs.get(s.prefs, smooth.prefs.HIDE) != 2 { 1 } else { 0 })
+    // A bar that makes room for windows by going away needs no space.
+    smooth.Layer.keep_space(if smooth.prefs.on(s.prefs, smooth.prefs.SPACE) && smooth.prefs.get(s.prefs, smooth.prefs.HIDE) == 0 { 1 } else { 0 })
     smooth.Shell.desk(if smooth.prefs.on(s.prefs, smooth.prefs.DESK) { 1 } else { 0 })
     let _ = smooth.Shell.folders(if smooth.prefs.on(s.prefs, smooth.prefs.FOLDERS) { 1 } else { 0 })
     smooth.Shell.watch(if smooth.prefs.on(s.prefs, smooth.prefs.HISTORY) { 1 } else { 0 })

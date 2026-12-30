@@ -133,7 +133,7 @@ try {
     foreach ($i in 2..8) { Page $i; Rest 100; Shot "set-1$i" }
     Page 6; [U]::mouse_event(0x800, 0, 0, -600, $zero); Rest 200; Shot 'set-19-scrolled'
     # The other windows follow.
-    $f.TopMost = $false; Page 8; Row 6 800; [void](Until 3000 { @(Files | Where-Object { $_.MainWindowHandle -ne $zero }).Count -eq 1 }); Rest 700; $w = @(Files)[0]
+    $f.TopMost = $false; Page 8; Row 7 800; [void](Until 3000 { @(Files | Where-Object { $_.MainWindowHandle -ne $zero }).Count -eq 1 }); Rest 700; $w = @(Files)[0]
     Check 'the button shows the folder' ($w -ne $null); Check 'the settings close for it' (-not (IsOpen)); Shot 'set-20-files-dark'
     Settings; $script:page = 1; Page 1; Row 1 692; Keys '{ESC}'; Rest 700; Shot 'set-21-files-light'; $q = Rect $w.MainWindowHandle; Check 'an open folder window turns light too' ((Pixel ($q.L + 40) ($q.T + 60 * $k)).GetBrightness() -gt 0.7)
     [void]$w.CloseMainWindow(); Rest 300; $t = Start-Process $Exe -ArgumentList '--tasks' -PassThru; [void](Until 4000 { $t.Refresh(); $t.MainWindowHandle -ne $zero }); Rest 1500; $q = Rect $t.MainWindowHandle; Check 'so does the task manager' ((Pixel ($q.L + 40 * $k) ($q.T + 60 * $k)).GetBrightness() -gt 0.7); Shot 'set-22-tasks-light'; [void]$t.CloseMainWindow(); Rest 300

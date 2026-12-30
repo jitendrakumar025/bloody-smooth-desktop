@@ -13,6 +13,9 @@ manager, each in a process of its own, so that one that fails takes nothing with
 `native/layer.c` is the whole drawing layer: windows painted in software, shown by the compositor of Windows, with `glass.c` for the blurred
 background. It was written for this program because it starts faster and needs less memory than a general toolkit.
 
+`native/glide.c` keeps the picture that a bar shows. Blood always paints the whole bar as it will be in the end, and tells which shape is which.
+The steps from the old picture to the new one are made there, and size, place and picture reach Windows together.
+
 ## Rules
 
 - **Rest means rest.** No timer runs while nothing moves. News come from Windows as messages.

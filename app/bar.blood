@@ -104,6 +104,8 @@ pub struct State {
     sky: Sky = Sky {}
     prefs: smooth.prefs.Prefs = smooth.prefs.Prefs {}
     light: bool = false
+    /// The window switcher was open when the bar was arranged last.
+    turned: bool = false
     /// Windows is told to show no movement.
     still: bool = false
     /// The name of the account, for when no other is chosen.

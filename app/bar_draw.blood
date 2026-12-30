@@ -119,13 +119,13 @@ fn arrange_one(mut s: State) needs { smooth.Layer } {
         let gap = 10 + l.panel_h % 2
         l.tall = l.panel_h + gap + H
         l.off = if top { 0 - gap - H } else { l.panel_h + gap }
-        outline(mut shapes, l.panel, 0, width, l.panel_h, 28)
+        outline(mut shapes, PLACE.to_i32(), l.panel, 0, width, l.panel_h, 28)
     }
     else if s.quick.open {
         l.panel_h = QUICK_H
         l.tall = QUICK_H
         l.off = if top { 0 } else { QUICK_H - H }
-        outline(mut shapes, l.panel, 0, QUICK, QUICK_H, 28)
+        outline(mut shapes, if s.quick.tray { 9 } else { 3 }, l.panel, 0, QUICK, QUICK_H, 28)
     }
     if s.clips.open || s.seek.open || s.turn.open || s.sets.open {
         let width = middle_w(s)
@@ -137,7 +137,7 @@ fn arrange_one(mut s: State) needs { smooth.Layer } {
         // The panel begins at 0, so a bar at the top is above that.
         l.tall = if top { y - 8 + l.panel_h } else { (screen[1] - 8 - y) / 2 * 2 }
         l.off = if top { 8 - y } else { l.tall - H }
-        outline(mut shapes, l.panel, 0, width, l.panel_h, 28)
+        outline(mut shapes, PLACE.to_i32(), l.panel, 0, width, l.panel_h, 28)
     }
     if s.feed.open > 0 {
         // The panel is above its island, as far as the bar goes.
@@ -147,19 +147,24 @@ fn arrange_one(mut s: State) needs { smooth.Layer } {
         l.panel_h = std.num.min<i32>(feed_h(s.feed.open), screen[1] - 8 - H - 20)
         l.tall = l.panel_h + 10 + H
         l.off = if top { 0 - 10 - H } else { l.panel_h + 10 }
-        outline(mut shapes, l.panel, 0, width, l.panel_h, 28)
+        outline(mut shapes, PLACE.to_i32(), l.panel, 0, width, l.panel_h, 28)
     }
     if (s.start.open || s.home.open) && !l.float {
         // An even height keeps the row of islands on whole pixels at the usual scales.
         l.panel_h = std.num.min<i32>(screen[1] - 24, if s.home.open { home_h(s.home) } else { 696 }) / 2 * 2
         l.tall = std.num.max<i32>(l.panel_h, H)
         l.off = if top { 0 } else { l.tall - H }
-        outline(mut shapes, l.panel, 0, if s.home.open { HOME } else { PANEL }, l.panel_h, 28)
+        outline(mut shapes, if s.home.open { 4 } else { 5 }, l.panel, 0, if s.home.open { HOME } else { PANEL }, l.panel_h, 28)
     } else {
-        outline(mut shapes, l.pill.0, l.off, l.pill.1, H, H / 2)
-        outline(mut shapes, l.apps.0, l.off + TOP, l.apps.1, TALL, TALL / 2)
+        outline(mut shapes, 4, l.pill.0, l.off, l.pill.1, H, H / 2)
+        outline(mut shapes, 5, l.apps.0, l.off + TOP, l.apps.1, TALL, TALL / 2)
     }
-    for i in [l.disk, l.memory, l.cpu, l.status, l.day, l.net, l.desk, l.tray, l.time_used, l.hub, l.wall] { if i.1 > 0 { outline(mut shapes, i.0, l.off + TOP, i.1, TALL, TALL / 2) } }
+    for i in [0i32, 1, 2, 3, 6, 7, 8, 9, 10, 11, 12] {
+        let at = place_of(l, i)
+        // An island that is dragged is where the pointer is, and the others make room for it.
+        if at.1 > 0 { outline(mut shapes, if i == s.carry { HELD + i } else { i }, at.0, l.off + TOP, at.1, TALL, TALL / 2) }
+    }
+    if s.carry == 4 || s.carry == 5 { for k in 0..shapes.len() / 6 { if shapes[k * 6] == s.carry { shapes[k * 6] = HELD + s.carry } } }
     l.wide = end
     // When everything keeps its place, only the islands with new figures are painted.
     if !s.only.is_empty() && !panel_open(s) && s.gone == 0 && s.carry == NONE && smooth.prefs.get(p, smooth.prefs.HIDE) == 0 && same_places(l, s.lay) {
@@ -170,13 +175,26 @@ fn arrange_one(mut s: State) needs { smooth.Layer } {
     let above = if l.off < 0 { 0 - l.off } else { 0 }
     s.lay = move l
     if panel_open(s) && s.gone > 0 { s.gone = 0; s.going = false; smooth.Layer.slide(0) }
-    s.glass = smooth.Layer.place(end, tall, above, shapes.view_of()) == 1
+    s.glass = smooth.Layer.place(end, tall, above, way_long(mut s), shapes.view_of()) == 1
     // The sound is only listened to while its wave is on a screen.
     let wave = s.home.playing && (s.sides.len() > 1 || s.gone < 1000) && (s.home.open || (music_shown(s) && (!s.start.open || s.lay.float)))
     if !s.visiting && wave != s.waving { s.waving = wave; s.wave = [0, 0, 0, 0, 0]; smooth.Layer.wave(if wave { 1 } else { 0 }) }
     if !s.visiting { roll_or_not(mut s, wave) }
     if smooth.prefs.get(p, smooth.prefs.HIDE) > 0 || s.gone > 0 { smooth.Layer.rest(500) }
 }
+
+/// Added to the number of an island that the pointer holds, as `glide.h` has it.
+const HELD: i32 = 100
+
+/// How long islands and panels take to their new places, in milliseconds. The live pictures of the window switcher are put
+/// there by Windows and cannot come along, so that one is there at once.
+fn way_long(mut s: State) -> u32 {
+    if s.visiting { return way_of(s) }
+    let live = s.turn.open || s.turned
+    s.turned = s.turn.open
+    if live { 0 } else { way_of(s) }
+}
+pub fn way_of(s: State) -> u32 { if s.still { 0 } else { [340u32, 240, 150][smooth.prefs.get(s.prefs, smooth.prefs.SPEED).to_u64()] } }
 
 /// The place of an open panel in the row of islands, after the thirteen of them.
 const PLACE: u64 = 13
@@ -293,7 +311,7 @@ pub fn carried(row: Vec<i32>, l: Layout, which: i32, x: i32) -> Vec<i32> {
 
 fn middle_w(s: State) -> i32 { if s.feed.open > 0 { feed_w(s.feed.open) } else if s.turn.open { s.turn.w } else if s.sets.open { SETS } else if s.clips.open { CLIPS } else { SEEK } }
 
-fn outline(mut all: Vec<i32>, x: i32, y: i32, w: i32, h: i32, radius: i32) { for v in [x, y, w, h, radius] { all.push(v) } }
+fn outline(mut all: Vec<i32>, which: i32, x: i32, y: i32, w: i32, h: i32, radius: i32) { for v in [which, x, y, w, h, radius] { all.push(v) } }
 
 /// Puts a panel over the middle of the bar. When it is the wider one, the islands move in. Returns how wide both are.
 pub fn make_middle(mut l: Layout, end: i32, width: i32) -> i32 {

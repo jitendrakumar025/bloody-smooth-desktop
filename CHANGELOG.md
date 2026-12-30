@@ -1,5 +1,11 @@
 # Changes
 
+## 0.32.0
+
+- New: panels grow out of the bar and go back into it, and islands glide to their new places when an app or an island comes or goes. The speed is that of *Settings → Appearance*, and nothing glides when Windows is told to show no movement.
+- Fixed: for a moment, a broken picture was seen when a panel opened or closed.
+- Changed: maximised windows end above the bar while it is always visible, so nothing of them is hidden behind it. This is now on for everybody. It can be switched off in *Settings → Bar*.
+
 ## 0.31.1
 
 - The same as 0.31.0, which was published without its program file.

@@ -48,7 +48,7 @@ $f.add_Paint({ param($s, $e) $b = New-Object System.Drawing.Drawing2D.LinearGrad
 $old = [System.Windows.Forms.Cursor]::Position
 $env:BLOODY_SMOOTH_HOME = Join-Path $env:TEMP "bloody-smooth-drive-extra-$Part"
 if (Test-Path $env:BLOODY_SMOOTH_HOME) { Remove-Item $env:BLOODY_SMOOTH_HOME -Recurse }
-[void](New-Item -ItemType Directory $env:BLOODY_SMOOTH_HOME); "name=Ada`ntheme=0`nat_top=$([int][bool]$Top)`nfloating_panels=$([int]($Part -eq 'float'))" | Set-Content "$env:BLOODY_SMOOTH_HOME\settings.txt" -Encoding ASCII
+[void](New-Item -ItemType Directory $env:BLOODY_SMOOTH_HOME); "name=Ada`ntheme=0`nat_top=$([int][bool]$Top)`nfloating_panels=$([int]($Part -eq 'float'))`nspace_kept=0`nevery_screen=$([int]($Part -ne 'space'))" | Set-Content "$env:BLOODY_SMOOTH_HOME\settings.txt" -Encoding ASCII
 function Bar { Mine $p.Id $none 'Bloody Smooth bar' $true }
 function IsOpen { $q = Rect (Bar); ($q.B - $q.T) -gt 200 * $k }
 function Keys($s) { if ([U]::GetForegroundWindow() -ne (Bar)) { Check "the panel has the keyboard before '$s'" $false; return }; [System.Windows.Forms.SendKeys]::SendWait($s); Rest 200 }
@@ -59,7 +59,7 @@ function AltSpace { Chord 0x12 0x20 }
 function Hit($x, $y, $W) { $q = Rect (Bar); Go (($q.L + $q.Rt) / 2 - [int](($W / 2 - $x) * $k)) ($q.T + [int]($y * $k)); Press 2 4; Rest 200 }
 function Back { [U]::GetForegroundWindow() -eq $f.Handle }
 function Has($s) { Until 1000 { (Get-Content "$env:BLOODY_SMOOTH_HOME\settings.txt" -ErrorAction SilentlyContinue) -contains $s } }
-$pages = 'HSSSMSHSMMMM', 'HSMMMMHSSSM', 'HSMMMMMHMWSSSSSSSSMSMSMHMMSSS', 'HSSMSSSHSHSMHM', 'HSSMHSMHW', 'HMSSMMMHM', 'HMMMMMMMHSSSSSSSSSSSSSW', 'HMSW', 'HWMMHWS', 'HSWM'
+$pages = 'HSSSMSHSMMMM', 'HSMMMMHSSSM', 'HSMMMMMHMWSSSSSSSSMSMSMHMMSSS', 'HSSMSSSHSHSMHM', 'HSSMHSMHW', 'HMSSMMMHM', 'HMMMMMMMHSSSSSSSSSSSSSW', 'HMSW', 'HWMMHWWS', 'HSMSWM'
 function Page($i) { Hit 100 (84 + 40 * $i) 880; $script:page = $i }
 # A row of the page, at x.
 function Row($i, $x = 300) {
@@ -126,7 +126,7 @@ try {
     $a0 = Area; "work area $($a0.T) to $($a0.B)"; $thick = [int](30 * $k)
     # A window of our own tells what maximised windows do.
     $f.TopMost = $false; $w = New-Object System.Windows.Forms.Form; $w.Text = 'Harbour plan'; $w.WindowState = 'Maximized'; $w.BackColor = 'SteelBlue'; $w.Show(); Rest 800
-    Settings; $script:page = 2; Page 2; Row 5 700; Check 'switched on' (Has 'keep_space=1')
+    Settings; $script:page = 2; Page 2; Row 5 700; Check 'switched on' (Has 'space_kept=1')
     $ok = Until 3000 { $a = Area; ($a0.B - $a.B) + ($a.T - $a0.T) -ge $thick - 2 }; $a = Area; "work area $($a.T) to $($a.B)"; Check 'the work area is smaller by the bar' ($ok -and [math]::Abs(($a0.B - $a.B) + ($a.T - $a0.T) - $thick) -le 2)
     Keys '{ESC}'; Rest 800; $r = Rect (Bar); Check 'the bar stays where it was' ($r.T -eq $q.T -and $r.B -eq $q.B)
     $r = Rect $w.Handle; Check "a maximised window ends before it ($($r.T) to $($r.B))" ([math]::Abs($r.B - $a.B) -le 12 * $k -and [math]::Abs($r.T - $a.T) -le 12 * $k); Shot "space-1$t0"
@@ -137,7 +137,7 @@ try {
     # Ended the hard way, Windows has to notice; ended the usual way, the space is back at once.
     Stop-Process -Id $p.Id; $c = [Diagnostics.Stopwatch]::StartNew(); $ok = Until 6000 { $a = Area; $a.B -eq $a0.B -and $a.T -eq $a0.T }; "after a hard end: given back $ok, $($c.ElapsedMilliseconds) ms"
     $p = Start-Process $Exe -PassThru; [void](Until 4000 { There }); Rest 1500; $r = Rect (Bar); Check 'started again the bar is at its place' ($r.T -eq $q.T -and $r.B -eq $q.B); $a = Area; Check 'with its space, and only once' ([math]::Abs(($a0.B - $a.B) + ($a.T - $a0.T) - $thick) -le 2)
-    Settings; Page 9; Row 3 820; Check 'Quit ends it' ($p.WaitForExit(3000)); Check 'and the space is back' (Until 2000 { $a = Area; $a.B -eq $a0.B -and $a.T -eq $a0.T }); $w.Close()
+    Settings; Page 9; Row 5 820; Check 'Quit ends it' ($p.WaitForExit(3000)); Check 'and the space is back' (Until 2000 { $a = Area; $a.B -eq $a0.B -and $a.T -eq $a0.T }); $w.Close()
   } else {
     $log = Join-Path $env:TEMP 'bloody-smooth-player.txt'; if (Test-Path $log) { Remove-Item $log }
     # The colour of the dots that make up the sign of Start.

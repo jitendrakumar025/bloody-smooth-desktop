@@ -17,14 +17,16 @@
 #include <math.h>
 
 enum { STRIP = 96, FONTS = 32, ICONS = 96, FINE = 4 };
-enum { MSG_EDIT = WM_APP + 1, MSG_JOB, MSG_VOLUME, MSG_GATHERED, MSG_ICON, MSG_NEWS, MSG_QUICK, MSG_HOT, MSG_CLIP, MSG_TURN, MSG_TRAY, MSG_PICKED, MSG_FEED, MSG_PRESS };
+enum { MSG_EDIT = WM_APP + 1, MSG_JOB, MSG_VOLUME, MSG_GATHERED, MSG_ICON, MSG_NEWS, MSG_QUICK, MSG_HOT, MSG_CLIP, MSG_TURN, MSG_TRAY, MSG_PICKED, MSG_FEED, MSG_PRESS, MSG_GLIDE };
 static UINT told; // what another window of ours sends when settings changed
-enum { TIMER_TICK = 1, TIMER_CHANGED, TIMER_FRAME, TIMER_SHELL, TIMER_ICONS, TIMER_WAVE, TIMER_DRAG, TIMER_TURN, TIMER_LOOK, TIMER_REST, TIMER_TRAY, TIMER_PICKED, TIMER_FEED, TIMER_ROLL, TIMER_READ };
+enum { TIMER_TICK = 1, TIMER_CHANGED, TIMER_FRAME, TIMER_SHELL, TIMER_ICONS, TIMER_WAVE, TIMER_DRAG, TIMER_TURN, TIMER_LOOK, TIMER_REST, TIMER_TRAY, TIMER_PICKED, TIMER_FEED, TIMER_ROLL, TIMER_READ, TIMER_GLIDE };
 enum { NEEDED = 560 }; // the height in points that the panels need at least
 enum { BAR = 46, EDGE = 8 }; // the height of the bar without a panel, and how far it is from the edge, in points
 static int late[3], late_side; // the end of a drag that came while Blood was busy, and the bar it was on
 enum { EV_QUIT, EV_PAINT, EV_CLICK, EV_MOVE, EV_LEAVE, EV_WHEEL, EV_KEY, EV_TICK, EV_SIZE, EV_UP, EV_EDIT, EV_CHANGED, EV_FRAME, EV_SHELL, EV_VOLUME, EV_GATHERED, EV_AWAY, EV_CHAR, EV_COPIED, EV_NEWS, EV_WAVE, EV_DRAG, EV_QUICK, EV_HOT, EV_CLIP, EV_LOOK, EV_EDGE, EV_TRAY, EV_PICKED, EV_FEED, EV_ROLL, EV_READ, EV_SEE };
 enum { HOLD_CTRL = 1, HOLD_SHIFT = 2, HOLD_ALT = 4, BY_DOUBLE = 8, BY_RIGHT = 16, BY_DRAG = 32, BY_MIDDLE = 64 };
+
+#include "glide.h"
 
 uint32_t sb_folders(uint32_t on);
 void taskbar_as(HWND h, bool tasks);
@@ -42,7 +44,7 @@ void glass_close(void);
 void glass_cut(HRGN all);
 void glass_place(int x, int y, int w, int h);
 void glass_hide(void);
-void glass_shapes(const RECT *r, const int *round, int n);
+void glass_shapes(const RECT *r, const int *round, const int *strong, int n);
 uint32_t bar_peak(void);
 uint32_t turn_letter(WPARAM key, LPARAM scan);
 void drop_open(HWND h);
@@ -195,10 +197,32 @@ static void use(int i) {
     s = &sides[side = i];
     dpi = s->dpi; over = s->over; origin = s->origin; slid = s->slid; put_w = s->put_w; put_h = s->put_h; away = s->away; edge = s->edge; cut = s->cut; win = s->win;
     glass_use(i);
+    glide_use(i);
+}
+// The size of what is painted. A bar may be on its way to that.
+static RECT inside(void) {
+    RECT c = { 0, 0, put_w, put_h };
+    if (!glass) GetClientRect(win, &c);
+    return c;
+}
+// Has a part of the window at hand painted again, or all of it.
+static void soil(const RECT *r) {
+    if (glass) glide_soil(r);
+    InvalidateRect(win, glass ? NULL : r, FALSE);
 }
 static void invalidate_all(void) {
-    InvalidateRect(win, NULL, FALSE);
-    for (int i = 0; i < side_count; i++) if (i != side) InvalidateRect(sides[i].win, NULL, FALSE);
+    int was = side;
+    soil(NULL);
+    for (int i = 0; i < side_count; i++) if (i != was) { use(i); soil(NULL); }
+    use(was);
+}
+// Shows the next step of a bar on its way. What the user does comes first.
+static void glide_on(HWND h) {
+    int i = side_of(h);
+    if (i < 0) return;
+    glass_use(i); glide_use(i);
+    if (glide_step()) { if (HIWORD(GetQueueStatus(QS_INPUT))) SetTimer(h, TIMER_GLIDE, USER_TIMER_MINIMUM, NULL); else PostMessageW(h, MSG_GLIDE, 0, 0); }
+    glass_use(side); glide_use(side);
 }
 
 // For reader.c: has Blood list what is in a window, taps something in it, scrolls to it, and types.
@@ -314,9 +338,12 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (headed && head_does(h, m, w, l, &part)) return part;
     if (m == WM_GETOBJECT && (long)l == -25 && (h == first || side_of(h) >= 0)) return reader_root(h, w, l); // UiaRootObjectId
     if (m == MSG_PRESS) { if (waiting()) reader_press(h, w, l); return 0; }
+    if (m == MSG_GLIDE || (m == WM_TIMER && w == TIMER_GLIDE)) { if (m == WM_TIMER) KillTimer(h, TIMER_GLIDE); glide_on(h); return 0; }
     if (m == WM_DESTROY) reader_gone(h);
     // What happens on the bar of a screen is told with that one at hand. While Blood is at work the choice is its own.
     if (h != win && waiting() && (m == WM_PAINT || m == WM_SIZE || (m >= WM_MOUSEFIRST && m <= WM_MOUSELAST) || m == WM_MOUSELEAVE || (m == WM_TIMER && (w == TIMER_FRAME || w == TIMER_REST)))) use(side_of(h));
+    // On the way to another size the window begins elsewhere than it will.
+    if (glass && h == win && (m == WM_MOUSEMOVE || (m >= WM_LBUTTONDOWN && m <= WM_MBUTTONDBLCLK))) { POINT d = glide_drift(); l = MAKELPARAM(GET_X_LPARAM(l) - d.x, GET_Y_LPARAM(l) - d.y); }
     if (glass && h != first) switch (m) {
     // News for all windows come to the first one, too.
     case WM_DISPLAYCHANGE: case WM_SETTINGCHANGE: return DefWindowProcW(h, m, w, l);
@@ -326,6 +353,25 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_PAINT: {
         if (!waiting()) { missed = true; ValidateRect(h, NULL); return 0; }
+        if (glass) {
+            // The bar is painted as a picture first, and shown when all of it is right.
+            ValidateRect(h, NULL);
+            dirty = glide_take();
+            paint_dc = glide_dc();
+            strip_h = 0;
+            strip_y = dirty.top - origin;
+            paint_end = dirty.bottom - origin;
+            if (paint_dc && !IsRectEmpty(&dirty)) {
+                RECT part = dirty;
+                emit(EV_PAINT, 0, 0);
+                // Blood may have another bar at hand by now.
+                glass_use(side_of(h)); glide_use(side_of(h));
+                if (glide_painted(&part)) PostMessageW(h, MSG_GLIDE, 0, 0);
+                glass_use(side); glide_use(side);
+            }
+            paint_dc = NULL;
+            return 0;
+        }
         PAINTSTRUCT ps;
         paint_dc = BeginPaint(h, &ps);
         dirty = ps.rcPaint;
@@ -339,6 +385,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     case WM_ERASEBKGND: return 1;
     case WM_SIZE:
+        if (glass) return 0;
         if (w != SIZE_MINIMIZED) { InvalidateRect(h, NULL, FALSE); emit(EV_SIZE, 0, 0); }
         return 0;
     case WM_DPICHANGED: {
@@ -348,7 +395,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         forget_fonts();
         space_due = true;
         if (glass) SetTimer(first, TIMER_SHELL, 40, NULL);
-        SetWindowPos(h, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        if (!glass) SetWindowPos(h, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
         return 0;
     }
     case WM_MOUSEMOVE:
@@ -376,6 +423,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_MOUSEWHEEL: {
         POINT p = { GET_X_LPARAM(l), GET_Y_LPARAM(l) };
         ScreenToClient(h, &p);
+        if (glass) p.x -= glide_drift().x;
         emit(EV_WHEEL, GET_WHEEL_DELTA_WPARAM(w), pt(p.x));
         return 0;
     }
@@ -521,14 +569,11 @@ uint32_t sb_screens(uint32_t all) {
 }
 
 static HWND open_bar(const wchar_t *title, int x, int y, int w, int h) {
-    HWND b = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"BloodySmooth", title, WS_POPUP, x, y, w, h, NULL, NULL, GetModuleHandleW(NULL), NULL);
+    HWND b = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, L"BloodySmooth", title, WS_POPUP, x, y, w, h, NULL, NULL, GetModuleHandleW(NULL), NULL);
     if (!b) return NULL;
     int round = 1; // DWMWCP_DONOTROUND
     DwmSetWindowAttribute(b, 33, &round, sizeof round); // DWMWA_WINDOW_CORNER_PREFERENCE
-    // The painting has alpha, and the glass lies behind it.
-    MARGINS all = { -1, -1, -1, -1 };
     drop_open(b);
-    DwmExtendFrameIntoClientArea(b, &all);
     return b;
 }
 
@@ -596,6 +641,8 @@ static void add_spaces(void) {
 
 // Keeps space for the bars, so that maximised windows end before them (1), or gives it back (0).
 void sb_keep_space(uint32_t on) {
+    // A test must not move the windows of the user.
+    if (_wgetenv(L"BLOODY_SMOOTH_HOME") && !_wgetenv(L"BLOODY_SMOOTH_TEST_SPACE")) on = 0;
     if (space_wanted != (on != 0)) { space_wanted = on != 0; space_due = true; }
     if (screen_count) keep_spaces();
 }
@@ -624,6 +671,7 @@ void sb_sides(void) {
         if (edge) DestroyWindow(edge);
         HWND gone = win;
         glass_close();
+        glide_close();
         if (IsWindow(gone)) DestroyWindow(gone);
         edge = NULL;
         use(0);
@@ -644,6 +692,7 @@ void sb_sides(void) {
         sides[i].dpi = sized_for(b);
         side_count++;
         use(i);
+        glide_open(b);
         if (!no_glass && !glass_open(b)) no_glass = solid = true;
     }
     use(was < side_count ? was : 0);
@@ -760,6 +809,7 @@ uint32_t sb_window(const uint8_t *title, size_t n, int32_t w, int32_t h, uint32_
     if (bar) {
         sides[0] = (struct Side){ .win = win, .room = wa, .all = wa };
         side_count = 1;
+        glide_open(win);
         no_glass = solid = !glass_open(win);
         shell_message = RegisterWindowMessageW(L"SHELLHOOK");
         RegisterShellHookWindow(win);
@@ -788,8 +838,7 @@ uint32_t sb_strip(uint32_t argb) {
     strip_y += strip_h;
     strip_h = paint_end - strip_y < STRIP ? paint_end - strip_y : STRIP;
     if (strip_h <= 0) { strip_h = 0; return 0; }
-    RECT c;
-    GetClientRect(win, &c);
+    RECT c = inside();
     if (c.right > strip_w) {
         uint32_t *made = bitmap(strip_dc, &strip_bmp, c.right, STRIP);
         if (!made) { strip_h = 0; return 0; }
@@ -799,7 +848,9 @@ uint32_t sb_strip(uint32_t argb) {
     argb = tone(argb);
     uint32_t a = argb >> 24, v = a << 24 | (argb >> 16 & 255) * a / 255 << 16 | (argb >> 8 & 255) * a / 255 << 8 | (argb & 255) * a / 255;
     // Only what must be painted is touched, here and in all that draws below. That keeps small changes cheap.
-    for (int j = 0; j < strip_h; j++) for (int i = dirty.left; i < dirty.right; i++) strip_px[j * strip_w + i] = v;
+    // Between the islands of a bar there is a trace that nobody sees, because the pointer goes through what is empty.
+    int row = strip_y + origin, from = !glass ? 0 : at_top ? 0 : put_h - px(BAR), to = !glass ? 0 : from + px(BAR);
+    for (int j = 0; j < strip_h; j++) for (int i = dirty.left; i < dirty.right; i++) strip_px[j * strip_w + i] = !v && row + j >= from && row + j < to ? 0x01000000 : v;
     return 1;
 }
 
@@ -1189,13 +1240,12 @@ void sb_app(int32_t x, int32_t y, int32_t size, const uint8_t *app, size_t n, ui
     }
 }
 
-uint32_t sb_width(void) { RECT c; GetClientRect(win, &c); return (uint32_t)pt(c.right); }
-uint32_t sb_height(void) { RECT c; GetClientRect(win, &c); return (uint32_t)pt(c.bottom); }
+uint32_t sb_width(void) { RECT c = inside(); return (uint32_t)pt(c.right); }
+uint32_t sb_height(void) { RECT c = inside(); return (uint32_t)pt(c.bottom); }
 void sb_repaint(int32_t y, int32_t h) {
-    RECT c;
-    GetClientRect(win, &c);
+    RECT c = inside();
     c.top = px(y) + origin; c.bottom = px(y + h) + origin + 1;
-    InvalidateRect(win, &c, FALSE);
+    soil(&c);
 }
 void sb_every(uint32_t ms) { if (ms) SetTimer(first, TIMER_TICK, ms, NULL); else KillTimer(first, TIMER_TICK); }
 void sb_close(void) { PostMessageW(first, WM_CLOSE, 0, 0); }
@@ -1290,6 +1340,7 @@ uint32_t sb_menu(const uint8_t *s, size_t n, int32_t x, int32_t y) {
     m = whole;
     bool below = glass && at_top && y < 0;
     POINT at = { px(x), below ? px(BAR - y) : px(y) + origin };
+    if (glass) { POINT d = glide_drift(); at.x += d.x; at.y += d.y; }
     ClientToScreen(win, &at);
     if (x == AT_POINTER) at = desk_at();
     // A menu only goes away by a click elsewhere when its window is in front, which the bar never is by itself.
@@ -1350,50 +1401,46 @@ static void show_edge(void) {
     SetWindowPos(edge, HWND_TOPMOST, r.left, at_top ? r.top - px(EDGE) : r.bottom + px(EDGE) - thick, put_w, thick, SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
 
-static void cut_both(HRGN all) {
-    if (!solid) {
-        HRGN same = all ? CreateRectRgn(0, 0, 0, 0) : NULL;
-        if (same) CombineRgn(same, all, NULL, RGN_COPY);
-        glass_cut(same);
-    }
-    SetWindowRgn(win, all, FALSE);
-}
-
-// Moves the windows to where they are now, as far as the bar has gone.
+// Shows the windows. The one with the glass is as large as the screen has room, except for a rim at the far side, and only
+// its shapes move: moving both would be two steps that can be seen.
 static void put(void) {
-    RECT now, r = home_place();
-    int y = r.top + (at_top ? -slid : slid);
-    if (!solid) glass_place(r.left, y, put_w, put_h);
-    GetWindowRect(win, &now);
-    if (now.left != r.left || now.top != y || now.right - now.left != put_w || now.bottom - now.top != put_h || !IsWindowVisible(win)) SetWindowPos(win, HWND_TOPMOST, r.left, y, put_w, put_h, SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_SHOWWINDOW);
+    RECT pane = sides[side].room;
+    if (at_top) pane.bottom -= px(EDGE); else pane.top += px(EDGE);
+    if (!solid) glass_place(pane.left, pane.top, pane.right - pane.left, pane.bottom - pane.top);
+    glide_glass(!solid, pane);
+    if (!IsWindowVisible(win)) SetWindowPos(win, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
 }
 
 // Only what has not gone over the edge may be seen, because the taskbar of Windows can be there.
 static void cut_slid(void) {
     int gone = max(0, slid - px(EDGE));
-    cut_both(at_top ? CreateRectRgn(0, gone, put_w, put_h) : CreateRectRgn(0, 0, put_w, put_h - gone));
+    if (gone) SetWindowRgn(win, at_top ? CreateRectRgn(0, gone, put_w, put_h) : CreateRectRgn(0, 0, put_w, put_h - gone), FALSE);
+    else if (cut) SetWindowRgn(win, NULL, FALSE);
+    cut = gone > 0;
 }
 
-// Puts the bar, w by h points, at the middle of its edge of the screen, and glass behind the shapes: x, y, width,
-// height and radius of each. `above` is how much of it lies above 0. Returns whether there is glass.
-uint32_t sb_place(int32_t w, int32_t h, int32_t above, const int32_t *shapes, size_t n) {
-    enum { MOST = 16 };
-    RECT r[MOST];
-    int k = 0, round[MOST];
+// Puts the bar, w by h points, at the middle of its edge of the screen, and glass behind the shapes: number, x, y, width,
+// height and radius of each, see glide.h for the numbers. `above` is how much of it lies above 0. It goes there in `ms`,
+// as soon as it is painted. Returns whether there is glass.
+uint32_t sb_place(int32_t w, int32_t h, int32_t above, uint32_t ms, const int32_t *shapes, size_t n) {
+    static RECT rooms[SIDES];
+    Shape all[GLIDE_MOST];
+    int k = 0;
     put_w = px(w); put_h = px(h); origin = px(above);
     if (away) { show_edge(); return !solid; }
     put();
-    for (size_t i = 0; i + 4 < n && k < MOST; i += 5, k++) round[k] = px(shapes[i + 4]), r[k] = (RECT){ px(shapes[i]), px(shapes[i + 1]) + origin, px(shapes[i] + shapes[i + 2]), px(shapes[i + 1] + shapes[i + 3]) + origin };
-    if (!solid) glass_shapes(r, round, k);
-    // Beside an open panel there is nothing of ours, so clicks and dragged files go to the window behind.
-    if (put_h > px(BAR)) {
-        int top = at_top ? 0 : put_h - px(BAR);
-        HRGN all = CreateRectRgn(0, top, put_w, top + px(BAR));
-        for (int i = 0; i < k; i++) { HRGN one = CreateRectRgnIndirect(&r[i]); CombineRgn(all, all, one, RGN_OR); DeleteObject(one); }
-        cut_both(all);
-        cut = true;
-    } else if (slid) { cut_slid(); cut = true; }
-    else if (cut) { cut_both(NULL); cut = false; }
+    for (size_t i = 0; i + 5 < n && k < GLIDE_MOST; i += 6, k++) {
+        const int32_t *s = shapes + i;
+        all[k] = (Shape){ { px(s[1]), px(s[2]) + origin, px(s[1] + s[3]), px(s[2] + s[4]) + origin }, px(s[5]), s[0], 1000 };
+    }
+    RECT r = home_place();
+    // On another screen, or one of another size, there is no way from the old place to the new one.
+    if (slid || !EqualRect(&rooms[side], &sides[side].room)) ms = 0;
+    rooms[side] = sides[side].room;
+    glide_place((POINT){ r.left, r.top }, put_w, put_h, all, k, (int)ms, at_top);
+    glide_slide(at_top ? -slid : slid);
+    cut_slid();
+    glide_glass_again();
     InvalidateRect(win, NULL, FALSE);
     return !solid;
 }
@@ -1410,8 +1457,8 @@ void sb_slide(int32_t thousandths) {
     if (was && !away) ShowWindow(edge, SW_HIDE);
     if (was || away || put_h > px(BAR)) return;
     put();
+    glide_slide(at_top ? -slid : slid);
     cut_slid();
-    InvalidateRect(win, NULL, FALSE);
 }
 
 // Tells in a while (EV_EDGE, 0) that it is time to see whether the bar can go.
@@ -1468,14 +1515,13 @@ bool layer_drag(int screen_x, int screen_y, int how) {
 
 void sb_repaint_box(int32_t x, int32_t y, int32_t w, int32_t h) {
     RECT c = { px(x), px(y) + origin, px(x + w) + 1, px(y + h) + origin + 1 };
-    InvalidateRect(win, &c, FALSE);
+    soil(&c);
 }
 
 void sb_repaint_at(int32_t x, int32_t w) {
-    RECT c;
-    GetClientRect(win, &c);
+    RECT c = inside();
     c.left = px(x); c.right = px(x + w) + 1;
-    InvalidateRect(win, &c, FALSE);
+    soil(&c);
 }
 
 // The room there is on the screen, in points.
@@ -1504,7 +1550,7 @@ void sb_focus(uint32_t on) {
     HWND front = GetForegroundWindow();
     if (front && !layer_ours(front)) before = front;
     // A window that is not there cannot have the keyboard.
-    if (away || slid) { sb_slide(0); put(); cut_both(NULL); }
+    if (away || slid) { sb_slide(0); put(); glide_slide(0); cut_slid(); }
     layer_front(win);
     SetFocus(win);
 }
@@ -1610,7 +1656,7 @@ uint32_t sb_face(const uint8_t *s, size_t n) {
 bool glass_kind(int kind);
 void sb_behind(uint32_t kind) { solid = no_glass || kind == 2 || !glass_kind((int)kind); 
     int was = side;
-    if (solid && !no_glass) for (int i = 0; i < side_count; i++) { use(i); glass_shapes(NULL, NULL, 0); }
+    if (solid && !no_glass) for (int i = 0; i < side_count; i++) { use(i); glass_shapes(NULL, NULL, NULL, 0); }
     use(was);
 }
 

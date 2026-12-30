@@ -30,7 +30,7 @@ struct Interop { struct { HRESULT(WINAPI *QueryInterface)(Interop *, const GUID 
     HRESULT(WINAPI *CreateDesktopWindowTarget)(Interop *, HWND, BOOL, IUnknown **); } *lpVtbl; };
 typedef struct { DWORD size; int thread, apartment; } QueueOptions;
 
-enum { SHAPES = 16, SIDES = 6 };
+enum { SHAPES = 24, SIDES = 6 };
 static UIC(ICompositor) *comp;
 static UIC(ICompositor5) *comp5;
 static UIC(ICompositor6) *comp6;
@@ -151,13 +151,16 @@ bool glass_kind(int kind) {
 
 void glass_place(int x, int y, int w, int h) { SetWindowPos(at->win, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW); }
 
+// The bar comes along, because this window owns it.
+void glass_raise(void) { SetWindowPos(at->win, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE); }
+
 void glass_hide(void) { if (at->win) ShowWindow(at->win, SW_HIDE); }
 
 // Takes over the region.
 void glass_cut(HRGN all) { SetWindowRgn(at->win, all, FALSE); }
 
-// Puts the shapes at these places: left, top, width and height of each, and how round their corners are, in pixels.
-void glass_shapes(const RECT *r, const int *corner, int n) {
+// Puts the shapes at these places, with corners as round as this in pixels, and as strong as this, up to 1000.
+void glass_shapes(const RECT *r, const int *corner, const int *strong, int n) {
     if (!blur) return;
     while (at->count < n && at->count < SHAPES) if (!add()) return;
     for (int i = 0; i < at->count; i++) {
@@ -167,6 +170,7 @@ void glass_shapes(const RECT *r, const int *corner, int n) {
         Vec2 size = { (float)(r[i].right - r[i].left), (float)(r[i].bottom - r[i].top) }, round = { (float)corner[i], (float)corner[i] };
         v->lpVtbl->put_Offset(v, (Vec3){ (float)r[i].left, (float)r[i].top, 0 });
         v->lpVtbl->put_Size(v, size);
+        v->lpVtbl->put_Opacity(v, (float)strong[i] / 1000);
         at->shapes[i].shape->lpVtbl->put_Size(at->shapes[i].shape, size);
         at->shapes[i].shape->lpVtbl->put_CornerRadius(at->shapes[i].shape, round);
     }

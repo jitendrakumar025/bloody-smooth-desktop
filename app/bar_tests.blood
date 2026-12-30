@@ -144,6 +144,19 @@ test "the bar slides all the way out and back" {
     s.still = true
     assert slide_on(mut s) && s.gone == 1000
 }
+test "the way to a new place takes as long as the settings say, or no time" {
+    let s = State {}
+    smooth.prefs.set(mut s.prefs, smooth.prefs.SPEED, 0)
+    let slow = way_of(s)
+    smooth.prefs.set(mut s.prefs, smooth.prefs.SPEED, 2)
+    assert way_of(s) < slow && way_of(s) > 0
+    s.still = true
+    assert way_of(s) == 0
+}
+test "space is kept for the bar unless the user switches that off" {
+    let s = State {}
+    assert smooth.prefs.on(s.prefs, smooth.prefs.SPACE)
+}
 test "a bar that gets narrower under the pointer is no drag" {
     let s = State {}
     s.lay.wide = 900

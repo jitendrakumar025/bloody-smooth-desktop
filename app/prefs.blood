@@ -102,7 +102,7 @@ fn table() -> Vec<(str, i32, i32, i32)> {
      ("screen_time", 0, 0, 1), ("github", 0, 0, 1), ("wallpaper", 0, 0, 1),
      ("every_screen", 1, 0, 1), ("apps_here", 0, 0, 1), ("fahrenheit", 0, 0, 1),
      ("win_key", 1, 0, 1), ("volume_keys", 1, 0, 1), ("scroll_titles", 1, 0, 1), ("disk_activity", 0, 0, 1),
-     ("size", 1, 0, 3), ("floating_panels", 0, 0, 1), ("keep_space", 0, 0, 1), ("cover_colour", 1, 0, 1),
+     ("size", 1, 0, 3), ("floating_panels", 0, 0, 1), ("space_kept", 1, 0, 1), ("cover_colour", 1, 0, 1),
      ("microphone_camera", 1, 0, 1), ("screenshots", 1, 0, 1), ("desktop_menu", 0, 0, 1), ("win_e", 1, 0, 1),
      ("folders", 0, 0, 1), ("archives", 1, 0, 1), ("app_history", 1, 0, 1), ("language", 0, 0, 16), ("updates", 1, 0, 1), ("hide_taskbar", 1, 0, 1)]
 }
