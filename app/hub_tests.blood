@@ -1,0 +1,11 @@
+namespace smooth.hub
+
+test "only what can be a name at GitHub is asked for" {
+    assert page_of("ada-l") == "github.com/users/ada-l/contributions"
+    assert page_of("") == "" && page_of("a b") == "" && page_of("a/../b") == "" && page_of("ä") == "" && page_of("1234567890123456789012345678901234567890") == ""
+}
+test "each day has its number from the hint and its colour" {
+    let page = "<td data-date=\"2026-12-28\" id=\"d-1\" data-level=\"4\"></td><tool-tip for=\"d-1\">1,204 contributions on Monday</tool-tip><td id=\"d-3\" data-date=\"2026-12-30\" data-level=\"0\"></td><td data-level=\"2\" data-date=\"2026-12-29\" id=\"d-2\"></td><tool-tip for=\"d-2\">7 contributions</tool-tip><tool-tip for=\"d-3\">No contributions</tool-tip>"
+    assert days(page) == "2026-12-28\t1204\t4\n2026-12-30\t0\t0\n2026-12-29\t7\t2\n"
+    assert days("") == "" && days("<td data-date=\"2026-12-28\"") == "" && days("<td data-date=\"2026\" data-level=\"1\">") == "" && days("data-date=\"2026-12-28\" data-level=\"1\">") == "2026-12-28\t0\t1\n"
+}

@@ -9,7 +9,6 @@
 #include <string.h>
 #include <wchar.h>
 
-size_t list_line(uint8_t *out, size_t at, size_t cap, bool dir, uint64_t size, FILETIME local, const wchar_t *name);
 
 enum { BINS = 27, PLACE = 32768 };
 static wchar_t bins[BINS][300]; // written by the thread of the window only, read by operations too
@@ -124,7 +123,7 @@ void bin_forget(const wchar_t *path) {
     if (bin_holds(path) && GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES && note_of(path, note, 600)) DeleteFileW(note);
 }
 
-// All that is in the bin, a line for each as sb_list writes them. The date is when it was deleted, the name is its path in
+// All that is in the bin, a line for each like those of folders, but without the date to show. The time is when it was deleted, the name is its path in
 // the bin with its real name behind that, and one more field has the folder it was in.
 uint64_t sb_bin_list(uint8_t *out, size_t cap) {
     wchar_t p[600], *name = malloc(PLACE * 2 * sizeof *name), *was = malloc(PLACE * sizeof *was);
@@ -146,7 +145,12 @@ uint64_t sb_bin_list(uint8_t *out, size_t cap) {
             wchar_t *last = wcsrchr(was, L'\\');
             swprintf(name, PLACE * 2, L"%ls\\%ls", p, last + 1);
             FileTimeToLocalFileTime(&when, &local);
-            at = list_line(out, at, cap, f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY, size, local, name);
+            size_t k = wcslen(name);
+            if (at + k * 3 + 60 > cap) at += k * 3 + 60;
+            else {
+                at += (size_t)snprintf((char *)out + at, 60, "%c\t%llu\t%llu\t\t", f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ? 'D' : 'F', (unsigned long long)size, (unsigned long long)local.dwHighDateTime << 32 | local.dwLowDateTime);
+                at += (size_t)WideCharToMultiByte(CP_UTF8, 0, name, (int)k, (char *)out + at, (int)(cap - at), NULL, NULL) + 1;
+            }
             last[last - was <= 2] = 0;
             size_t n = wcslen(was);
             if (at + n * 3 + 2 > cap) { at += n * 3 + 2; continue; }

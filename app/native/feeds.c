@@ -16,7 +16,7 @@ bool window_program(HWND h, wchar_t *path);
 void program_name(const wchar_t *path, wchar_t *out, int cap);
 uint32_t *clip_read(const wchar_t *path, int w, int h);
 
-enum { MSG_ICON = WM_APP + 5, MSG_FEED = WM_APP + 13, AWAY = 180000, LONGEST = 4000, NAMES = 32, PAGE = 4 << 20, DAYS = 400, SMALL = 64 };
+enum { MSG_ICON = WM_APP + 5, MSG_FEED = WM_APP + 13, AWAY = 180000, LONGEST = 4000, NAMES = 32, SMALL = 64 };
 
 const wchar_t *words_wide(const char *key);
 static int widen(const uint8_t *s, size_t n, wchar_t *u, int cap) {
@@ -80,12 +80,7 @@ uint64_t sb_front(uint32_t plays, uint8_t *out, size_t cap) {
     return n > 0 ? narrow(line, n, out, cap) : 0;
 }
 
-// ---- GitHub ----
-
-static SRWLOCK lock = SRWLOCK_INIT;
-static char *news;
-static size_t news_size;
-static volatile LONG asking;
+// ---- Pages ----
 
 static void *from(const wchar_t *dll, const char *name) {
     HMODULE m = LoadLibraryExW(dll, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -111,97 +106,6 @@ DWORD web_page(const wchar_t *host, const wchar_t *path, char *page, size_t cap,
     if (c) HTTP(WinHttpCloseHandle)(c);
     if (s) HTTP(WinHttpCloseHandle)(s);
     return code;
-}
-
-// The value of an attribute in the tag that ends at `end`.
-static bool value(const char *tag, const char *end, const char *name, char *out, size_t cap) {
-    const char *p = strstr(tag, name);
-    size_t n = 0;
-    if (!p || p >= end) return false;
-    for (p += strlen(name); p < end && *p != '"' && n + 1 < cap; p++) out[n++] = *p;
-    out[n] = 0;
-    return true;
-}
-
-// Writes a line for each day: date, how many, and how strong the colour is, 0 to 4.
-static size_t days_of(const char *page, char *out, size_t cap) {
-    size_t n = 0;
-    const char *tips = page;
-    for (const char *p = page; (p = strstr(p, "data-date=\"")) != NULL; p++) {
-        const char *tag = p, *end = strchr(p, '>'), *tip;
-        char date[16], id[80], level[8], mark[100];
-        while (tag > page && *tag != '<') tag--;
-        if (!end || !value(tag, end, "data-date=\"", date, sizeof date) || !value(tag, end, "data-level=\"", level, sizeof level) || strlen(date) != 10) continue;
-        long count = 0;
-        if (value(tag, end, " id=\"", id, sizeof id)) {
-            snprintf(mark, sizeof mark, "for=\"%s\"", id);
-            // The hints are in the order of the days, so the search goes on where it was.
-            tip = strstr(tips, mark);
-            if (!tip) tip = strstr(page, mark);
-            if (tip) { tips = tip; tip = strchr(tip, '>'); }
-            if (tip) for (tip++; (*tip >= '0' && *tip <= '9') || *tip == ','; tip++) if (*tip != ',') count = count * 10 + (*tip - '0');
-        }
-        int k = snprintf(out + n, cap - n, "%s\t%ld\t%d\n", date, count, atoi(level));
-        if (k < 0 || (size_t)k >= cap - n) break;
-        n += (size_t)k;
-    }
-    return n;
-}
-
-static DWORD WINAPI ask(void *arg) {
-    wchar_t *name = arg;
-    const wchar_t *sample = _wgetenv(L"BLOODY_SMOOTH_TEST_HUB");
-    char *page = malloc(PAGE), *text = malloc(DAYS * 40);
-    size_t size = 0;
-    DWORD code = 0;
-    if (page && text) {
-        // A test has a page of its own and leaves GitHub alone.
-        if (sample) {
-            HANDLE f = CreateFileW(sample, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-            DWORD got = 0;
-            code = f == INVALID_HANDLE_VALUE ? 404 : 200;
-            if (code == 200) { ReadFile(f, page, PAGE - 1, &got, NULL); CloseHandle(f); size = got; }
-        } else {
-            wchar_t path[120];
-            swprintf(path, 120, L"/users/%ls/contributions", name);
-            code = web_page(L"github.com", path, page, PAGE, &size);
-        }
-        page[size] = 0;
-        int n = snprintf(text, DAYS * 40, "%lu\t%ls\n", (unsigned long)code, name);
-        if (code == 200) n += (int)days_of(page, text + n, DAYS * 40 - (size_t)n);
-        AcquireSRWLockExclusive(&lock);
-        free(news);
-        news = text; news_size = (size_t)n; text = NULL;
-        ReleaseSRWLockExclusive(&lock);
-    }
-    free(page); free(text); free(name);
-    InterlockedExchange(&asking, 0);
-    PostMessageW(layer_window(), MSG_FEED, 0, 0);
-    return 0;
-}
-
-// Reads the contributions of this user on a thread of its own. Returns 0 when that is not possible now.
-uint32_t sb_hub_ask(const uint8_t *s, size_t n) {
-    if (!n || n > 39) return 0;
-    for (size_t i = 0; i < n; i++) if (!((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= '0' && s[i] <= '9') || s[i] == '-')) return 0;
-    if (InterlockedExchange(&asking, 1)) return 0;
-    wchar_t *name = calloc(40, sizeof *name);
-    if (name) widen(s, n, name, 40);
-    HANDLE h = name ? CreateThread(NULL, 0, ask, name, 0, NULL) : NULL;
-    if (h) { CloseHandle(h); return 1; }
-    free(name);
-    InterlockedExchange(&asking, 0);
-    return 0;
-}
-
-// The answer of the server and the user, then a line for each day.
-uint64_t sb_hub_news(uint8_t *out, size_t cap) {
-    AcquireSRWLockExclusive(&lock);
-    size_t n = news_size <= cap ? news_size : 0;
-    if (n) memcpy(out, news, n);
-    free(news); news = NULL; news_size = 0;
-    ReleaseSRWLockExclusive(&lock);
-    return n;
 }
 
 // ---- Wallpaper ----

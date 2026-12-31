@@ -1,10 +1,9 @@
 /// `smooth.main` is the glass bar. `--files PATH` is a folder window in a process of its own, as in the original.
 namespace smooth
 
-/// Folders, load figures and starting programs: `native/win.c`.
+/// Load figures and starting programs: `native/win.c`.
 extern service Win {
     fn load() -> u32 = "sb_load";
-    fn list(path: [u8], mut out: [u8]) -> u64 = "sb_list";
     fn open(path: [u8]) = "sb_open";
     fn files_in(path: [u8]) = "sb_files_in";
     fn files(pc: u32) = "sb_files";
@@ -98,8 +97,6 @@ extern service Shell {
     fn power(what: u32) = "sb_power";
     fn clip_text(mut out: [u8]) -> u64 = "sb_clip_text";
     fn front(plays: u32, mut out: [u8]) -> u64 = "sb_front";
-    fn hub_ask(name: [u8]) -> u32 = "sb_hub_ask";
-    fn hub_news(mut out: [u8]) -> u64 = "sb_hub_news";
     fn update_ask(version: [u8]) -> u32 = "sb_update_ask";
     fn update_news(mut version: u32) -> u32 = "sb_update_news";
     fn update_quiet() -> u32 = "sb_update_quiet";
@@ -184,10 +181,8 @@ extern service Files {
     /// How many operations came to their end since the last time, and the name of what the last one made.
     fn finished() -> u32 = "sb_finished";
     fn made(mut out: [u8]) -> u64 = "sb_made";
-    /// ZIP archives: whether a path goes through one, working on one, copies of what is in one, and what went wrong: `native/zip.c`.
-    fn zip_in(path: [u8]) -> u32 = "sb_zip_in";
+    /// ZIP archives: working on one as `zip.blood` says, and what went wrong: `native/zip.c`.
     fn zip_do(what: u32, paths: [u8]) -> u32 = "sb_zip_do";
-    fn zip_out(paths: [u8], mut out: [u8]) -> u64 = "sb_zip_out";
     fn zip_said() -> u32 = "sb_zip_said";
     /// The sizes of folders (0), and what is further down with a text in its name (1): `native/find.c`.
     fn find(what: u32, dir: [u8], text: [u8]) = "sb_find";
@@ -449,7 +444,7 @@ pub fn speak(all: Vec<Said>) needs { Layer } {
 pub fn asked_folder(text: str) -> str { text.replace("\"", "\\") }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, smooth.Win, smooth.Layer, smooth.Files, smooth.Shell, smooth.Tasks } {
+    provide { std.sys.Host, smooth.Win, smooth.Layer, smooth.Files, smooth.Shell, smooth.Tasks, smooth.disk.Disk, smooth.zip.Desk } {
         let a = std.os.args()
         if a.len() >= 2 && a[0] == "--files" { smooth.folder.run(asked_folder(a[1])) } else if a.len() >= 4 && a[0] == "--play" { let _ = smooth.Files.play_run(); 0 } else if a.len() >= 1 && a[0] == "--tasks" { smooth.tasks.run() } else if a.len() >= 4 && a[0] == "--tone" { smooth.Shell.tone_run(); 0 } else if a.len() >= 1 && a[0] == "--version" { smooth.Shell.update_say(std.bytes.of_str(smooth.bar.VERSION)); 0 } else if a.len() >= 3 && a[0] == "--swap" { smooth.Shell.update_swap(std.bytes.of_str("${a[1]} ${a[2]}")); 0 } else if a.len() >= 1 && a[0] == "--quit" { smooth.Shell.quit_other(); 0 } else if a.len() >= 2 && (a[0] == "--guard" || a[0] == "--guards") { smooth.Shell.guard(std.bytes.of_str(a[1]), if a[0] == "--guards" { 1 } else { 0 }); 0 } else if a.len() >= 1 && a[0] == "--restore" { smooth.Shell.restore(); 0 } else {
             if a.len() >= 1 && a[0] == "--try" { smooth.Shell.try_out() }

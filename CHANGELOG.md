@@ -1,5 +1,13 @@
 # Changes
 
+## 0.34.0
+
+- Changed: lists of folders, the search in them, folder sizes, ZIP archives, the page of GitHub and the check for updates are now written in Blood instead of C. This is the second step of moving the program to Blood.
+- Faster: packing and unpacking ZIP archives, and searching a folder with all that is in it.
+- Fixed: copying in another program could fail now and then, because the bar read the clipboard too early.
+- Fixed: old copies out of an archive were not deleted when their paths had more than 260 letters.
+- Fixed: a name in an archive with a hidden end was shown without that end.
+
 ## 0.33.0
 
 - Changed: translated texts, the weather and calendars are now written in Blood instead of C. They do the same as before. This is the first of several steps to move the program to Blood.

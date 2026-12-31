@@ -160,7 +160,7 @@ pub fn day_title(day: i32, today: i32) -> str {
 
 // ---- GitHub ----
 
-/// Reads the lines of `sb_hub_news`: the answer and the user, then date, contributions and colour of each day.
+/// Reads the lines of `fetched.blood`: the answer and the user, then date, contributions and colour of each day.
 pub fn read_hub(mut f: Feed, text: str) {
     let all = text.lines()
     if all.is_empty() { return }
@@ -212,7 +212,8 @@ fn ask_hub(mut s: State) needs { smooth.Shell } {
     let name: str = s.prefs.hub.trim().clone()
     if !smooth.prefs.on(s.prefs, smooth.prefs.HUB) || name.is_empty() || s.sets.typing >= 0 { return }
     if name == s.feed.asked && s.ticks < s.feed.due { return }
-    if smooth.Shell.hub_ask(std.bytes.of_str(name)) == 0 && name == s.feed.asked { return }
+    let page = smooth.hub.page_of(name)
+    if (page.is_empty() || smooth.Shell.fetch(smooth.fetched.HUB, std.bytes.of_str(name), std.bytes.of_str(page)) == 0) && name == s.feed.asked { return }
     s.feed.asked = name
     s.feed.due = s.ticks + 900
 }
@@ -221,10 +222,9 @@ fn feed_news(mut s: State) needs { smooth.Shell, smooth.Layer } {
     update_news(mut s)
     sky_news(mut s)
     cal_news(mut s)
-    let buf = Vec.filled<u8>(20000, 0u8)
-    let n = smooth.Shell.hub_news(mut buf.items.slice_mut(0, 20000))
-    if n == 0 { return }
-    read_hub(mut s.feed, text_of(buf, n))
+    let page = fetched(smooth.fetched.HUB)
+    if page.is_empty() { return }
+    read_hub(mut s.feed, page)
     // After a failure it asks again sooner.
     if s.feed.answer != 200 { s.feed.due = s.ticks + 150 }
     arrange(mut s)

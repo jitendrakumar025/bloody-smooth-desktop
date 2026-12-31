@@ -1,4 +1,4 @@
-// A one-pass folder listing, load figures, the clock, and starting programs.
+// Load figures, the clock, and starting programs.
 #include <windows.h>
 #include <shellapi.h>
 #include <stdint.h>
@@ -36,36 +36,6 @@ uint64_t sb_clock(uint32_t how, uint8_t *out, size_t cap) {
     return (uint64_t)WideCharToMultiByte(CP_UTF8, 0, b, n, (char *)out, (int)cap, NULL, NULL);
 }
 
-// Writes one line for a list of files at `at`: D or F, size in bytes, a number that orders by date, the date to show, and
-// the name, split by tabs. Returns where the next line goes. When that is more than cap, nothing was written.
-size_t list_line(uint8_t *out, size_t at, size_t cap, bool dir, uint64_t size, FILETIME local, const wchar_t *name) {
-    static const char *months[] = { /* word */ "Jan@short", /* word */ "Feb@short", /* word */ "Mar@short", /* word */ "Apr@short", /* word */ "May@short", /* word */ "Jun@short", /* word */ "Jul@short", /* word */ "Aug@short", /* word */ "Sep@short", /* word */ "Oct@short", /* word */ "Nov@short", /* word */ "Dec@short" };
-    size_t n = wcslen(name);
-    if (at + n * 3 + 150 > cap) return at + n * 3 + 150;
-    SYSTEMTIME now, s;
-    FILETIME fnow;
-    GetLocalTime(&now);
-    SystemTimeToFileTime(&now, &fnow);
-    if (!FileTimeToSystemTime(&local, &s)) FileTimeToSystemTime(&(FILETIME){ 0 }, &s);
-    uint64_t today = ft(fnow) / 864000000000ull, d = ft(local) / 864000000000ull;
-    char date[90];
-    if (d == today || d + 1 == today) snprintf(date, sizeof date, "\016%s\017, %02d:%02d", d == today ? "Today" : "Yesterday", s.wHour, s.wMinute);
-    else snprintf(date, sizeof date, "\016{0} {1} {2}\020%d\020\016%s\017\020%d\017, %02d:%02d", s.wDay, months[(s.wMonth + 11) % 12], s.wYear, s.wHour, s.wMinute);
-    at += (size_t)snprintf((char *)out + at, cap - at, "%c\t%llu\t%llu\t%s\t", dir ? 'D' : 'F', (unsigned long long)size, (unsigned long long)ft(local), date);
-    if (n) at += (size_t)WideCharToMultiByte(CP_UTF8, 0, name, (int)n, (char *)out + at, (int)(cap - at), NULL, NULL);
-    out[at++] = '\n';
-    return at;
-}
-
-uint64_t zip_list(const wchar_t *path, uint8_t *out, size_t cap);
-
-// Whether files are listed that Windows hides (1), and also those that it protects (2).
-static uint32_t unhidden;
-void sb_unhide(uint32_t which) { unhidden = which; }
-bool list_shows(DWORD attributes) {
-    return !(attributes & FILE_ATTRIBUTE_HIDDEN) || ((unhidden & 1) && (!(attributes & FILE_ATTRIBUTE_SYSTEM) || (unhidden & 2)));
-}
-
 // The day it is, counted from 1601, the first of this month, the first of the last month, and the first of this year.
 void sb_days(int32_t *out, size_t n) {
     SYSTEMTIME s;
@@ -77,40 +47,6 @@ void sb_days(int32_t *out, size_t n) {
         if (i == 3) d.wMonth = 1;
         out[i] = SystemTimeToFileTime(&d, &f) ? (int32_t)(ft(f) / 864000000000ull) : 0;
     }
-}
-
-// Lists a folder in one pass. Returns the bytes the whole list needs, or 0 if the folder cannot be read. If that is more than cap, the list is
-// not complete and the caller asks again with more room.
-uint64_t list_folder(const wchar_t *dir, uint8_t *out, size_t cap) {
-    wchar_t p[1032];
-    size_t k = wcslen(dir);
-    if (k > 1024) return 0;
-    wcscpy(p, dir);
-    wcscpy(p + k, k && p[k - 1] == L'\\' ? L"*" : L"\\*");
-    WIN32_FIND_DATAW f;
-    HANDLE h = FindFirstFileExW(p, FindExInfoBasic, &f, FindExSearchNameMatch, NULL, FIND_FIRST_EX_LARGE_FETCH);
-    if (h == INVALID_HANDLE_VALUE) return 0;
-    size_t at = 0;
-    out[at++] = '\n'; // so that an empty folder differs from one that cannot be read
-    do {
-        if (!wcscmp(f.cFileName, L".") || !wcscmp(f.cFileName, L"..") || !list_shows(f.dwFileAttributes)) continue;
-        FILETIME l;
-        size_t line = at;
-        FileTimeToLocalFileTime(&f.ftLastWriteTime, &l);
-        at = list_line(out, at, cap, f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY, ((uint64_t)f.nFileSizeHigh << 32) | f.nFileSizeLow, l, f.cFileName);
-        // A small letter for what is hidden.
-        if ((f.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN) && at <= cap) out[line] |= 32;
-    } while (FindNextFileW(h, &f));
-    FindClose(h);
-    return at;
-}
-// The same for a path as text, which can also lead into a ZIP archive.
-uint64_t sb_list(const uint8_t *path, size_t n, uint8_t *out, size_t cap) {
-    wchar_t p[1024];
-    if (n > 1000) return 0;
-    widen(path, n, p, 1000);
-    uint64_t all = list_folder(p, out, cap);
-    return all ? all : zip_list(p, out, cap);
 }
 
 // Opens a file with the program Windows has for it.

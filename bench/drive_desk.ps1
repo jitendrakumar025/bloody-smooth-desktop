@@ -42,7 +42,9 @@ function Icon($name) {
 }
 function Shot($name) { Rest 150; $q = New-Object U+R; [void][U]::GetWindowRect($h, [ref]$q); $b = New-Object System.Drawing.Bitmap ($q.Rt - $q.L), ($q.B - $q.T); [System.Drawing.Graphics]::FromImage($b).CopyFromScreen($q.L, $q.T, 0, 0, $b.Size); $b.Save("$Dir\$name.png") }
 function Asked { if (Test-Path "$Work\admin.txt") { @(Get-Content "$Work\admin.txt" -Encoding UTF8) } else { @() } }
-function Put-Files($all, $cut) { $l = New-Object System.Collections.Specialized.StringCollection; foreach ($f in $all) { [void]$l.Add($f) }; $d = New-Object System.Windows.Forms.DataObject; $d.SetFileDropList($l); if ($cut) { $d.SetData('Preferred DropEffect', (New-Object IO.MemoryStream (, [byte[]](2, 0, 0, 0)))) }; [Windows.Forms.Clipboard]::SetDataObject($d, $true); Rest 200 }
+# Up to 0.33.0 a running bar asks for what is copied while the clipboard is still being filled, so this answers between the tries.
+function Put-Data($d) { for ($i = 0; ; $i++) { try { [Windows.Forms.Clipboard]::SetDataObject($d, $true, 0, 0); return } catch { if ($i -eq 30) { throw }; [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 } } }
+function Put-Files($all, $cut) { $l = New-Object System.Collections.Specialized.StringCollection; foreach ($f in $all) { [void]$l.Add($f) }; $d = New-Object System.Windows.Forms.DataObject; $d.SetFileDropList($l); if ($cut) { $d.SetData('Preferred DropEffect', (New-Object IO.MemoryStream (, [byte[]](2, 0, 0, 0)))) }; Put-Data $d; Rest 200 }
 # The visible windows of a program, with their place, for finding out what went wrong.
 function Windows-Of($id) { $w = $zero; while (($w = [U]::FindWindowEx($zero, $w, $none, $none)) -ne $zero) { $o = 0; [void][U]::GetWindowThreadProcessId($w, [ref]$o); if ($o -eq $id -and [U]::IsWindowVisible($w)) { $c = New-Object Text.StringBuilder 80; [void][U]::GetClassName($w, $c, 80); $s = New-Object Text.StringBuilder 100; [void][U]::GetWindowText($w, $s, 100); $q = New-Object U+R; [void][U]::GetWindowRect($w, [ref]$q); "window $c '$s' $($q.L),$($q.T) to $($q.Rt),$($q.B)" } } }
 # Windows of ours that this test opened, folder windows for example.
@@ -116,6 +118,6 @@ try {
   if ($Part -eq 'window' -and $win -and $h -ne $zero) { $win.Quit(); Rest 700 }
   foreach ($i in InBin) { $r = $i.Path; Remove-Item -LiteralPath $r, (Join-Path (Split-Path $r) ('$I' + (Split-Path $r -Leaf).Substring(2))) -Recurse -Force }
   Remove-Item $Work -Recurse -Force
-  if ($text) { [Windows.Forms.Clipboard]::SetText($text) } else { [Windows.Forms.Clipboard]::Clear() }
+  if ($text) { Put-Data $text } else { [Windows.Forms.Clipboard]::Clear() }
 }
 "$script:bad failed"

@@ -1,0 +1,25 @@
+namespace smooth.release
+
+const SUM: str = "00112233445566778899aabbccddeeff00112233445566778899AABBCCDDEEFF"
+
+fn page(tag: str, name: str, size: str, digest: str, url: str) -> str {
+    "{\"tag_name\":\"${tag}\",\"draft\":false,\"assets\":[{\"name\":\"source.zip\",\"size\":1},{\"id\":7,\"name\":\"${name}\",\"size\":${size},\"digest\":${digest},\"browser_download_url\":\"${url}\"}],\"body\":\"\\\"tag_name\\\": \\\"v9.9.9\\\"\"}"
+}
+fn says(text: str) -> u32 { let (is, _) = read(text, 34000, 36000); is }
+
+test "versions are numbers" {
+    assert number("0.30.1") == 30001 && number("v1.2.3") == 1002003 && number("") == 0 && number("1.2") == 0 && number("1.2.3-x") == 0 && number("1.2.1000") == 0 && number("vv1.2.3") == 0
+}
+test "only a newer file of this repository with its checksum is loaded" {
+    let digest = "\"sha256:${SUM}\""
+    let url = "${PLACE}v0.35.0/${NAME}"
+    let (is, r) = read(page("v0.35.0", NAME, "2700000", digest, url), 34000, 0)
+    assert is == LOAD && r.version == 35000 && r.size == 2700000 && r.sum[1] == 0x11 && r.sum[31] == 0xFF && r.path == "/jitendrakumar025/bloody-smooth-desktop/releases/download/v0.35.0/bloody-smooth.exe"
+    assert says(page("v0.34.0", NAME, "2700000", digest, url)) == NEWEST && says(page("v0.35.0", "other.exe", "2700000", digest, url)) == NEWEST
+    assert says(page("v0.36.0", NAME, "2700000", digest, url)) == FAILED && says(page("latest", NAME, "2700000", digest, url)) == NO_ANSWER
+    assert says(page("v0.35.0", NAME, "100", digest, url)) == WRONG && says(page("v0.35.0", NAME, "99999999999", digest, url)) == WRONG
+    assert says(page("v0.35.0", NAME, "2700000", "null", url)) == WRONG && says(page("v0.35.0", NAME, "2700000", "\"sha256:zz\"", url)) == WRONG
+    assert says(page("v0.35.0", NAME, "2700000", digest, "https://example.com/bloody-smooth.exe")) == WRONG
+    assert says(page("v0.35.0", NAME, "2700000", digest, "${PLACE}../../../x.exe")) == WRONG
+    assert says("") == NO_ANSWER && says("{}") == NO_ANSWER && says("<html>") == NO_ANSWER
+}

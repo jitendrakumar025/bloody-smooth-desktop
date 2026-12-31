@@ -8,7 +8,9 @@ HWND layer_window(void) { return NULL; }
 static HANDLE watching = INVALID_HANDLE_VALUE;
 HANDLE layer_watching(const wchar_t *dir) { return FindFirstChangeNotificationW(dir, FALSE, FILE_NOTIFY_CHANGE_FILE_NAME); }
 void layer_watch(HANDLE w) { watching = w; }
-uint64_t list_folder(const wchar_t *dir, uint8_t *out, size_t cap) {
+DWORD disk_trouble(void) { return GetLastError(); }
+uint64_t sb_disk_list(const uint8_t *path, size_t n, uint8_t *out, size_t cap) {
+    wchar_t dir[1000] = { 0 }; MultiByteToWideChar(CP_UTF8, 0, (const char *)path, (int)n, dir, 999);
     wchar_t p[1100]; WIN32_FIND_DATAW f; size_t at = 0;
     swprintf(p, 1100, L"%ls\\*", dir);
     HANDLE h = FindFirstFileW(p, &f);

@@ -1,0 +1,262 @@
+/// Unpacks what Deflate has packed, piece by piece, so that a file of any size needs no more than a little memory.
+/// What is in an archive comes from somebody else: whatever is wrong in it ends the work, and nothing worse.
+namespace smooth.inflate
+
+const PIECE: u64 = 65536
+const WINDOW: u64 = 65536
+const LAST: u64 = 65535
+
+/// The packed bytes of one file: `left` of them from `at` on are not read yet.
+struct In { f: u64, at: u64, left: u64, buf: Vec<u8>, pos: u64, len: u64, bits: u64, n: u64, bad: bool }
+
+/// What comes out: the last 64 KB, of which `at` are not written yet, and how much it was and may be.
+struct Out { f: u64, win: Vec<u8>, at: u64, total: u64, most: u64, crc: u32, bad: bool, unwritten: bool, stopped: bool }
+
+/// Codes of Huffman: how many there are of each length, their symbols in order, and the short ones by their bits, with
+/// the length above the symbol.
+struct Codes { count: [u32; 16], symbol: [u16; 320], quick: [u16; 1024] }
+
+const LEN_BASE: [u32; 29] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
+const LEN_MORE: [u32; 29] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
+const FAR_BASE: [u32; 32] = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577, 32769, 49153]
+const FAR_MORE: [u32; 32] = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14]
+const LEN_ORDER: [u64; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+
+fn fill(mut in: In) -> bool needs { smooth.disk.Disk } {
+    if in.left == 0 { return false }
+    let n = std.num.min(in.left, PIECE)
+    in.pos = 0
+    in.len = 0
+    if smooth.disk.Disk.read(in.f, in.at, mut in.buf.items.slice_mut(0, n)) != n.to_i64() { in.bad = true; in.left = 0; return false }
+    in.len = n
+    in.at += n
+    in.left -= n
+    true
+}
+
+/// Gets at least 48 bits when there are as many left.
+@inline
+fn more(mut in: In) needs { smooth.disk.Disk } {
+    if in.n >= 48 { return }
+    if in.pos + 8 <= in.len {
+        in.bits |= std.bytes.load_u64_le(in.buf.view_of(), in.pos) << in.n
+        let k = (63 - in.n) >> 3
+        in.pos += k
+        in.n += k << 3
+        return
+    }
+    slowly(mut in)
+}
+@cold
+fn slowly(mut in: In) needs { smooth.disk.Disk } {
+    // A whole word may have left bits above the ones that count.
+    in.bits &= (1u64 << in.n) - 1
+    while in.n < 48 {
+        if in.pos == in.len && !fill(mut in) { return }
+        in.bits |= in.buf[in.pos].to_u64() << in.n
+        in.pos += 1
+        in.n += 8
+    }
+}
+
+/// Takes bits that `more` has got, 16 at most.
+@inline
+fn take(mut in: In, n: u32) -> u32 {
+    let k = n.to_u64()
+    if k > in.n { in.bad = true; return 0 }
+    let v = in.bits & ((1u64 << k) - 1)
+    in.bits >>= k
+    in.n -= k
+    v.to_u32()
+}
+fn bits(mut in: In, n: u32) -> u32 needs { smooth.disk.Disk } { more(mut in); take(mut in, n) }
+
+fn flush(mut o: Out) needs { smooth.disk.Disk, smooth.zip.Desk } {
+    if o.at == 0 { return }
+    o.crc = std.hash.crc32_from(o.crc, o.win.view_of()[0..o.at])
+    if smooth.disk.Disk.write(o.f, o.total - o.at, o.win.view_of()[0..o.at]) == 0 { o.bad = true; o.unwritten = true }
+    if smooth.zip.Desk.more(o.at) != 0 { o.bad = true; o.stopped = true }
+    o.at = 0
+}
+
+@inline
+fn put(mut o: Out, b: u8) needs { smooth.disk.Disk, smooth.zip.Desk } {
+    // An archive must not give more than it says it has.
+    if o.total >= o.most { o.bad = true; return }
+    o.win[o.at] = b
+    o.at += 1
+    o.total += 1
+    if o.at == WINDOW { flush(mut o) }
+}
+
+/// Repeats `n` bytes from `away` before here. The window goes round, so they may be at its end.
+fn repeat_from(mut o: Out, away: u64, n: u64) needs { smooth.disk.Disk, smooth.zip.Desk } {
+    if n <= o.most - o.total && o.at + n < WINDOW && away <= o.at {
+        let from = o.at - away
+        if away >= n { o.win.copy_within(o.at, from, n) } else { for i in 0..n { o.win[o.at + i] = o.win[from + i] } }
+        o.at += n
+        o.total += n
+        return
+    }
+    for _ in 0..n { if o.bad { return }; put(mut o, o.win[(o.at + WINDOW - away) & LAST]) }
+}
+
+/// Codes from the length of each symbol. False when they are too many for their lengths.
+fn codes(mut c: Codes, len: [u8]) -> bool {
+    c.count = [0; 16]
+    c.quick = [0; 1024]
+    let at: [u32; 16] = [0; 16]
+    for l in len { c.count[(l & 15).to_u64()] += 1 }
+    c.count[0] = 0
+    let left: i32 = 1
+    for i in 1u64..16 { left = left * 2 - c.count[i].to_i32(); if left < 0 { return false } }
+    for i in 1u64..15 { at[i + 1] = at[i] + c.count[i] }
+    for i in 0..len.len { let l = (len[i] & 15).to_u64(); if l != 0 { c.symbol[at[l].to_u64()] = i.to_u16(); at[l] += 1 } }
+    let code: u32 = 0
+    let k: u64 = 0
+    for l in 1u32..11 {
+        for _ in 0..c.count[l.to_u64()] {
+            let turned: u32 = 0
+            for b in 0..l { turned |= (code >> b & 1) << (l - 1 - b) }
+            let v = turned.to_u64()
+            let entry = (l << 9).to_u16() | c.symbol[k]
+            while v < 1024 { c.quick[v] = entry; v += 1u64 << l }
+            code += 1
+            k += 1
+        }
+        code <<= 1
+    }
+    true
+}
+
+/// The next symbol, or 999 when there is none.
+@inline
+fn symbol(mut in: In, c: Codes) -> u32 {
+    let q = c.quick[in.bits & 1023].to_u32()
+    if q == 0 { return long_symbol(mut in, c) }
+    let l = (q >> 9).to_u64()
+    if l > in.n { in.bad = true; return 999 }
+    in.bits >>= l
+    in.n -= l
+    q & 511
+}
+fn long_symbol(mut in: In, c: Codes) -> u32 {
+    let code: i32 = 0
+    let first: i32 = 0
+    let index: i32 = 0
+    for l in 1u64..16 {
+        if l > in.n { break }
+        code |= (in.bits >> (l - 1) & 1).to_i32()
+        let k = c.count[l].to_i32()
+        if code - k < first {
+            in.bits >>= l
+            in.n -= l
+            return c.symbol[(index + code - first).to_u64()].to_u32()
+        }
+        index += k
+        first = (first + k) << 1
+        code <<= 1
+    }
+    in.bad = true
+    999
+}
+
+/// A block that is not packed.
+fn plain(mut in: In, mut o: Out) needs { smooth.disk.Disk, smooth.zip.Desk } {
+    let _ = take(mut in, (in.n & 7).to_u32())
+    let n = bits(mut in, 16)
+    let not = bits(mut in, 16)
+    if in.bad || n ^ not != 0xFFFF { in.bad = true; return }
+    while n > 0 && !in.bad && !o.bad { put(mut o, bits(mut in, 8).to_u8()); n -= 1 }
+}
+
+/// Reads how long the codes of a block are.
+fn tables(mut in: In, mut lit: Codes, mut far: Codes) -> bool needs { smooth.disk.Disk } {
+    let nl = bits(mut in, 5).to_u64() + 257
+    let nd = bits(mut in, 5).to_u64() + 1
+    let nc = bits(mut in, 4).to_u64() + 4
+    let small: [u8; 19] = [0; 19]
+    for i in 0..nc { small[LEN_ORDER[i]] = bits(mut in, 3).to_u8() }
+    if in.bad || !codes(mut lit, small) { return false }
+    let len: [u8; 320] = [0; 320]
+    let i: u64 = 0
+    while i < nl + nd {
+        more(mut in)
+        let s = symbol(mut in, lit)
+        if s > 18 { return false }
+        let what = s.to_u8()
+        let times: u64 = 1
+        if s == 16 { if i == 0 { return false }; what = len[i - 1]; times = 3 + take(mut in, 2).to_u64() }
+        else if s == 17 { what = 0; times = 3 + take(mut in, 3).to_u64() }
+        else if s == 18 { what = 0; times = 11 + take(mut in, 7).to_u64() }
+        if in.bad || i + times > nl + nd { return false }
+        for k in i..i + times { len[k] = what }
+        i += times
+    }
+    codes(mut lit, len[0..nl]) && codes(mut far, len[nl..nl + nd])
+}
+
+/// `wide` is Deflate64, which Explorer uses for large files.
+fn unpack(mut in: In, mut o: Out, wide: bool) needs { smooth.disk.Disk, smooth.zip.Desk } {
+    let lit = Codes { count: [0; 16], symbol: [0; 320], quick: [0; 1024] }
+    let far = Codes { count: [0; 16], symbol: [0; 320], quick: [0; 1024] }
+    let last = false
+    while !last && !in.bad && !o.bad {
+        last = bits(mut in, 1) == 1
+        let kind = bits(mut in, 2)
+        if in.bad { return }
+        if kind == 0 { plain(mut in, mut o); continue }
+        if kind == 1 {
+            let len: [u8; 320] = [8; 320]
+            for i in 144u64..256 { len[i] = 9 }
+            for i in 256u64..280 { len[i] = 7 }
+            for i in 288u64..320 { len[i] = 5 }
+            let _ = codes(mut lit, len[0..288])
+            let _ = codes(mut far, len[288..320])
+        } else if kind == 3 || !tables(mut in, mut lit, mut far) { in.bad = true; return }
+        while !in.bad && !o.bad {
+            more(mut in)
+            let s = symbol(mut in, lit)
+            // Three single bytes fit into what was got at once.
+            if s < 256 {
+                put(mut o, s.to_u8())
+                s = symbol(mut in, lit)
+                if s < 256 { put(mut o, s.to_u8()); s = symbol(mut in, lit); if s < 256 { put(mut o, s.to_u8()); continue } }
+                if !in.bad { more(mut in) }
+            }
+            if s == 256 || in.bad { break }
+            let k = (s - 257).to_u64()
+            if k > 28 { in.bad = true; break }
+            let n = if wide && k == 28 { 3 + take(mut in, 16) } else { LEN_BASE[k] + take(mut in, LEN_MORE[k]) }
+            more(mut in)
+            let d = symbol(mut in, far).to_u64()
+            if in.bad || d >= if wide { 32 } else { 30 } { in.bad = true; break }
+            let away = (FAR_BASE[d] + take(mut in, FAR_MORE[d])).to_u64()
+            if in.bad || away > o.total || away > WINDOW { in.bad = true; break }
+            repeat_from(mut o, away, n.to_u64())
+        }
+    }
+}
+
+pub const FINE: u32 = 0
+pub const DAMAGED: u32 = 3
+pub const WRITING: u32 = 4
+pub const STOPPED: u32 = 5
+
+/// Unpacks one file of an archive: `packed` bytes at `at` in `f`, to the new file `to`, which must become `size` bytes with this checksum.
+/// The method is 0, 8 or 9.
+pub fn one(f: u64, at: u64, packed: u64, method: u32, to: u64, size: u64, crc: u32) -> u32 needs { smooth.disk.Disk, smooth.zip.Desk } {
+    let in = In { f: f, at: at, left: packed, buf: Vec.filled<u8>(PIECE, 0u8), pos: 0, len: 0, bits: 0, n: 0, bad: false }
+    let o = Out { f: to, win: Vec.filled<u8>(WINDOW, 0u8), at: 0, total: 0, most: size, crc: 0, bad: false, unwritten: false, stopped: false }
+    if method != 0 { unpack(mut in, mut o, method == 9) } else if packed != size { in.bad = true } else {
+        // As it is, a piece at a time.
+        while !o.bad && !in.bad && fill(mut in) {
+            o.win.copy_from_slice(0, in.buf.view_of(), 0, in.len)
+            o.at = in.len
+            o.total += in.len
+            flush(mut o)
+        }
+    }
+    flush(mut o)
+    if o.stopped { STOPPED } else if o.unwritten { WRITING } else if in.bad || o.bad || o.total != size || o.crc != crc { DAMAGED } else { FINE }
+}

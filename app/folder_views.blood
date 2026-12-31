@@ -220,7 +220,7 @@ fn keep_views(s: State) needs { smooth.Shell } { smooth.Shell.remember(5, std.by
 
 fn unhide(s: State) needs { smooth.Win } { smooth.Win.unhide(if !s.manner.hidden { 0 } else if s.manner.protected { 3 } else { 1 }) }
 
-fn set_view(mut s: State, view: i32) needs { smooth.Layer, smooth.Shell, smooth.Files } {
+fn set_view(mut s: State, view: i32) needs { smooth.Layer, smooth.Shell, smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
     if path(s).is_empty() || netted(s) || view == s.view { return }
     // Another window may have written something since this one read it.
     let kept: Vec<Shown> = []
@@ -257,7 +257,7 @@ const ALL_OF_IT: i32 = 0
 const ORDER: i32 = 1
 const LOOKS: i32 = 2
 /// The menu of all that, or only of the order, or only of the views.
-fn view_menu(mut s: State, x: i32, y: i32, part: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell } {
+fn view_menu(mut s: State, x: i32, y: i32, part: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell, smooth.disk.Disk, smooth.zip.Desk } {
     if path(s).is_empty() || netted(s) { return }
     let m = s.manner.clone()
     let text: Vec<str> = ["${on(s.view == EXTRA)}${smooth.t("Extra large icons")}\t${smooth.keys("Ctrl+Shift+1")}", "${on(s.view == LARGE)}${smooth.t("Large icons")}\t${smooth.keys("Ctrl+Shift+2")}", "${on(s.view == MEDIUM)}${smooth.t("Medium icons")}\t${smooth.keys("Ctrl+Shift+3")}"

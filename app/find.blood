@@ -1,0 +1,165 @@
+/// How large folders are, and what is further down in one with a part in its name. This takes longer than a moment, so
+/// `native/find.c` calls it on threads of their own, and each stops when something else is asked for.
+namespace smooth.find
+
+extern service Finder {
+    /// Whether nobody wants to know this any more.
+    fn over(what: u32, turn: u32) -> u32 = "sb_find_over";
+    fn tell(what: u32, turn: u32, line: [u8]) = "sb_find_tell";
+}
+
+const SIZES: u32 = 0
+const DEEPEST: u32 = 200
+const MOST: u32 = 5000
+
+/// The way so far, what a folder is read into, and what is looked for, in capitals.
+struct Walk { what: u32, turn: u32, path: std.bytes.Bytes, buf: Vec<u8>, begin: u64, text: std.bytes.Bytes, big: std.bytes.Bytes, found: u32 = 0, unhidden: u32, dates: smooth.disk.Dates }
+
+fn over(w: Walk) -> bool needs { Finder } { Finder.over(w.what, w.turn) != 0 }
+
+fn add(mut w: Walk, name: [u8]) {
+    if w.path.len() > 0 && w.path.view_of()[w.path.len() - 1] != '\\' { w.path.push_byte('\\') }
+    w.path.push_bytes(name)
+}
+
+/// In capitals, letter by letter.
+fn capitals(mut out: std.bytes.Bytes, s: [u8]) {
+    out.clear()
+    let i: u64 = 0
+    while i < s.len {
+        let b = s[i]
+        if b < 128 { out.push_byte(if b >= 'a' && b <= 'z' { b - 32 } else { b }); i += 1; continue }
+        let (c, next) = smooth.zip.fold_far(s, i)
+        out.push_u32_le(c)
+        i = next
+    }
+}
+/// Whether the text is in this name.
+fn has(mut w: Walk, name: [u8]) -> bool {
+    capitals(mut w.big, name)
+    let b: [u8] = w.big.view_of()
+    b.find(0, b.len, w.text.view_of()) < b.len
+}
+
+// A folder is read to its end and closed before any other in it is gone into, because Windows does not move or delete a
+// folder while something further down in it is open. The names that are left to go into have a 0 behind them.
+
+fn weigh(mut w: Walk, deep: u32) -> u64 needs { smooth.disk.Disk, Finder } {
+    let walk: u64 = if deep < DEEPEST { smooth.disk.Disk.enter(w.path.view_of()) } else { 0 }
+    if walk == 0 { return 0 }
+    let all: u64 = 0
+    let deeper = std.bytes.Bytes.new()
+    while !over(w) {
+        let n = smooth.disk.Disk.next(walk, mut w.buf.items.slice_mut(0, smooth.disk.PIECE))
+        if n == 0 { break }
+        let b: [u8] = w.buf.view_of()
+        let at: u64 = 0
+        while at < n {
+            let t = smooth.disk.thing(b, at)
+            at = t.to
+            if !smooth.disk.is_dir(t) { all = all.saturating_add(t.size) } else if smooth.disk.goes_deeper(t) { deeper.push_bytes(b[t.from..t.to]); deeper.push_byte(0) }
+        }
+    }
+    smooth.disk.Disk.leave(walk)
+    let here = w.path.len()
+    let d: [u8] = deeper.view_of()
+    let at: u64 = 0
+    while at < d.len && !over(w) {
+        let end = d.find_byte(at, d.len, 0)
+        add(mut w, d[at..end])
+        all = all.saturating_add(weigh(mut w, deep + 1))
+        w.path.truncate(here)
+        at = end + 1
+    }
+    all
+}
+
+fn seek(mut w: Walk, deep: u32) needs { smooth.disk.Disk, Finder } {
+    let walk: u64 = if deep < DEEPEST { smooth.disk.Disk.enter(w.path.view_of()) } else { 0 }
+    if walk == 0 { return }
+    let here = w.path.len()
+    let deeper = std.bytes.Bytes.new()
+    let line = std.bytes.Bytes.new()
+    while !over(w) && w.found < MOST {
+        let n = smooth.disk.Disk.next(walk, mut w.buf.items.slice_mut(0, smooth.disk.PIECE))
+        if n == 0 { break }
+        let at: u64 = 0
+        while at < n {
+            let t = smooth.disk.thing(w.buf.view_of(), at)
+            at = t.to
+            // What is hidden is only found when it is in the list too.
+            if !smooth.disk.shows(t.attributes, w.unhidden) { continue }
+            let name = w.buf.view_of()[t.from..t.to].to_vec()
+            // The window knows by itself what is right in its folder.
+            if deep > 0 && w.found < MOST && has(mut w, name) {
+                add(mut w, name)
+                line.clear()
+                smooth.disk.line(mut line, w.dates, if smooth.disk.is_dir(t) { 'D' } else { 'F' }, if smooth.disk.is_dir(t) { 0 } else { t.size }, t.time, w.path.view_of()[w.begin..w.path.len()])
+                Finder.tell(w.what, w.turn, line.view_of())
+                w.path.truncate(here)
+                w.found += 1
+            }
+            if smooth.disk.goes_deeper(t) { deeper.push_bytes(name); deeper.push_byte(0) }
+        }
+    }
+    smooth.disk.Disk.leave(walk)
+    let d: [u8] = deeper.view_of()
+    let at: u64 = 0
+    while at < d.len && !over(w) && w.found < MOST {
+        let end = d.find_byte(at, d.len, 0)
+        add(mut w, d[at..end])
+        seek(mut w, deep + 1)
+        w.path.truncate(here)
+        at = end + 1
+    }
+}
+
+/// The same in an archive.
+fn seek_packed(mut w: Walk, path: str) needs { smooth.disk.Disk, Finder } {
+    let (file, dir) = smooth.zip.split(path) ?? return
+    let z = smooth.zip.load(file)
+    let line = std.bytes.Bytes.new()
+    for it in z.all {
+        if w.found >= MOST || over(w) { return }
+        let name: [u8] = it.name
+        let from = smooth.zip.below(name, dir) ?? continue
+        let slash = name.rfind_byte('\\') ?? continue
+        if slash < from || !has(mut w, name[slash + 1..name.len]) { continue }
+        line.clear()
+        smooth.disk.line(mut line, w.dates, if it.dir { 'D' } else { 'F' }, if it.dir { 0 } else { it.size }, it.time, name[from..name.len])
+        Finder.tell(w.what, w.turn, line.view_of())
+        w.found += 1
+    }
+}
+
+/// Tells the sizes of the folders in `dir` whose names are in `text`, a line for each (0), or what is below it with `text` in
+/// its name (1).
+@export("sb_find_work")
+pub fn work(what: u32, turn: u32, dir: [u8], text: [u8]) needs { smooth.disk.Disk, Finder } {
+    if dir.len == 0 { return }
+    let w = Walk {
+        what: what, turn: turn, path: std.bytes.Bytes.new(), buf: Vec.filled<u8>(smooth.disk.PIECE, 0u8), begin: dir.len + if dir[dir.len - 1] == '\\' { 0 } else { 1 }
+        text: std.bytes.Bytes.new(), big: std.bytes.Bytes.new(), unhidden: smooth.disk.Disk.unhidden(), dates: smooth.disk.dates()
+    }
+    w.path.push_bytes(dir)
+    if what != SIZES {
+        capitals(mut w.text, text)
+        seek(mut w, 0)
+        if w.found == 0 && !over(w) { seek_packed(mut w, std.text.from_utf8_lossy(dir)) }
+        return
+    }
+    // On a network this would take too long and keep the other computer busy.
+    if smooth.disk.Disk.far(dir[0].to_u32()) != 0 { return }
+    let line = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < text.len && !over(w) {
+        let end = text.find_byte(at, text.len, '\n')
+        add(mut w, text[at..end])
+        let all = weigh(mut w, 1)
+        w.path.truncate(dir.len)
+        line.clear()
+        smooth.disk.line(mut line, w.dates, 'D', all, 0, text[at..end])
+        if !over(w) { Finder.tell(what, turn, line.view_of()) }
+        at = end + 1
+    }
+}

@@ -4,6 +4,7 @@ namespace smooth.fetched
 pub const SKY: u32 = 0
 pub const TOWNS: u32 = 1
 pub const CALENDARS: u32 = 2
+pub const HUB: u32 = 3
 
 /// How many days of the calendars to take, before today and after it.
 const BEFORE: i32 = 31
@@ -18,7 +19,7 @@ pub fn page_read(which: u32, i: i32, code: i32, key: [u8], page: [u8], mut out: 
         let today = (std.num.parse_i64(who) ?? 0).to_i32()
         return whole_lines(smooth.calendar.read(page, today - BEFORE, today + AHEAD, i, code), mut out)
     }
-    let lines = if code != 200 { "" } else if which == SKY { smooth.sky.forecast(page) } else { smooth.sky.towns(page) }
+    let lines = if code != 200 { "" } else if which == HUB { smooth.hub.days(page) } else if which == SKY { smooth.sky.forecast(page) } else { smooth.sky.towns(page) }
     whole_lines("${code}\t${who}\n${lines}", mut out)
 }
 

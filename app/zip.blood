@@ -1,0 +1,648 @@
+/// ZIP archives: listing one like a folder, unpacking and packing. Names and sizes in an archive come from somebody
+/// else, so nothing in it is taken for granted. `native/zip.c` starts the thread that `work` runs on.
+namespace smooth.zip
+
+/// What the work tells while it is under way, and what it ends with.
+extern service Desk {
+    /// How many bytes there are to do, and that some more are done. Returns 1 when it has to stop.
+    fn all(n: u64) = "sb_zip_all";
+    fn more(n: u64) -> u32 = "sb_zip_more";
+    /// Opens a file with the program Windows has for it, puts files on the clipboard, and tells what was made.
+    fn open(path: [u8]) = "sb_zip_open";
+    fn clip(paths: [u8]) = "sb_zip_clip";
+    fn made(path: [u8]) = "sb_zip_made";
+    /// A text in the language of the user.
+    fn word(s: [u8], mut out: [u8]) -> u64 = "sb_words";
+}
+
+pub const FINE: u32 = 0
+const PASSWORD: u32 = 1
+const METHOD: u32 = 2
+const DAMAGED: u32 = 3
+const WRITING: u32 = 4
+const STOPPED: u32 = 5
+const READING: u32 = 6
+
+const TO_FOLDER: u32 = 0
+const TO_CLIPBOARD: u32 = 2
+const TO_ZIP: u32 = 3
+
+/// Something in an archive. `at` is where it begins in the file, sizes are packed and unpacked.
+pub struct Item { name: str, at: u64, packed: u64, size: u64, crc: u32, method: u32, flags: u32, time: u64, dir: bool }
+pub struct Zip { path: str = "", bytes: u64 = 0, stamp: u64 = 0, all: Vec<Item> = [] }
+
+// ---- Names ----
+
+/// What is above 127 in the code page of DOS, which old archives write names in.
+const DOS: str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{a0}"
+
+fn from_dos(b: [u8]) -> str {
+    let signs: Vec<std.text.Char> = []
+    for c in DOS.chars() { signs.push(c) }
+    let out = ""
+    for x in b { if x < 128 { out.push_byte(x) } else { out.push_char(signs[(x - 128).to_u64()]) } }
+    out
+}
+
+/// A name that Windows keeps for itself, such as "con.txt".
+fn device(part: str) -> bool {
+    let stem = std.text.ascii_upper_str(part[0..part.find(".") ?? part.len()].clone())
+    if stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" { return true }
+    stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.byte(3) >= '1' && stem.byte(3) <= '9'
+}
+
+/// Makes a name from an archive safe: only parts below the folder it is unpacked to, and only what Windows allows in
+/// names. Nothing when nothing is left of it, or when it tries to leave that folder.
+pub fn safe_name(raw: str) -> str {
+    let out = ""
+    for part in raw.replace("\\", "/").split("/") {
+        if part == ".." { return "" }
+        if part.is_empty() || part == "." { continue }
+        if !out.is_empty() { out.push("\\") }
+        if device(part) { out.push("_") }
+        let end = part.len()
+        if part.ends_with(".") || part.ends_with(" ") { end -= 1 }
+        for c in part[0..end].chars() { if c < 32 || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|' { out.push("_") } else { out.push_char(c) } }
+        if end < part.len() { out.push("_") }
+    }
+    if out.len() > 6000 { "" } else { out }
+}
+
+/// The capital letter for the sign at `at`, and where the next one begins. A backslash comes before everything else, so
+/// that what is in a folder stays together.
+@inline
+fn fold(s: [u8], at: u64) -> (u32, u64) {
+    let b = s[at]
+    if b >= 'a' && b <= 'z' { return ((b - 32).to_u32(), at + 1) }
+    if b == '\\' { return (1, at + 1) }
+    if b < 128 { return (b.to_u32(), at + 1) }
+    fold_far(s, at)
+}
+fn fold_far(s: [u8], at: u64) -> (u32, u64) {
+    let c = std.bytes.decode_utf8_at(s, at) ?? return (s[at].to_u32(), at + 1)
+    let big: u32 = std.text.upper_char(c.c)
+    (big, at + c.len)
+}
+
+fn by_name(a: Item, b: Item) -> std.Ordering {
+    let p: [u8] = a.name
+    let q: [u8] = b.name
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < p.len && j < q.len {
+        let (x, i2) = fold(p, i)
+        let (y, j2) = fold(q, j)
+        if x != y { return if x < y { .Less } else { .Greater } }
+        i = i2
+        j = j2
+    }
+    if i < p.len { .Greater } else if j < q.len { .Less } else { .Equal }
+}
+
+/// Where in a name this beginning ends, whether letters are large or small.
+fn after(name: [u8], begin: [u8]) -> Option<u64> {
+    let i: u64 = 0
+    let j: u64 = 0
+    while j < begin.len {
+        if i == name.len { return .None }
+        let (x, i2) = fold(name, i)
+        let (y, j2) = fold(begin, j)
+        if x != y { return .None }
+        i = i2
+        j = j2
+    }
+    .Some(i)
+}
+/// Where the path below a folder begins in a name that is in it.
+fn below(name: [u8], dir: [u8]) -> Option<u64> {
+    if dir.len == 0 { return .Some(0) }
+    let i = after(name, dir)?
+    if i < name.len && name[i] == '\\' { .Some(i + 1) } else { .None }
+}
+fn same(a: [u8], b: [u8]) -> bool { (after(a, b) ?? return false) == a.len }
+
+// ---- What is in an archive ----
+
+fn le16(b: [u8], at: u64) -> u64 { b[at].to_u64() | b[at + 1].to_u64() << 8 }
+fn le32(b: [u8], at: u64) -> u64 { std.bytes.load_u32_le(b, at).to_u64() }
+fn le64(b: [u8], at: u64) -> u64 { std.bytes.load_u64_le(b, at) }
+const ALL_ONES: u64 = 0xFFFFFFFF
+
+/// The time that DOS writes in two numbers, or 0 when it is none.
+fn from_dos_time(day: u64, clock: u64) -> u64 {
+    let d = (day & 31).to_i32()
+    let m = (day >> 5 & 15).to_i32()
+    let y = (day >> 9).to_i32() + 1980
+    let s = (clock & 31) * 2
+    let k = clock >> 5 & 63
+    let h = clock >> 11
+    if m < 1 || m > 12 || d < 1 || d > smooth.calendar.month_days(y, m) || s > 59 || k > 59 || h > 23 { return 0 }
+    ((smooth.calendar.day_of(y, m, d) + 134774).to_u64() * 86400 + h * 3600 + k * 60 + s) * 10000000
+}
+/// Day and clock for a time. Two seconds are the smallest step, and a part of one counts.
+fn to_dos_time(time: u64) -> (u64, u64) {
+    let t = (time.saturating_add(19999999)) / 10000000
+    let days = t / 86400
+    if days < 138426 || days > 184874 { return (0x21, 0) }
+    let (y, m, d) = smooth.calendar.date_of(days.to_i32() - 134774)
+    if y > 2107 { return (0x21, 0) }
+    ((y - 1980).to_u64() << 9 | m.to_u64() << 5 | d.to_u64(), t % 86400 / 3600 << 11 | t % 3600 / 60 << 5 | t % 60 / 2)
+}
+
+fn read_all(f: u64, at: u64, n: u64) -> Option<Vec<u8>> needs { smooth.disk.Disk } {
+    let b = Vec.filled<u8>(n, 0u8)
+    if smooth.disk.Disk.read(f, at, mut b.items.slice_mut(0, n)) != n.to_i64() { return .None }
+    .Some(b)
+}
+
+/// Where the list of an archive begins, its length, how many are in it, and how far the archive is moved in the file.
+struct Place { at: u64, bytes: u64, count: u64, base: u64 }
+
+fn find_list(f: u64, all: u64) -> Option<Place> needs { smooth.disk.Disk } {
+    if all < 22 { return .None }
+    let n = std.num.min(all, 65557)
+    let tail = read_all(f, all - n, n)?
+    let t: [u8] = tail.view_of()
+    let e = n - 22
+    while !(le32(t, e) == 0x06054B50 && e + 22 + le16(t, e + 20) <= n) { if e == 0 { return .None }; e -= 1 }
+    let end = all - n + e
+    let count = le16(t, e + 10)
+    let bytes = le32(t, e + 12)
+    let start = le32(t, e + 16)
+    if (count == 0xFFFF || bytes == ALL_ONES || start == ALL_ONES) && end >= 20 {
+        let far = read_all(f, end - 20, 20)?
+        if le32(far, 0) == 0x07064B50 {
+            let at = le64(far, 8)
+            if all < 56 || at > all - 56 { return .None }
+            let b = read_all(f, at, 56)?
+            if le32(b, 0) != 0x06064B50 { return .None }
+            count = le64(b, 32)
+            bytes = le64(b, 40)
+            start = le64(b, 48)
+            end = at
+        }
+    }
+    if bytes > end || bytes > 1u64 << 30 || count > bytes / 46 { return .None }
+    // Something can stand before the archive, such as a program that unpacks it.
+    let base = if start <= end - bytes { end - bytes - start } else { 0 }
+    if start > all { return .None }
+    .Some(Place { at: base + start, bytes: bytes, count: count, base: base })
+}
+
+/// One entry of the list, which begins at `p` and has a name of this length and more behind it.
+fn item(b: [u8], p: u64, name: u64, more: u64, base: u64, all: u64) -> Option<Item> {
+    let flags = le16(b, p + 8)
+    let packed = le32(b, p + 20)
+    let size = le32(b, p + 24)
+    let at = le32(b, p + 42)
+    let from = p + 46
+    let to = from + name
+    let utf8 = flags & 0x800 != 0
+    let x = to
+    let stop = to + more
+    while x + 4 <= stop && x + 4 + le16(b, x + 2) <= stop {
+        let v = x + 4
+        let w = v + le16(b, x + 2)
+        if le16(b, x) == 1 {
+            if size == ALL_ONES && v + 8 <= w { size = le64(b, v); v += 8 }
+            if packed == ALL_ONES && v + 8 <= w { packed = le64(b, v); v += 8 }
+            if at == ALL_ONES && v + 8 <= w { at = le64(b, v) }
+        } else if le16(b, x) == 0x7075 && w - v > 5 && b[v] == 1 && le32(b, v + 1) == std.hash.crc32(b[p + 46..p + 46 + name]).to_u64() { from = v + 5; to = w; utf8 = true }
+        x = w
+    }
+    if from == to || at > all || packed > all { return .None }
+    // Many leave the sign for UTF-8 out, though it is.
+    let text: [u8] = b[from..to]
+    let raw = std.text.from_utf8_slice(text) ?? if utf8 { std.text.from_utf8_lossy(text) } else { from_dos(text) }
+    let safe = safe_name(raw)
+    if safe.is_empty() { return .None }
+    .Some(Item {
+        name: safe, at: at + base, packed: packed, size: size, crc: le32(b, p + 16).to_u32(), method: le16(b, p + 10).to_u32(), flags: flags.to_u32()
+        time: from_dos_time(le16(b, p + 14), le16(b, p + 12)), dir: b[to - 1] == '/' || b[to - 1] == '\\'
+    })
+}
+
+/// Reads what is in an archive. A path that is empty means that it is none.
+pub fn load(path: str) -> Zip needs { smooth.disk.Disk } {
+    let z = Zip {}
+    let about: [u64; 4] = [0, 0, 0, 0]
+    if smooth.disk.Disk.about(path, mut about) == 0 { return z }
+    let f = smooth.disk.Disk.open(path, smooth.disk.READ)
+    if f == 0 { return z }
+    let all = smooth.disk.Disk.size(f)
+    if find_list(f, all) is .Some { value: l } {
+        if read_all(f, l.at, l.bytes) is .Some { value: list } {
+            let b: [u8] = list.view_of()
+            z.path = path.clone()
+            z.bytes = about[1]
+            z.stamp = about[3]
+            let at: u64 = 0
+            while z.all.len() < l.count && at + 46 <= b.len {
+                let name = le16(b, at + 28)
+                let more = le16(b, at + 30)
+                let next = at + 46 + name + more + le16(b, at + 32)
+                if le32(b, at) != 0x02014B50 || next > b.len { break }
+                if item(b, at, name, more, l.base, all) is .Some { value } { z.all.push(move value) }
+                at = next
+            }
+            z.all.sort_by(|p, q| by_name(p, q))
+        }
+    }
+    smooth.disk.Disk.close(f, 1, 0)
+    z
+}
+
+/// Where a path goes through an archive: the path of the archive, and what comes after it.
+pub fn split(path: str) -> Option<(str, str)> needs { smooth.disk.Disk } {
+    let b: [u8] = path
+    for i in 5..b.len + 1 {
+        if (i < b.len && b[i] != '\\') || !b.eq_ignore_ascii_case(i - 4, i, ".zip") { continue }
+        let about: [u64; 4] = [0, 0, 0, 0]
+        let file: str = path[0..i].clone()
+        if smooth.disk.Disk.about(file, mut about) == 0 || about[0] & 16 != 0 { continue }
+        return .Some((move file, path[std.num.min(i + 1, b.len)..b.len].clone()))
+    }
+    .None
+}
+
+/// The archive that was listed last stays known, so that going through its folders does not read it again.
+fn know(mut z: Zip, file: str) needs { smooth.disk.Disk } {
+    let about: [u64; 4] = [0, 0, 0, 0]
+    if smooth.disk.Disk.about(file, mut about) == 0 { z = Zip {}; return }
+    if !z.path.is_empty() && same(z.path, file) && z.bytes == about[1] && z.stamp == about[3] { return }
+    z = load(file)
+}
+
+/// A folder in an archive, as `smooth.disk.list` writes one. The folders in it come with the size of all that is in them.
+pub fn list(mut z: Zip, path: str) -> std.bytes.Bytes needs { smooth.disk.Disk } {
+    let none = std.bytes.Bytes.new()
+    let (file, dir) = split(path) ?? return none
+    know(mut z, file)
+    if z.path.is_empty() { return none }
+    list_in(z, dir, smooth.disk.dates())
+}
+fn list_in(z: Zip, dir: str, d: smooth.disk.Dates) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    let found = dir.is_empty()
+    out.push_byte('\n')
+    let i: u64 = 0
+    while i < z.all.len() {
+        let name: [u8] = z.all[i].name
+        let from = below(name, dir) ?? name.len
+        if from < name.len || (z.all[i].dir && same(name, dir)) { found = true }
+        if from == name.len { i += 1; continue }
+        let slash = name.find_byte(from, name.len, '\\')
+        if slash == name.len && !z.all[i].dir {
+            smooth.disk.line(mut out, d, 'F', z.all[i].size, z.all[i].time, name[from..name.len])
+            i += 1
+            continue
+        }
+        // All that is in one folder stands together.
+        let first = i
+        let bytes: u64 = 0
+        let last: u64 = 0
+        while i < z.all.len() {
+            let o: [u8] = z.all[i].name
+            let end = after(o, z.all[first].name[0..slash]) ?? break
+            if end < o.len && o[end] != '\\' { break }
+            bytes = bytes.saturating_add(z.all[i].size)
+            last = std.num.max(last, z.all[i].time)
+            i += 1
+        }
+        smooth.disk.line(mut out, d, 'D', bytes, last, z.all[first].name[from..slash])
+    }
+    if found { out } else { std.bytes.Bytes.new() }
+}
+
+// ---- Unpacking ----
+
+/// Whether something of the archive was asked for: it is one of the names, or in one of the folders with that name.
+fn wanted(name: [u8], names: Vec<str>) -> bool {
+    if names.is_empty() { return true }
+    for n in names { let i = after(name, n) ?? continue; if i == name.len || name[i] == '\\' { return true } }
+    false
+}
+
+fn unpack_one(f: u64, it: Item, to: str, mark: [u8]) -> u32 needs { smooth.disk.Disk, Desk } {
+    if it.flags & 1 != 0 { return PASSWORD }
+    if it.method != 0 && it.method != 8 && it.method != 9 { return METHOD }
+    let h = read_all(f, it.at, 30) ?? return DAMAGED
+    if le32(h, 0) != 0x04034B50 { return DAMAGED }
+    let o = smooth.disk.Disk.open(to, smooth.disk.MAKE)
+    // Two things of one name in an archive are a fault of it.
+    if o == 0 { return if smooth.disk.is_there(to) { DAMAGED } else { WRITING } }
+    let got = smooth.inflate.one(f, it.at + 30 + le16(h, 26) + le16(h, 28), it.packed, it.method, o, it.size, it.crc)
+    // Half a file is worse than none.
+    smooth.disk.Disk.close(o, if got == FINE { 1 } else { 0 }, it.time)
+    if got == FINE && mark.len > 0 { smooth.disk.Disk.set_mark(to, mark) }
+    got
+}
+
+/// Unpacks what is asked for from below a folder of the archive to a folder that is there.
+fn unpack(z: Zip, dir: str, names: Vec<str>, to: str) -> u32 needs { smooth.disk.Disk, Desk } {
+    let f = smooth.disk.Disk.open(z.path, smooth.disk.READ)
+    if f == 0 { return READING }
+    let worst = FINE
+    // What comes out of a file from the internet gets its mark too, so that Windows still warns.
+    let mark = Vec.filled<u8>(4096, 0u8)
+    let k = smooth.disk.Disk.mark(z.path, mut mark.items.slice_mut(0, 4096))
+    let there = to.clone()
+    for it in z.all {
+        let from = below(it.name, dir) ?? continue
+        if from == it.name.len() || !wanted(it.name[from..it.name.len()], names) { continue }
+        let path = smooth.disk.join(to, it.name[from..it.name.len()])
+        let parent = smooth.disk.above(path)
+        if parent != there { make_all(to, path); there = move parent }
+        let got = if it.dir { let _ = smooth.disk.Disk.make(path); FINE } else { unpack_one(f, it, path, mark.view_of()[0..k]) }
+        if got != FINE && (worst == FINE || got == STOPPED || got == WRITING) { worst = got }
+        if got == STOPPED || got == WRITING { break }
+    }
+    smooth.disk.Disk.close(f, 1, 0)
+    worst
+}
+
+/// Makes the folders on the way from one that is there to something in it.
+fn make_all(root: str, path: str) needs { smooth.disk.Disk } {
+    let b: [u8] = path
+    let at = b.find_byte(root.len(), b.len, '\\') + 1
+    while at < b.len {
+        let next = b.find_byte(at, b.len, '\\')
+        if next == b.len { return }
+        let _ = smooth.disk.Disk.make(b[0..next])
+        at = next + 1
+    }
+}
+
+fn weight(z: Zip, dir: str, names: Vec<str>) -> u64 {
+    let all: u64 = 0
+    for it in z.all {
+        let from = below(it.name, dir) ?? continue
+        if from < it.name.len() && wanted(it.name[from..it.name.len()], names) { all = all.saturating_add(it.size) }
+    }
+    all
+}
+
+/// A new folder for copies of what is in an archive. Those that are older than a day are taken away.
+fn temp_folder() -> str needs { smooth.disk.Disk } {
+    let b = Vec.filled<u8>(1000, 0u8)
+    let n = smooth.disk.Disk.temp(mut b.items.slice_mut(0, 1000))
+    if n == 0 { return "" }
+    let root = smooth.disk.join(std.text.from_utf8_lossy(b.view_of()[0..n]), "Bloody Smooth archives")
+    let _ = smooth.disk.Disk.make(root)
+    let now = smooth.disk.Disk.now()
+    for (t, name) in smooth.disk.things(root) {
+        if name.starts_with("open-") && smooth.disk.is_dir(t) && t.attributes & smooth.disk.LINK == 0 && t.time.saturating_add(smooth.disk.DAY) < now { smooth.disk.delete_tree(smooth.disk.join(root, name)) }
+    }
+    let to = smooth.disk.join(root, "open-${now / 10000000}-${smooth.disk.Disk.number()}")
+    if smooth.disk.Disk.make(to) == 0 { "" } else { to }
+}
+
+/// The folder that everything in the archive is in, or nothing.
+fn only_folder(z: Zip) -> str {
+    if z.all.is_empty() { return "" }
+    let first: str = z.all[0].name
+    let top: str = first[0..first.find("\\") ?? first.len()].clone()
+    for it in z.all { if below(it.name, top) is .None { if !it.dir || !same(it.name, top) { return "" } } }
+    top
+}
+
+/// Paths of an archive, one per line: the archive, the folder of it that they are all in, and their names from there.
+struct Asked { file: str = "", dir: str = "", names: Vec<str> = [] }
+
+fn asked(lines: str) -> Asked needs { smooth.disk.Disk } {
+    let a = Asked {}
+    for l in lines.split("\n") {
+        let (file, name) = split(l) ?? continue
+        if !name.is_empty() { a.names.push(move name) }
+        a.file = move file
+    }
+    if a.names.is_empty() { return a }
+    // Found files can be in different folders. Then they keep their way from the top of the archive.
+    a.dir = a.names[0].clone()
+    loop {
+        a.dir = a.dir[0..a.dir.rfind("\\") ?? 0].clone()
+        let all = true
+        for n in a.names { if below(n, a.dir) is .None { all = false } }
+        if all { break }
+    }
+    for i in 0..a.names.len() { let from = below(a.names[i], a.dir) ?? 0; a.names[i] = a.names[i][from..a.names[i].len()].clone() }
+    a
+}
+
+fn copies(a: Asked, to: str) -> str {
+    let all: Vec<str> = []
+    for n in a.names { all.push(smooth.disk.join(to, n)) }
+    std.text.join(all, "\n")
+}
+
+/// Copies of files in an archive, for a look into one or to drag them, while the window waits. Gives their paths, or
+/// nothing when they are too large for that or cannot be unpacked, and what went wrong.
+pub fn take_out(mut z: Zip, paths: str) -> (str, u32) needs { smooth.disk.Disk, Desk } {
+    let a = asked(paths)
+    if a.names.is_empty() { return ("", FINE) }
+    know(mut z, a.file)
+    if z.path.is_empty() || weight(z, a.dir, a.names) > 67108864 { return ("", FINE) }
+    let to = temp_folder()
+    let got = if to.is_empty() { WRITING } else { unpack(z, a.dir, a.names, to) }
+    (if got == FINE { copies(a, to) } else { "" }, got)
+}
+
+// ---- Packing ----
+
+/// Something that is packed: where it is, and its name in the archive.
+struct Part { from: str, name: str, at: u64 = 0, packed: u64 = 0, size: u64, crc: u32 = 0, method: u64 = 0, day: u64, clock: u64, attributes: u32, dir: bool }
+
+fn gather(mut all: Vec<Part>, path: str, name: str, attributes: u32, time: u64, size: u64) needs { smooth.disk.Disk, Desk } {
+    let dir = attributes & smooth.disk.FOLDER != 0
+    let (day, clock) = to_dos_time(time)
+    let shown = name.replace("\\", "/")
+    all.push(Part { from: path.clone(), name: if dir { "${shown}/" } else { shown }, size: if dir { 0 } else { size }, day: day, clock: clock, attributes: attributes, dir: dir })
+    if !dir { return }
+    for (t, n) in smooth.disk.things(path) {
+        // Links to other folders are left out, because they could lead round in a circle.
+        if smooth.disk.is_dir(t) && smooth.disk.leads_away(t) { continue }
+        if Desk.more(0) != 0 { return }
+        gather(mut all, smooth.disk.join(path, n), smooth.disk.join(name, n), t.attributes, t.time, t.size)
+    }
+}
+
+const PACKED: str = " .zip .7z .rar .gz .xz .zst .jpg .jpeg .png .webp .gif .heic .avif .mp4 .mov .mkv .webm .mp3 .m4a .aac .ogg .flac .docx .xlsx .pptx .apk .jar .cab .msix "
+/// What is packed already does not get smaller, so it only costs time.
+fn packed_already(name: str) -> bool {
+    let dot = name.rfind(".") ?? return false
+    PACKED.contains(" ${std.text.ascii_lower_str(name[dot..name.len()].clone())} ")
+}
+
+fn low(n: u64) -> u32 { std.num.min(n, ALL_ONES).to_u32() }
+
+fn pack(f: u64, mut all: Vec<Part>) -> u32 needs { smooth.disk.Disk, Desk } {
+    let p = smooth.deflate.pack(f)
+    let q = smooth.deflate.squeeze()
+    let s = smooth.deflate.slots()
+    for i in 0..all.len() {
+        let large = all[i].size > 0xF0000000
+        let n = all[i].name.len()
+        if n > 65000 { return READING }
+        let at = smooth.deflate.total(p)
+        all[i].at = at
+        all[i].method = if all[i].dir || all[i].size == 0 || packed_already(all[i].name) { 0 } else { 8 }
+        let from: u64 = if all[i].dir { 0 } else { smooth.disk.Disk.open(all[i].from, smooth.disk.READ_BUSY) }
+        if !all[i].dir && from == 0 { return READING }
+        p.out.push_u32_le(0x04034B50)
+        p.out.push_u16_le(if large { 45 } else { 20 })
+        p.out.push_u16_le(0x800)
+        p.out.push_u16_le(all[i].method.to_u16())
+        p.out.push_u16_le(all[i].clock.to_u16())
+        p.out.push_u16_le(all[i].day.to_u16())
+        for _ in 0..3 { p.out.push_u32_le(0) }
+        p.out.push_u16_le(n.to_u16())
+        p.out.push_u16_le(if large { 20 } else { 0 })
+        smooth.deflate.bytes(mut p, all[i].name)
+        if large { p.out.push_u16_le(1); p.out.push_u16_le(16); p.out.push_u64_le(0); p.out.push_u64_le(0) }
+        if all[i].dir { continue }
+        let start = smooth.deflate.total(p)
+        let (size, crc, good) = smooth.deflate.file(mut p, mut q, s, from, all[i].method == 0)
+        smooth.disk.Disk.close(from, 1, 0)
+        let packed = smooth.deflate.total(p) - start
+        if Desk.more(0) != 0 { return STOPPED }
+        if p.bad { return WRITING }
+        if !good || (!large && (size >= ALL_ONES || packed >= ALL_ONES)) { return READING }
+        all[i].size = size
+        all[i].crc = crc
+        all[i].packed = packed
+        // Only now it is known what stands in front of the file.
+        smooth.deflate.flush(mut p)
+        let h = std.bytes.Bytes.new()
+        h.push_u32_le(crc)
+        h.push_u32_le(if large { 0xFFFFFFFF } else { packed.to_u32() })
+        h.push_u32_le(if large { 0xFFFFFFFF } else { size.to_u32() })
+        if smooth.disk.Disk.write(f, at + 14, h.view_of()) == 0 { p.bad = true }
+        if large {
+            h.clear()
+            h.push_u64_le(size)
+            h.push_u64_le(packed)
+            if smooth.disk.Disk.write(f, at + 34 + n, h.view_of()) == 0 { p.bad = true }
+        }
+        if p.bad { return WRITING }
+    }
+    let start = smooth.deflate.total(p)
+    for it in all { entry(mut p, it) }
+    let end = smooth.deflate.total(p)
+    let bytes = end - start
+    let n = all.len()
+    if n >= 0xFFFF || start >= ALL_ONES || bytes >= ALL_ONES {
+        p.out.push_u32_le(0x06064B50)
+        p.out.push_u64_le(44)
+        p.out.push_u16_le(45)
+        p.out.push_u16_le(45)
+        p.out.push_u64_le(0)
+        for v in [n, n, bytes, start] { p.out.push_u64_le(v) }
+        p.out.push_u32_le(0x07064B50)
+        p.out.push_u32_le(0)
+        p.out.push_u64_le(end)
+        p.out.push_u32_le(1)
+    }
+    let few = std.num.min(n, 0xFFFF).to_u16()
+    p.out.push_u32_le(0x06054B50)
+    p.out.push_u32_le(0)
+    p.out.push_u16_le(few)
+    p.out.push_u16_le(few)
+    p.out.push_u32_le(low(bytes))
+    p.out.push_u32_le(low(start))
+    p.out.push_u16_le(0)
+    smooth.deflate.flush(mut p)
+    if p.bad { WRITING } else { FINE }
+}
+
+/// What the list at the end of an archive says of one part.
+fn entry(mut p: smooth.deflate.Pack, it: Part) needs { smooth.disk.Disk } {
+    let more = std.bytes.Bytes.new()
+    for v in [it.size, it.packed, it.at] { if v >= ALL_ONES { more.push_u64_le(v) } }
+    let extra: u64 = if more.is_empty() { 0 } else { more.len() + 4 }
+    let made: u16 = if extra > 0 { 45 } else { 20 }
+    p.out.push_u32_le(0x02014B50)
+    p.out.push_u16_le(made)
+    p.out.push_u16_le(made)
+    p.out.push_u16_le(0x800)
+    p.out.push_u16_le(it.method.to_u16())
+    p.out.push_u16_le(it.clock.to_u16())
+    p.out.push_u16_le(it.day.to_u16())
+    p.out.push_u32_le(it.crc)
+    p.out.push_u32_le(low(it.packed))
+    p.out.push_u32_le(low(it.size))
+    p.out.push_u16_le(it.name.len().to_u16())
+    p.out.push_u16_le(extra.to_u16())
+    p.out.push_u32_le(0)
+    p.out.push_u16_le(0)
+    p.out.push_u32_le(it.attributes & 0x37)
+    p.out.push_u32_le(low(it.at))
+    p.out.push_str(it.name)
+    if extra > 0 { p.out.push_u16_le(1); p.out.push_u16_le((extra - 4).to_u16()) }
+    smooth.deflate.bytes(mut p, more.view_of())
+}
+
+/// A name in a folder that is not there yet, with (2), (3) and so on when it is.
+fn free_name(dir: str, name: str, end: str) -> str needs { smooth.disk.Disk } {
+    for i in 1..10000 {
+        let path = smooth.disk.join(dir, if i == 1 { "${name}${end}" } else { "${name} (${i})${end}" })
+        if !smooth.disk.is_there(path) { return path }
+    }
+    ""
+}
+
+fn pack_all(lines: str) -> u32 needs { smooth.disk.Disk, Desk } {
+    let paths = lines.split("\n")
+    let all: Vec<Part> = []
+    let dir = smooth.disk.above(paths[0])
+    let name = if paths.len() == 1 { smooth.disk.last_part(paths[0]) } else if dir.len() > 3 { smooth.disk.last_part(dir) } else { archive_word() }
+    for path in paths {
+        let about: [u64; 4] = [0, 0, 0, 0]
+        if path.is_empty() || smooth.disk.Disk.about(path, mut about) == 0 { continue }
+        if paths.len() == 1 && about[0] & 16 == 0 { let dot = name.rfind(".") ?? 0; if dot > 0 { name = name[0..dot].clone() } }
+        gather(mut all, path, smooth.disk.last_part(path), about[0].to_u32(), about[2], about[1])
+    }
+    let bytes: u64 = 0
+    for it in all { bytes = bytes.saturating_add(it.size) }
+    Desk.all(bytes)
+    if all.is_empty() { return WRITING }
+    let to = free_name(dir, name, ".zip")
+    let f: u64 = if to.is_empty() { 0 } else { smooth.disk.Disk.open(to, smooth.disk.MAKE) }
+    if f == 0 { return WRITING }
+    let got = if Desk.more(0) != 0 { STOPPED } else { pack(f, mut all) }
+    // Half an archive is of no use.
+    smooth.disk.Disk.close(f, if got == FINE { 1 } else { 0 }, 0)
+    if got == FINE { Desk.made(to) }
+    got
+}
+
+fn archive_word() -> str needs { Desk } {
+    let b = Vec.filled<u8>(300, 0u8)
+    let n = Desk.word(smooth.t("Archive"), mut b.items.slice_mut(0, 300))
+    std.text.from_utf8_lossy(b.view_of()[0..n])
+}
+
+/// Does something with files, given as one path per line: unpacks them beside the archive (0), opens a copy of one (1),
+/// puts copies on the clipboard (2), or packs files that are not in an archive (3). Returns what went wrong.
+@export("sb_zip_work")
+pub fn work(what: u32, paths: [u8]) -> u32 needs { smooth.disk.Disk, Desk } {
+    let lines = std.text.from_utf8_lossy(paths)
+    if what == TO_ZIP { return pack_all(lines) }
+    let a = asked(lines)
+    let z = if a.file.is_empty() { Zip {} } else { load(a.file) }
+    if z.path.is_empty() { return DAMAGED }
+    Desk.all(weight(z, a.dir, a.names))
+    let to = ""
+    if what == TO_FOLDER {
+        // Beside the archive, in a folder of its own. When all is in one folder already, that one is enough.
+        let top = if a.names.is_empty() { only_folder(z) } else { "" }
+        let name = smooth.disk.last_part(a.file)
+        to = free_name(smooth.disk.above(a.file), if top.is_empty() { name[0..name.len() - 4].clone() } else { top.clone() }, "")
+        if !top.is_empty() { a.dir = move top }
+        if to.is_empty() || smooth.disk.Disk.make(to) == 0 { return WRITING }
+        Desk.made(to)
+    } else { to = temp_folder() }
+    if to.is_empty() { return WRITING }
+    let got = unpack(z, a.dir, a.names, to)
+    if got == FINE && what != TO_FOLDER { let all = copies(a, to); if what == TO_CLIPBOARD { Desk.clip(all) } else { Desk.open(all) } }
+    got
+}

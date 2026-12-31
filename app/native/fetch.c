@@ -1,5 +1,5 @@
 // Pages from the internet: each kind is fetched on a thread that ends by itself, and read there by `fetched.blood`.
-// Nothing is asked before somebody types a town or adds a calendar in the settings.
+// Nothing is asked before somebody types a town or a name at GitHub, or adds a calendar in the settings.
 #include <windows.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -10,9 +10,9 @@ HWND layer_window(void);
 DWORD web_page(const wchar_t *host, const wchar_t *path, char *page, size_t cap, size_t *size);
 uint64_t sb_page_read(uint32_t which, int32_t i, int32_t code, const uint8_t *key, size_t key_n, const uint8_t *page, size_t page_n, uint8_t *out, size_t cap);
 
-enum { MSG_FEED = WM_APP + 13, PAUSE = 400, SKY = 0, TOWNS, CALENDARS, KINDS };
+enum { MSG_FEED = WM_APP + 13, PAUSE = 400, SKY = 0, TOWNS, CALENDARS, HUB, KINDS };
 // How big a page may be, and what is read out of all of them.
-static const size_t page_room[KINDS] = { 256 << 10, 256 << 10, 8 << 20 }, news_room[KINDS] = { 8 << 10, 8 << 10, 4 << 20 };
+static const size_t page_room[KINDS] = { 256 << 10, 256 << 10, 8 << 20, 4 << 20 }, news_room[KINDS] = { 8 << 10, 8 << 10, 4 << 20, 20000 };
 
 // What was read and not taken yet.
 static SRWLOCK lock = SRWLOCK_INIT;
@@ -23,7 +23,7 @@ struct ask { uint32_t which; LONG turn; size_t key_n; uint8_t key[128]; wchar_t 
 
 // A test has files of its own and leaves the internet alone.
 static bool sample(uint32_t which, wchar_t *file) {
-    const wchar_t *at = _wgetenv(which == CALENDARS ? L"BLOODY_SMOOTH_TEST_CAL" : L"BLOODY_SMOOTH_TEST_SKY");
+    const wchar_t *at = _wgetenv(which == CALENDARS ? L"BLOODY_SMOOTH_TEST_CAL" : which == HUB ? L"BLOODY_SMOOTH_TEST_HUB" : L"BLOODY_SMOOTH_TEST_SKY");
     return at && swprintf(file, MAX_PATH, L"%ls%ls", at, which == SKY ? L"\\forecast.json" : which == TOWNS ? L"\\towns.json" : L"") > 0;
 }
 

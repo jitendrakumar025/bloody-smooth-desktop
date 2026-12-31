@@ -69,7 +69,7 @@ pub fn clock(ms: i32) -> str {
 /// The furthest a text can be scrolled, in lines.
 fn look_end(s: State) -> i32 { std.num.max<i32>(s.look.lines.len().to_i32() - inside(s).h / LOOK_LINE, 0) }
 
-fn look_close(mut s: State) needs { smooth.Layer, smooth.Files } {
+fn look_close(mut s: State) needs { smooth.Layer, smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
     if s.look.kind == 0 { return }
     s.look = Look {}
     smooth.Files.show_end()
@@ -78,7 +78,7 @@ fn look_close(mut s: State) needs { smooth.Layer, smooth.Files } {
 }
 
 /// Looks into the file that the keyboard is on.
-fn look(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files } {
+fn look(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
     if path(s).is_empty() || netted(s) || s.at < 0 || s.at >= rows(s) { look_close(mut s); return }
     let e = s.entries[s.at.to_u64()].clone()
     let full = real(s, e)
@@ -92,7 +92,7 @@ fn look(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files } {
     let l = Look { kind, name: tail(e.name), info: "${e.type}   ${e.size}   ${e.date}" }
     if kind == FOLDER {
         let n = 0u64
-        for line in listing(full).lines() { if !line.is_empty() { n += 1 } }
+        for line in listing(mut s.zip, full).lines() { if !line.is_empty() { n += 1 } }
         l.info = if n == 1 { smooth.tr("File folder   1 item   {0}   {1}", ["${e.size}", "${e.date}"]) } else { smooth.tr("File folder   {0} items   {1}   {2}", ["${n}", "${e.size}", "${e.date}"]) }
     }
     if kind == TEXT_FILE {
@@ -110,7 +110,7 @@ fn look(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files } {
     all_of()
 }
 
-fn look_time(mut s: State) needs { smooth.Layer, smooth.Files } {
+fn look_time(mut s: State) needs { smooth.Layer, smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
     let n: [i32; 5] = [0, 0, 0, 0, 0]
     smooth.Files.show_state(mut n)
     if n[0] < 0 && !s.look.bad { s.look.bad = true; s.look.playing = false; all_of(); return }
@@ -123,7 +123,7 @@ fn look_time(mut s: State) needs { smooth.Layer, smooth.Files } {
     smooth.Layer.repaint(c.y + c.h - LOOK_PLAY, LOOK_PLAY)
 }
 
-fn look_seek(mut s: State, x: i32) needs { smooth.Layer, smooth.Files } {
+fn look_seek(mut s: State, x: i32) needs { smooth.Layer, smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
     let (left, long) = time_line(s)
     if long <= 0 { return }
     let part = std.num.clamp<i32>((x - left) * 1000 / long, 0, 1000)
@@ -133,7 +133,7 @@ fn look_seek(mut s: State, x: i32) needs { smooth.Layer, smooth.Files } {
     smooth.Layer.repaint(c.y + c.h - LOOK_PLAY, LOOK_PLAY)
 }
 
-fn look_click(mut s: State, x: i32, y: i32, how: i32) needs { smooth.Win, smooth.Layer, smooth.Files } {
+fn look_click(mut s: State, x: i32, y: i32, how: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
     if how & smooth.RIGHT != 0 { return }
     match look_hit(s, x, y) {
         .Outside | .Close => look_close(mut s)
@@ -149,7 +149,7 @@ fn look_scroll(mut s: State, by: i32) needs { smooth.Layer } {
     if to != s.look.top { s.look.top = to; all_of() }
 }
 
-fn look_key(mut s: State, code: i32, how: i32) needs { smooth.Win, smooth.Layer, smooth.Files } {
+fn look_key(mut s: State, code: i32, how: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
     let page = std.num.max<i32>(inside(s).h / LOOK_LINE - 1, 1)
     if code == 32 || code == 27 { look_close(mut s) }
     else if code == 13 { look_close(mut s); open(mut s) }

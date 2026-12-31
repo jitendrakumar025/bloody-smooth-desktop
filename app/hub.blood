@@ -1,0 +1,61 @@
+/// The public page of somebody at GitHub: how much they did on each day of the last year. `native/fetch.c` fetches it.
+namespace smooth.hub
+
+/// The address without "https://", or nothing when this cannot be a name there.
+pub fn page_of(name: str) -> str {
+    if name.is_empty() || name.len() > 39 { return "" }
+    for b in std.bytes.of_str(name) { if !std.text.is_ascii_alnum(b) && b != '-' { return "" } }
+    "github.com/users/${name}/contributions"
+}
+
+/// The value of an attribute, which begins right after `name`, in a tag. No more than `most` letters of it.
+fn value(page: [u8], from: u64, end: u64, name: [u8], most: u64) -> Option<(u64, u64)> {
+    let at = page.find(from, end, name)
+    if at == end { return .None }
+    let begin = at + name.len
+    let to = page.find_byte(begin, end, '"')
+    .Some((begin, std.num.min(to, begin + most)))
+}
+
+fn number(s: [u8]) -> i64 {
+    let n: i64 = 0
+    for b in s { if b == ',' { continue }; if b < '0' || b > '9' || n > 100000000 { break }; n = n * 10 + (b - '0').to_i64() }
+    n
+}
+
+/// A line for each day: the date, how many contributions, and how strong the colour is, 0 to 4.
+pub fn days(page: [u8]) -> str {
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 0
+    let tips: u64 = 0
+    while out.len() < 16000 {
+        let mark = page.find(at, page.len, "data-date=\"")
+        if mark == page.len { break }
+        at = mark + 1
+        let end = page.find_byte(mark, page.len, '>')
+        if end == page.len { break }
+        let tag = mark
+        while tag > 0 && page[tag] != '<' { tag -= 1 }
+        let (d0, d1) = value(page, tag, end, "data-date=\"", 15) ?? continue
+        let (l0, l1) = value(page, tag, end, "data-level=\"", 7) ?? continue
+        if d1 - d0 != 10 { continue }
+        let count: i64 = 0
+        if value(page, tag, end, " id=\"", 79) is .Some { value: id } {
+            let hint = std.bytes.Bytes.new()
+            hint.push_str("for=\"")
+            hint.push_bytes(page[id.0..id.1])
+            hint.push_byte('"')
+            // The hints are in the order of the days, so the search goes on where it was.
+            let tip = page.find(tips, page.len, hint.view_of())
+            if tip == page.len { tip = page.find(0, page.len, hint.view_of()) }
+            if tip < page.len {
+                tips = tip
+                let text = page.find_byte(tip, page.len, '>')
+                if text < page.len { count = number(page[text + 1..page.len]) }
+            }
+        }
+        out.push_bytes(page[d0..d1])
+        out.push_str("\t${count}\t${number(page[l0..l1])}\n")
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}

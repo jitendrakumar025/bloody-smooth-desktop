@@ -6,6 +6,11 @@ HWND layer_job(void) { return NULL; }
 void layer_job_done(HWND h) { (void)h; SetEvent(done); }
 HWND layer_window(void) { return NULL; }
 void find_stop(void) {}
+void far_drive(wchar_t a, wchar_t *b, size_t c, uint64_t *d, uint64_t *e) { (void)a; (void)b; (void)c; (void)d; (void)e; }
+bool layer_glass(void) { return false; }
+bool layer_ours(HWND h) { (void)h; return false; }
+void layer_front(HWND h) { (void)h; }
+const wchar_t *words_wide(const char *key) { (void)key; return L"Copy"; }
 uint64_t sb_bin_list(uint8_t *out, size_t cap);
 static int bad;
 static void check(const char *what, bool ok) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) bad++; }

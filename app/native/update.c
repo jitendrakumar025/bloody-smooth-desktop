@@ -14,32 +14,19 @@
 HWND layer_window(void);
 bool bar_folder(wchar_t *dir, bool make);
 DWORD web_page(const wchar_t *host, const wchar_t *path, char *page, size_t cap, size_t *size);
+// In release.blood: a version as a number, and what is read out of the answer of GitHub.
+uint32_t sb_release_number(const uint8_t *s, size_t n);
+uint32_t sb_release_read(const uint8_t *page, size_t n, uint32_t mine, uint32_t skipped, uint64_t *facts, size_t facts_n, uint8_t *sum, size_t sum_n, uint8_t *path, size_t path_n);
 
-#define HOME "/jitendrakumar025/bloody-smooth-desktop/releases/download/"
 #define LATEST L"/repos/jitendrakumar025/bloody-smooth-desktop/releases/latest"
-#define FILE_NAME "bloody-smooth.exe"
 
 enum { MSG_FEED = WM_APP + 13, PAGE = 1 << 20, BIGGEST = 64 << 20, LONG_PATH = MAX_PATH + 40 };
-// What came of asking, as in `update.blood`.
-enum { NEWEST = 2, READY = 3, NO_ANSWER = 4, WRONG = 5, NO_ROOM = 6, FAILED = 7 };
+// What came of asking, as in `update.blood`. LOAD is only what `release.blood` says when there is one to load.
+enum { LOAD, NEWEST = 2, READY = 3, NO_ANSWER = 4, WRONG = 5, NO_ROOM = 6, FAILED = 7 };
 
 static volatile LONG asking, answer;
 static volatile LONG found;     // the version that was found, as a number
 static uint32_t mine;           // the version of this program
-
-// "0.30.1" or "v0.30.1" as 30001: a thousand for each part. 0 when it is something else.
-static uint32_t number(const char *s) {
-    uint32_t v = 0;
-    if (*s == 'v') s++;
-    for (int part = 0; part < 3; part++) {
-        uint32_t n = 0;
-        int k = 0;
-        for (; *s >= '0' && *s <= '9' && k < 4; s++, k++) n = n * 10 + (uint32_t)(*s - '0');
-        if (!k || n > 999 || (part < 2 && *s++ != '.')) return 0;
-        v = v * 1000 + n;
-    }
-    return *s ? 0 : v;
-}
 
 static bool me(wchar_t *path) { DWORD n = GetModuleFileNameW(NULL, path, MAX_PATH); return n && n < MAX_PATH; }
 
@@ -72,59 +59,6 @@ static void skip(uint32_t version) {
     if (f == INVALID_HANDLE_VALUE) return;
     WriteFile(f, s, (DWORD)n, &k, NULL);
     CloseHandle(f);
-}
-
-// ---- Reading what GitHub says ----
-
-// The place after "name": from here on. A quotation mark inside a text has a backslash before it, so texts are never taken for names.
-static const char *after(const char *p, const char *name) {
-    char mark[40];
-    snprintf(mark, sizeof mark, "\"%s\"", name);
-    while (p && (p = strstr(p, mark))) {
-        p += strlen(mark);
-        const char *q = p + strspn(p, " \t\r\n");
-        if (*q == ':') return q + 1 + strspn(q + 1, " \t\r\n");
-    }
-    return NULL;
-}
-
-static bool text(const char *p, char *out, size_t cap) {
-    size_t n = 0;
-    if (!p || *p++ != '"') return false;
-    for (; *p && *p != '"' && *p != '\\' && n + 1 < cap; p++) out[n++] = *p;
-    out[n] = 0;
-    return *p == '"';
-}
-
-typedef struct { uint32_t version; size_t size; uint8_t sum[32]; char url[300]; } Release;
-
-// Whether the release has a program at all. One may be published before its file is there, or without it.
-static bool has_file(const char *page) {
-    char s[300];
-    const char *a = after(page, "assets");
-    while ((a = after(a, "name"))) if (text(a, s, sizeof s) && !strcmp(s, FILE_NAME)) return true;
-    return false;
-}
-
-// Takes the program out of the release. False when something of it is missing or not as it should be.
-static bool read_release(const char *page, Release *r) {
-    char s[300];
-    if (!text(after(page, "tag_name"), s, sizeof s) || !(r->version = number(s))) return false;
-    const char *a = after(page, "assets");
-    for (; (a = after(a, "name")); ) if (text(a, s, sizeof s) && !strcmp(s, FILE_NAME)) break;
-    if (!a) return false;
-    // What follows belongs to this file up to the name of the next one.
-    const char *end = after(a, "name"), *size = after(a, "size"), *sum = after(a, "digest"), *url = after(a, "browser_download_url");
-    if (!size || !sum || !url || (end && (size > end || sum > end || url > end))) return false;
-    r->size = strtoul(size, NULL, 10);
-    if (r->size < 1024 || r->size > BIGGEST || !text(sum, s, sizeof s) || strncmp(s, "sha256:", 7) || strlen(s) != 71) return false;
-    for (int i = 0; i < 32; i++) {
-        unsigned v;
-        if (!strchr("0123456789abcdefABCDEF", s[7 + i * 2]) || !strchr("0123456789abcdefABCDEF", s[8 + i * 2]) || sscanf(s + 7 + i * 2, "%2x", &v) != 1) return false;
-        r->sum[i] = (uint8_t)v;
-    }
-    // Only a file of this one repository is loaded, whatever the answer says.
-    return text(url, r->url, sizeof r->url) && !strncmp(r->url, "https://github.com" HOME, 18 + sizeof HOME - 1) && !strstr(r->url, "..");
 }
 
 static bool right(const uint8_t *b, size_t n, const uint8_t *sum) {
@@ -166,51 +100,44 @@ static bool says(const wchar_t *file, uint32_t version) {
 static LONG get(void) {
     static uint32_t ready;      // this one waits next to the program already
     wchar_t path[MAX_PATH], fresh[LONG_PATH], url[300], near_it[MAX_PATH];
-    LONG is = NO_ANSWER;
+    char at[300];
+    uint64_t facts[2] = { 0 };  // the version and the size
+    uint8_t sum[32];
     size_t n = 0;
-    Release r = { 0 };
     char *page = malloc(PAGE), *file = NULL;
     if (!page || !me(path)) { free(page); return NO_ANSWER; }
     DWORD code = sample() ? from_disk(sample(), page, PAGE, &n) : web_page(L"api.github.com", LATEST, page, PAGE, &n);
-    page[n] = 0;
     // Without a release there is nothing newer.
-    if (code == 404) is = NEWEST;
-    else if (code == 200) {
-        char tag[40];
-        uint32_t there = text(after(page, "tag_name"), tag, sizeof tag) ? number(tag) : 0;
-        // Without a file there is nothing to install, so this one is still the newest.
-        if (there && (there <= mine || !has_file(page))) is = NEWEST;
-        else if (there && there == skipped()) { found = (LONG)there; is = FAILED; }
-        else if (!read_release(page, &r)) is = WRONG;
-        else {
-            found = (LONG)r.version;
-            swprintf(fresh, LONG_PATH, L"%ls.new", path);
-            if (ready == r.version && GetFileAttributesW(fresh) != INVALID_FILE_ATTRIBUTES) is = READY;
-            else if ((file = malloc(r.size + 2))) {
-                n = 0;
-                if (sample()) {
-                    wcscpy_s(near_it, MAX_PATH, sample());
-                    PathRemoveFileSpecW(near_it);
-                    PathAppendW(near_it, TEXT(FILE_NAME));
-                    code = from_disk(near_it, file, r.size + 2, &n);
-                } else {
-                    MultiByteToWideChar(CP_UTF8, 0, r.url + 18, -1, url, 300);
-                    code = web_page(L"github.com", url, file, r.size + 2, &n);
-                }
-                if (code != 200) is = NO_ANSWER;
-                else if (n != r.size || !right((uint8_t *)file, n, r.sum)) is = WRONG;
-                else {
-                    DWORD k = 0;
-                    HANDLE f = CreateFileW(fresh, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
-                    bool ok = f != INVALID_HANDLE_VALUE && WriteFile(f, file, (DWORD)n, &k, NULL) && k == n && FlushFileBuffers(f);
-                    if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
-                    is = !ok ? NO_ROOM : says(fresh, r.version) ? READY : WRONG;
-                    if (is == READY) ready = r.version; else DeleteFileW(fresh);
-                }
-            }
-        }
+    LONG is = code == 404 ? NEWEST : code != 200 ? NO_ANSWER : (LONG)sb_release_read((uint8_t *)page, n, mine, skipped(), facts, 2, sum, sizeof sum, (uint8_t *)at, sizeof at);
+    free(page);
+    if (facts[0]) found = (LONG)facts[0];
+    if (is != LOAD) return is;
+    uint32_t version = (uint32_t)facts[0];
+    size_t size = (size_t)facts[1];
+    swprintf(fresh, LONG_PATH, L"%ls.new", path);
+    if (ready == version && GetFileAttributesW(fresh) != INVALID_FILE_ATTRIBUTES) return READY;
+    if (!(file = malloc(size + 2))) return NO_ANSWER;
+    n = 0;
+    if (sample()) {
+        wcscpy_s(near_it, MAX_PATH, sample());
+        PathRemoveFileSpecW(near_it);
+        PathAppendW(near_it, L"bloody-smooth.exe");
+        code = from_disk(near_it, file, size + 2, &n);
+    } else {
+        MultiByteToWideChar(CP_UTF8, 0, at, -1, url, 300);
+        code = web_page(L"github.com", url, file, size + 2, &n);
     }
-    free(file); free(page);
+    if (code != 200) is = NO_ANSWER;
+    else if (n != size || !right((uint8_t *)file, n, sum)) is = WRONG;
+    else {
+        DWORD k = 0;
+        HANDLE f = CreateFileW(fresh, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+        bool ok = f != INVALID_HANDLE_VALUE && WriteFile(f, file, (DWORD)n, &k, NULL) && k == n && FlushFileBuffers(f);
+        if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+        is = !ok ? NO_ROOM : says(fresh, version) ? READY : WRONG;
+        if (is == READY) ready = version; else DeleteFileW(fresh);
+    }
+    free(file);
     return is;
 }
 
@@ -225,10 +152,8 @@ static DWORD WINAPI ask(void *arg) {
 // Looks for a new version than this one, on a thread. Returns 0 when that is not possible now. In a test, which has a folder
 // of its own, only a sample is looked at, so that no test ever changes itself.
 uint32_t sb_update_ask(const uint8_t *version, size_t n) {
-    char s[20] = "";
-    if (n >= sizeof s || (!chosen() && GetEnvironmentVariableW(L"BLOODY_SMOOTH_HOME", NULL, 0))) return 0;
-    memcpy(s, version, n);
-    if (!(mine = number(s)) || InterlockedExchange(&asking, 1)) return 0;
+    if (!chosen() && GetEnvironmentVariableW(L"BLOODY_SMOOTH_HOME", NULL, 0)) return 0;
+    if (!(mine = sb_release_number(version, n)) || InterlockedExchange(&asking, 1)) return 0;
     HANDLE h = CreateThread(NULL, 0, ask, NULL, 0, NULL);
     if (h) { CloseHandle(h); return 1; }
     InterlockedExchange(&asking, 0);
@@ -281,11 +206,7 @@ void sb_quit(void) {
 }
 
 // Ends the program with its version as a number. A file that was just loaded is asked this way.
-void sb_update_say(const uint8_t *version, size_t n) {
-    char s[20] = "";
-    if (n < sizeof s) memcpy(s, version, n);
-    ExitProcess(number(s));
-}
+void sb_update_say(const uint8_t *version, size_t n) { ExitProcess(sb_release_number(version, n)); }
 
 // Starts the copy that makes the change. After that this program has to end.
 uint32_t sb_update_take(void) {

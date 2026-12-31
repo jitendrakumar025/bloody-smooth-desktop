@@ -24,13 +24,13 @@ pub fn real(s: State, e: Entry) -> str {
     if k > 0 { e.name[0..k - 1].clone() } else { "" }
 }
 
-fn bin_listing() -> str needs { smooth.Files } {
+fn bin_listing() -> str needs { smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
     let cap: u64 = 65536
     loop {
         let buf = Vec.filled<u8>(cap, 0u8)
         let n = smooth.Files.bin_list(mut buf.items.slice_mut(0, cap))
         if n > cap { cap = n + 65536; continue }
-        return std.text.from_utf8_slice(buf.view_of()[0..n]) ?? ""
+        return smooth.disk.dated(buf.view_of()[0..n], smooth.disk.dates()).to_str() ?? ""
     }
 }
 
@@ -46,7 +46,7 @@ pub fn bin_paths(s: State, all: bool) -> (str, u64) {
 pub fn bin_can(s: State, id: i32) -> bool { if id == NEW { rows(s) > 0 } else if id == TRASH { picked(s) > 0 } else { false } }
 
 /// Puts back what is picked. Without anything picked it is all that is listed.
-fn restore(mut s: State) needs { smooth.Layer, smooth.Files } {
+fn restore(mut s: State) needs { smooth.Layer, smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
     if smooth.Files.busy() == 1 { s.note = smooth.t("Something else is still under way"); all_of(); return }
     let (what, n) = bin_paths(s, picked(s) == 0)
     if n == 0 { return }
@@ -56,7 +56,7 @@ fn restore(mut s: State) needs { smooth.Layer, smooth.Files } {
 }
 
 /// Asks first, because nothing can bring back what is deleted from the bin.
-fn ask_erase(mut s: State, all: bool) needs { smooth.Layer, smooth.Files } {
+fn ask_erase(mut s: State, all: bool) needs { smooth.Layer, smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
     if smooth.Files.busy() == 1 { s.note = smooth.t("Something else is still under way"); all_of(); return }
     // Emptying is about everything in the bin, not only about what the filter leaves.
     if all && !s.filter.is_empty() { set_filter(mut s, "") }
@@ -67,7 +67,7 @@ fn ask_erase(mut s: State, all: bool) needs { smooth.Layer, smooth.Files } {
     all_of()
 }
 
-fn answer(mut s: State, yes: bool) needs { smooth.Layer, smooth.Files } {
+fn answer(mut s: State, yes: bool) needs { smooth.Layer, smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
     let what = s.ask.paths.clone()
     s.ask = Ask {}
     if yes && !what.is_empty() { let _ = smooth.Files.bin_do(1, std.bytes.of_str(what)) }
@@ -105,7 +105,7 @@ fn draw_ask(s: State) needs { smooth.Layer } {
 }
 
 /// The menu in the bin.
-fn bin_menu(mut s: State, x: i32, y: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell } {
+fn bin_menu(mut s: State, x: i32, y: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell, smooth.disk.Disk, smooth.zip.Desk } {
     let some = picked(s) > 0
     let any = rows(s) > 0
     let one = picked(s) == 1

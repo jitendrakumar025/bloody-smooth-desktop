@@ -19,7 +19,7 @@
 enum { STRIP = 96, FONTS = 32, ICONS = 96, FINE = 4 };
 enum { MSG_EDIT = WM_APP + 1, MSG_JOB, MSG_VOLUME, MSG_GATHERED, MSG_ICON, MSG_NEWS, MSG_QUICK, MSG_HOT, MSG_CLIP, MSG_TURN, MSG_TRAY, MSG_PICKED, MSG_FEED, MSG_PRESS, MSG_GLIDE };
 static UINT told; // what another window of ours sends when settings changed
-enum { TIMER_TICK = 1, TIMER_CHANGED, TIMER_FRAME, TIMER_SHELL, TIMER_ICONS, TIMER_WAVE, TIMER_DRAG, TIMER_TURN, TIMER_LOOK, TIMER_REST, TIMER_TRAY, TIMER_PICKED, TIMER_FEED, TIMER_ROLL, TIMER_READ, TIMER_GLIDE };
+enum { TIMER_TICK = 1, TIMER_CHANGED, TIMER_FRAME, TIMER_SHELL, TIMER_ICONS, TIMER_WAVE, TIMER_DRAG, TIMER_TURN, TIMER_LOOK, TIMER_REST, TIMER_TRAY, TIMER_PICKED, TIMER_FEED, TIMER_ROLL, TIMER_READ, TIMER_GLIDE, TIMER_COPIED };
 enum { NEEDED = 560 }; // the height in points that the panels need at least
 enum { BAR = 46, EDGE = 8 }; // the height of the bar without a panel, and how far it is from the edge, in points
 static int late[3], late_side; // the end of a drag that came while Blood was busy, and the bar it was on
@@ -448,6 +448,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (w == TIMER_ROLL) { emit(EV_ROLL, 0, 0); return 0; }
         if (w == TIMER_WAVE) { emit(EV_WAVE, (int32_t)bar_peak(), 0); return 0; }
         if (w == TIMER_READ) { if (waiting()) { KillTimer(h, TIMER_READ); reader_tell(win); } return 0; }
+        if (w == TIMER_COPIED) { if (waiting() && !GetOpenClipboardWindow()) { KillTimer(h, TIMER_COPIED); emit(EV_COPIED, 0, 0); } return 0; }
         if (w == TIMER_ICONS) { KillTimer(h, TIMER_ICONS); invalidate_all(); return 0; }
         if (w == TIMER_SHELL) { if (waiting()) { KillTimer(h, TIMER_SHELL); emit(EV_SHELL, 0, 0); } return 0; }
         // While Blood is busy, in a menu for example, the timer goes on and the news waits.
@@ -485,7 +486,8 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case MSG_VOLUME: emit(EV_VOLUME, 0, 0); return 0;
     case WM_DISPLAYCHANGE: case WM_SETTINGCHANGE: if (m == WM_SETTINGCHANGE) SetTimer(h, TIMER_LOOK, 150, NULL); if (glass) SetTimer(h, TIMER_SHELL, 200, NULL); break;
     case WM_CLIPBOARDUPDATE:
-        if (glass) { emit(EV_COPIED, 0, 0); return 0; }
+        // The program that copied often still needs the clipboard. Who opens it at once makes the copy of that program fail.
+        if (glass) { SetTimer(h, TIMER_COPIED, 150, NULL); return 0; }
         InvalidateRect(h, NULL, FALSE); return 0;
     case WM_COMMAND: if (HIWORD(w) == EN_CHANGE && edit && (HWND)l == edit) emit(EV_EDIT, 2, 0); return 0;
     case WM_CTLCOLOREDIT:

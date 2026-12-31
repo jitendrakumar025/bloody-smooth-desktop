@@ -1,0 +1,40 @@
+namespace smooth.disk
+
+fn day_line(today: i32, y: i32, m: i32, d: i32) -> str {
+    let out = std.bytes.Bytes.new()
+    let time = (smooth.calendar.day_of(y, m, d) + 134774).to_u64() * DAY + 9 * 36000000000 + 5 * 600000000
+    line(mut out, dates_on((today + 134774).to_u64()), 'F', 12, time, "a b.txt")
+    let f = smooth.plain(out.to_str() ?? "").split("\t")
+    "${f[0]} ${f[1]} ${f[3]} ${f[4]}"
+}
+test "lists show dates in words" {
+    let today = smooth.calendar.day_of(2027, 1, 1)
+    assert day_line(today, 2027, 1, 1) == "F 12 Today, 09:05 a b.txt\n" && day_line(today, 2026, 12, 31) == "F 12 Yesterday, 09:05 a b.txt\n"
+    assert day_line(today, 2026, 12, 30) == "F 12 30 Dec 2026, 09:05 a b.txt\n" && day_line(today, 2027, 1, 2) == "F 12 2 Jan 2027, 09:05 a b.txt\n"
+}
+test "a list without dates gets them, and odd lines stay as they are" {
+    let day = 134774 + smooth.calendar.day_of(2027, 1, 1)
+    let d = dates_on(day.to_u64())
+    let time = day.to_u64() * DAY
+    let all = dated("\nD\t5\t${time}\t\tC:\\a\tC:\\\nx\nF\t1\nF\t1\t2\n\t\t\t\n", d)
+    assert smooth.plain(all.to_str() ?? "") == "\nD\t5\t${time}\tToday, 00:00\tC:\\a\tC:\\\nx\nF\t1\nF\t1\t2\n\t\t\t1 Jan 1601, 00:00\n"
+    assert dated("", d).len() == 0 && dated("\n", d).len() == 1 && dated("no end", d).len() == 7
+}
+test "hidden files are only listed when they should be" {
+    assert shows(32, 0) && !shows(HIDDEN, 0) && shows(HIDDEN, 1) && !shows(HIDDEN | SYSTEM, 1) && shows(HIDDEN | SYSTEM, 3)
+}
+test "parts of paths" {
+    assert join("C:\\", "a") == "C:\\a" && join("C:\\a", "b") == "C:\\a\\b" && last_part("C:\\a\\b.c") == "b.c" && last_part("x") == "x"
+    assert above("C:\\a") == "C:\\" && above("C:\\a\\b") == "C:\\a" && above("x") == ""
+}
+test "links are not gone into, but folders of OneDrive are" {
+    let t = Thing { attributes: FOLDER, tag: 0, size: 0, time: 0, from: 0, to: 0 }
+    assert goes_deeper(t)
+    t.attributes = FOLDER | LINK
+    t.tag = 0xA000000C
+    assert !goes_deeper(t)
+    t.tag = 0x9000601A
+    assert goes_deeper(t)
+    t.attributes = FOLDER | ONLINE
+    assert !goes_deeper(t)
+}

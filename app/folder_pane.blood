@@ -88,7 +88,7 @@ pub fn tells(s: State) -> (str, Vec<(str, str)>) {
 }
 
 /// Asks Windows about what the pane shows now, when it was something else before.
-fn pane_ask(mut s: State) needs { smooth.Files } {
+fn pane_ask(mut s: State) needs { smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
     if !paned(s) { if !s.pane.asked.is_empty() { s.pane = Pane {}; smooth.Files.detail(std.bytes.of_str("")) }; return }
     let to = subject(s)
     if to == s.pane.asked { return }
@@ -96,7 +96,7 @@ fn pane_ask(mut s: State) needs { smooth.Files } {
     s.pane = Pane { asked: move to, high: s.pane.high }
 }
 
-fn pane_news(mut s: State) needs { smooth.Layer, smooth.Files } {
+fn pane_news(mut s: State) needs { smooth.Layer, smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
     let n: [u64; 4] = [0, 0, 0, 0]
     if smooth.Files.detail_news(mut n) == 0 || s.pane.asked.is_empty() { return }
     s.pane.when = n[0]

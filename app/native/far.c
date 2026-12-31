@@ -17,7 +17,8 @@
 HWND layer_window(void);
 HANDLE layer_watching(const wchar_t *dir);
 void layer_watch(HANDLE w);
-uint64_t list_folder(const wchar_t *dir, uint8_t *out, size_t cap);
+uint64_t sb_disk_list(const uint8_t *dir, size_t n, uint8_t *out, size_t cap);
+DWORD disk_trouble(void);
 enum { MSG_FEED = WM_APP + 13 };
 enum { FINE, SILENT, DENIED, GIVEN_UP };
 
@@ -161,12 +162,14 @@ static int shares(const wchar_t *path, Lines *l) {
 }
 
 static int folder(const wchar_t *path, Lines *l) {
+    uint8_t dir[4000];
+    int k = WideCharToMultiByte(CP_UTF8, 0, path, (int)wcslen(path), (char *)dir, sizeof dir, NULL, NULL);
     for (size_t cap = 65536;;) {
         uint8_t *more = realloc(l->text, cap);
         if (!more) return SILENT;
         l->text = more;
-        uint64_t n = list_folder(path, l->text, cap);
-        if (!n) return meaning(GetLastError());
+        uint64_t n = sb_disk_list(dir, (size_t)k, l->text, cap);
+        if (!n) return meaning(disk_trouble());
         if (n <= cap) { l->n = n; return FINE; }
         cap = n + 65536;
     }

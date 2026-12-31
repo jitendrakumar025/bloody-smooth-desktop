@@ -1,0 +1,234 @@
+/// Files and folders, for code that runs on threads of its own too: `native/disk.c` does what Windows is needed for.
+/// Paths are whole ones. Times are numbers of 100 nanoseconds since 1601, by the clock of this computer.
+namespace smooth.disk
+
+extern service Disk {
+    /// Opens a file: one of READ, READ_BUSY and MAKE. 0 when that is not possible.
+    fn open(path: [u8], how: u32) -> u64 = "sb_disk_open";
+    fn size(f: u64) -> u64 = "sb_disk_size";
+    /// Reads as much as there is room for. Returns how much that was, or -1.
+    fn read(f: u64, at: u64, mut to: [u8]) -> i64 = "sb_disk_read";
+    fn write(f: u64, at: u64, from: [u8]) -> u32 = "sb_disk_write";
+    /// A new file goes again when it is not to be kept (0). With a time it gets that one.
+    fn close(f: u64, keep: u32, time: u64) = "sb_disk_close";
+    /// Attributes, size, time, and time in UTC. 0 when it is not there.
+    fn about(path: [u8], mut out: [u64]) -> u32 = "sb_disk_about";
+    fn whole(path: [u8], mut out: [u8]) -> u64 = "sb_disk_whole";
+    fn make(path: [u8]) -> u32 = "sb_disk_make";
+    fn delete(path: [u8], dir: u32) -> u32 = "sb_disk_delete";
+    /// The mark that Windows puts on files from the internet.
+    fn mark(path: [u8], mut out: [u8]) -> u64 = "sb_disk_mark";
+    fn set_mark(path: [u8], s: [u8]) = "sb_disk_set_mark";
+    fn enter(path: [u8]) -> u64 = "sb_disk_enter";
+    /// Which files are listed though Windows hides them: 1 for those, and 2 for the ones it protects too.
+    fn unhidden() -> u32 = "sb_unhidden";
+    fn next(walk: u64, mut out: [u8]) -> u64 = "sb_disk_next";
+    fn leave(walk: u64) = "sb_disk_leave";
+    fn now() -> u64 = "sb_disk_now";
+    fn far(letter: u32) -> u32 = "sb_disk_far";
+    fn temp(mut out: [u8]) -> u64 = "sb_disk_temp";
+    fn number() -> u64 = "sb_disk_number";
+}
+
+pub const READ: u32 = 0
+pub const READ_BUSY: u32 = 1
+pub const MAKE: u32 = 2
+
+pub const HIDDEN: u32 = 2
+pub const SYSTEM: u32 = 4
+pub const FOLDER: u32 = 16
+pub const LINK: u32 = 1024
+/// Looking into it would fetch it from the internet.
+const ONLINE: u32 = 0x40000
+/// A link leads to another place. Folders that OneDrive keeps are marked as links too, but without this.
+const ELSEWHERE: u32 = 0x20000000
+
+pub const DAY: u64 = 864000000000
+/// From 1601 to 1970.
+const DAYS_BEFORE: u64 = 134774
+
+/// One thing in a folder. The name is where `from` and `to` say in the text it was read from.
+@derive(Copy)
+pub struct Thing { attributes: u32, tag: u32, size: u64, time: u64, from: u64, to: u64 }
+
+pub fn is_dir(t: Thing) -> bool { t.attributes & FOLDER != 0 }
+
+/// Whether it leads to another place, which could go round in a circle.
+pub fn leads_away(t: Thing) -> bool { t.attributes & LINK != 0 && t.tag & ELSEWHERE != 0 }
+
+/// Whether to go into it: a folder that is here, and no link to one.
+pub fn goes_deeper(t: Thing) -> bool { is_dir(t) && t.attributes & ONLINE == 0 && !leads_away(t) }
+
+/// Whether it is listed: `unhidden` has 1 for what Windows hides and 2 for what it protects too.
+pub fn shows(attributes: u32, unhidden: u32) -> bool {
+    attributes & HIDDEN == 0 || (unhidden & 1 != 0 && (attributes & SYSTEM == 0 || unhidden & 2 != 0))
+}
+
+/// The thing at a place in what `Disk.next` wrote. The next one follows its name.
+pub fn thing(b: [u8], at: u64) -> Thing {
+    let from = at + 28
+    Thing {
+        attributes: std.bytes.load_u32_le(b, at), tag: std.bytes.load_u32_le(b, at + 4), size: std.bytes.load_u64_le(b, at + 8)
+        time: std.bytes.load_u64_le(b, at + 16), from: from, to: from + std.bytes.load_u32_le(b, at + 24).to_u64()
+    }
+}
+
+/// How much of a folder is read at once.
+pub const PIECE: u64 = 65536
+
+// ---- Paths ----
+
+pub fn join(a: str, b: str) -> str { if a.is_empty() || a.ends_with("\\") { "${a}${b}" } else { "${a}\\${b}" } }
+
+/// What follows the last backslash.
+pub fn last_part(path: str) -> str { path[(path.rfind("\\") ?? return path.clone()) + 1..path.len()].clone() }
+
+/// The folder that something is in. Of "C:\a" it is "C:\".
+pub fn above(path: str) -> str {
+    let i = path.rfind("\\") ?? return ""
+    if i <= 2 { path[0..i + 1].clone() } else { path[0..i].clone() }
+}
+
+pub fn is_there(path: str) -> bool needs { Disk } {
+    let about: [u64; 4] = [0, 0, 0, 0]
+    Disk.about(path, mut about) == 1
+}
+
+/// All that is in a folder, with the names. The folder is not open any more then.
+pub fn things(dir: str) -> Vec<(Thing, str)> needs { Disk } {
+    let out: Vec<(Thing, str)> = []
+    let walk = Disk.enter(dir)
+    if walk == 0 { return out }
+    let buf = Vec.filled<u8>(PIECE, 0u8)
+    loop {
+        let n = Disk.next(walk, mut buf.items.slice_mut(0, PIECE))
+        if n == 0 { break }
+        let at: u64 = 0
+        while at < n { let t = thing(buf.view_of(), at); at = t.to; out.push((t, std.text.from_utf8_lossy(buf.view_of()[t.from..t.to]))) }
+    }
+    Disk.leave(walk)
+    out
+}
+
+/// Deletes a folder with all that is in it. Links are deleted themselves, never what they lead to.
+pub fn delete_tree(dir: str) needs { Disk } {
+    for (t, name) in things(dir) {
+        let path = join(dir, name)
+        if !is_dir(t) { let _ = Disk.delete(path, 0) } else if t.attributes & LINK != 0 { let _ = Disk.delete(path, 1) } else { delete_tree(path) }
+    }
+    let _ = Disk.delete(dir, 1)
+}
+
+// ---- Lists ----
+
+/// What the dates of a list need to be written.
+pub struct Dates { today: u64, months: Vec<str> }
+
+pub fn dates() -> Dates needs { Disk } { dates_on(Disk.now() / DAY) }
+pub fn dates_on(today: u64) -> Dates {
+    Dates {
+        today: today
+        months: [
+            smooth.t("Jan@short"), smooth.t("Feb@short"), smooth.t("Mar@short"), smooth.t("Apr@short"), smooth.t("May@short"), smooth.t("Jun@short")
+            smooth.t("Jul@short"), smooth.t("Aug@short"), smooth.t("Sep@short"), smooth.t("Oct@short"), smooth.t("Nov@short"), smooth.t("Dec@short")
+        ]
+    }
+}
+
+fn two(mut out: std.bytes.Bytes, n: u64) { out.push_byte('0' + (n / 10 % 10).to_u8()); out.push_byte('0' + (n % 10).to_u8()) }
+
+/// The date and time to show.
+fn when(mut out: std.bytes.Bytes, d: Dates, stamp: u64) {
+    let time = if stamp >> 63 != 0 { 0u64 } else { stamp }
+    let day = time / DAY
+    let minute = time % DAY / 600000000
+    if day == d.today { out.push_str(smooth.t("Today")) } else if day + 1 == d.today { out.push_str(smooth.t("Yesterday")) } else {
+        let (y, m, k) = smooth.calendar.date_of(day.to_i32() - DAYS_BEFORE.to_i32())
+        out.push_str("\u{e}{0} {1} {2}\u{10}")
+        out.push_u64(k.to_u64())
+        out.push_byte(16)
+        out.push_str(d.months[(m - 1).to_u64()])
+        out.push_byte(16)
+        out.push_u64(y.to_u64())
+        out.push_byte(15)
+    }
+    out.push_str(", ")
+    two(mut out, minute / 60)
+    out.push_byte(':')
+    two(mut out, minute % 60)
+}
+
+/// Adds a line to a list: D or F, or d or f for what is hidden, the size, a number that orders by date, the date to
+/// show, and the name, split by tabs.
+pub fn line(mut out: std.bytes.Bytes, d: Dates, kind: u8, size: u64, time: u64, name: [u8]) {
+    out.push_byte(kind)
+    out.push_byte('\t')
+    out.push_u64(size)
+    out.push_byte('\t')
+    out.push_u64(time)
+    out.push_byte('\t')
+    when(mut out, d, time)
+    out.push_byte('\t')
+    out.push_bytes(name)
+    out.push_byte('\n')
+}
+
+/// The same lines with their dates, where a list has none yet.
+pub fn dated(list: [u8], d: Dates) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(list.len + list.len / 2)
+    let at: u64 = 0
+    while at < list.len {
+        let end = list.find_byte(at, list.len, '\n')
+        // The time stands between the second and the third tab, and the date comes behind that.
+        let tab = at
+        for _ in 0..2 { if tab < end { tab = std.num.min(list.find_byte(tab, end, '\t') + 1, end) } }
+        let to = if tab < end { list.find_byte(tab, end, '\t') } else { end }
+        if to < end {
+            let stamp: u64 = 0
+            for b in list[tab..to] { if b >= '0' && b <= '9' && stamp < 1000000000000000000 { stamp = stamp * 10 + (b - '0').to_u64() } }
+            out.push_bytes(list[at..to + 1])
+            when(mut out, d, stamp)
+            at = to + 1
+        }
+        out.push_bytes(list[at..end])
+        out.push_byte('\n')
+        at = end + 1
+    }
+    out
+}
+
+/// What is in a folder, a line for each, after an empty line. Nothing when it cannot be read.
+pub fn list(dir: [u8]) -> std.bytes.Bytes needs { Disk } {
+    let out = std.bytes.Bytes.new()
+    let buf = Vec.filled<u8>(PIECE * 2, 0u8)
+    let n = Disk.whole(dir, mut buf.items.slice_mut(0, PIECE * 2))
+    let walk = Disk.enter(buf.view_of()[0..n])
+    if walk == 0 { return out }
+    let d = dates()
+    let unhidden = Disk.unhidden()
+    out.push_byte('\n')
+    loop {
+        let n = Disk.next(walk, mut buf.items.slice_mut(0, PIECE))
+        if n == 0 { break }
+        let b: [u8] = buf.view_of()
+        let at: u64 = 0
+        while at < n {
+            let t = thing(b, at)
+            at = t.to
+            if !shows(t.attributes, unhidden) { continue }
+            let kind: u8 = if is_dir(t) { 'D' } else { 'F' }
+            line(mut out, d, if t.attributes & HIDDEN != 0 { kind | 32 } else { kind }, t.size, t.time, b[t.from..t.to])
+        }
+    }
+    Disk.leave(walk)
+    out
+}
+
+/// The same for `native/far.c`, which asks other computers on a thread of its own. Returns the bytes that the whole list
+/// needs. When that is more than there is room for, nothing was written.
+@export("sb_disk_list")
+pub fn list_out(dir: [u8], mut out: [u8]) -> u64 needs { Disk } {
+    let all = list(dir)
+    if all.len() <= out.len { let _ = out.copy_from(all.view_of()) }
+    all.len()
+}

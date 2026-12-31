@@ -1,0 +1,330 @@
+/// Packs a file with Deflate, piece by piece. Repetitions are looked for in the last 32 KB.
+namespace smooth.deflate
+
+/// How much is packed at once, how far back repetitions may be, and how many places are remembered.
+pub const CHUNK: u64 = 131072
+const BACK: u64 = 32768
+const HASH: u64 = 32768
+const ROOM: u64 = 163848
+const FEW: u64 = 3
+const MOST_LEN: u64 = 258
+const NOWHERE: u32 = 0xFFFFFFFF
+
+/// The archive that is written: what is not in the file yet, and bits that are no whole byte yet.
+pub struct Pack { f: u64, out: std.bytes.Bytes, written: u64, bits: u64, held: u64, bad: bool }
+
+/// What looking for repetitions needs. It is made once for all files.
+pub struct Squeeze { buf: Vec<u8>, head: Vec<u32>, prev: Vec<u32>, token: Vec<u32> }
+
+pub fn squeeze() -> Squeeze {
+    Squeeze { buf: Vec.filled<u8>(ROOM, 0u8), head: Vec.filled<u32>(HASH, NOWHERE), prev: Vec.filled<u32>(ROOM, NOWHERE), token: Vec.filled<u32>(CHUNK + 1, 0u32) }
+}
+pub fn pack(f: u64) -> Pack { Pack { f: f, out: std.bytes.Bytes.with_capacity(80000), written: 0, bits: 0, held: 0, bad: false } }
+
+/// How long the archive is by now.
+pub fn total(p: Pack) -> u64 { p.written + p.out.len() }
+
+pub fn flush(mut p: Pack) needs { smooth.disk.Disk } {
+    if p.out.len() == 0 { return }
+    if smooth.disk.Disk.write(p.f, p.written, p.out.view_of()) == 0 { p.bad = true }
+    p.written += p.out.len()
+    p.out.clear()
+}
+pub fn bytes(mut p: Pack, b: [u8]) needs { smooth.disk.Disk } {
+    p.out.push_bytes(b)
+    if p.out.len() >= 65536 { flush(mut p) }
+}
+
+/// Adds up to 32 bits. The caller sees to it that what is written gets into the file now and then.
+@inline
+fn put(mut p: Pack, v: u32, n: u32) {
+    p.bits |= v.to_u64() << p.held
+    p.held += n.to_u64()
+    if p.held >= 32 {
+        p.out.push_u32_le((p.bits & 0xFFFFFFFF).to_u32())
+        p.bits >>= 32
+        p.held -= 32
+    }
+}
+/// Fills up to a whole byte.
+fn align(mut p: Pack) {
+    while p.held > 0 { p.out.push_byte((p.bits & 255).to_u8()); p.bits >>= 8; p.held = p.held.saturating_sub(8) }
+    p.bits = 0
+}
+
+struct Node { f: u32, left: u64, right: u64 }
+const LEAF: u64 = 9999
+
+/// Lengths of Huffman codes for how often each symbol comes, none longer than `most`.
+fn lengths(freq: [u32], most: u64, mut len: [u8]) {
+    let order: Vec<u64> = []
+    len.fill(0u8)
+    for i in 0..freq.len { if freq[i] != 0 { order.push(i) } }
+    let k = order.len()
+    if k == 0 { return }
+    if k == 1 { len[order[0]] = 1; return }
+    let gap = k / 2
+    while gap > 0 {
+        for i in gap..k {
+            let v = order[i]
+            let j = i
+            while j >= gap && freq[order[j - gap]] > freq[v] { order[j] = order[j - gap]; j -= gap }
+            order[j] = v
+        }
+        gap /= 2
+    }
+    let node: Vec<Node> = []
+    for i in order { node.push(Node { f: freq[i], left: LEAF, right: LEAF }) }
+    // Two rows, both from rare to frequent: the symbols, and what was joined.
+    let a: u64 = 0
+    let b = k
+    while node.len() < 2 * k - 1 {
+        let pick: [u64; 2] = [0, 0]
+        for j in 0u64..2 { if a < k && (b == node.len() || node[a].f <= node[b].f) { pick[j] = a; a += 1 } else { pick[j] = b; b += 1 } }
+        node.push(Node { f: node[pick[0]].f + node[pick[1]].f, left: pick[0], right: pick[1] })
+    }
+    let deep: Vec<u64> = Vec.filled<u64>(node.len(), 0u64)
+    let count: [i64; 64] = [0; 64]
+    let i = node.len()
+    while i > 0 {
+        i -= 1
+        if node[i].left != LEAF { deep[node[i].left] = deep[i] + 1; deep[node[i].right] = deep[i] + 1 } else { count[std.num.min(deep[i], 63)] += 1 }
+    }
+    // What is too long is made short, and others longer, until the codes fit again.
+    for i in most + 1..64 { count[most] += count[i]; count[i] = 0 }
+    let sum: i64 = 0
+    for i in 1..most + 1 { sum += count[i] << (most - i).to_i64() }
+    while sum > 1i64 << most.to_i64() {
+        let i = most - 1
+        while count[i] == 0 { i -= 1 }
+        count[most] -= 1
+        count[i] -= 1
+        count[i + 1] += 2
+        sum -= 1
+    }
+    let at: u64 = 0
+    let l = most
+    while l > 0 { for _ in 0..count[l] { len[order[at]] = l.to_u8(); at += 1 }; l -= 1 }
+}
+
+/// The codes for these lengths, with their first bit lowest.
+fn words(len: [u8], mut code: [u32]) {
+    let count: [u32; 17] = [0; 17]
+    let next: [u32; 17] = [0; 17]
+    for l in len { count[l.to_u64()] += 1 }
+    count[0] = 0
+    for l in 1u64..16 { next[l + 1] = (next[l] + count[l]) << 1 }
+    for i in 0..len.len {
+        let l = len[i].to_u32()
+        if l == 0 { code[i] = 0; continue }
+        let c = next[l.to_u64()]
+        next[l.to_u64()] += 1
+        let t: u32 = 0
+        for b in 0..l { t |= (c >> b & 1) << (l - 1 - b) }
+        code[i] = t
+    }
+}
+
+fn len_slot(l: u32) -> u64 { let i: u64 = 28; while i > 0 && smooth.inflate.LEN_BASE[i] > l { i -= 1 }; i }
+fn far_slot_of(d: u32) -> u64 { let i: u64 = 29; while i > 0 && smooth.inflate.FAR_BASE[i] > d { i -= 1 }; i }
+
+/// Which code a length and a distance have, for every one of them.
+pub struct Slots { len: Vec<u8>, far: Vec<u8> }
+pub fn slots() -> Slots {
+    let s = Slots { len: Vec.filled<u8>(512, 0u8), far: Vec.filled<u8>(512, 0u8) }
+    for i in 3u32..259 { s.len[i.to_u64()] = len_slot(i).to_u8() }
+    for i in 0u32..256 { s.far[i.to_u64()] = far_slot_of(i + 1).to_u8(); s.far[i.to_u64() + 256] = far_slot_of((i << 7) + 1).to_u8() }
+    s
+}
+@inline
+fn far_slot(s: Slots, d: u32) -> u64 { s.far[if d <= 256 { d - 1 } else { 256 + (d - 1 >> 7) }.to_u64()].to_u64() }
+
+/// The lengths of all codes, written short: 16 repeats the last one, 17 and 18 are rows of nothing.
+fn rows(all: [u8]) -> Vec<(u32, u32)> {
+    let out: Vec<(u32, u32)> = []
+    let i: u64 = 0
+    while i < all.len {
+        let v = all[i].to_u32()
+        let run: u32 = 1
+        while i + run.to_u64() < all.len && all[i + run.to_u64()] == all[i] { run += 1 }
+        i += run.to_u64()
+        if v == 0 { while run >= 3 { let r = std.num.min(run, 138); out.push(if r > 10 { (18, r - 11) } else { (17, r - 3) }); run -= r } }
+        else { out.push((v, 0)); run -= 1; while run >= 3 { let r = std.num.min(run, 6); out.push((16, r - 3)); run -= r } }
+        for _ in 0..run { out.push((v, 0)) }
+    }
+    out
+}
+
+/// One block: what was found in a chunk as single bytes and as repetitions (away << 9 | length).
+fn block(mut p: Pack, s: Slots, token: [u32], raw: [u8], last: bool) needs { smooth.disk.Disk } {
+    let fl: [u32; 286] = [0; 286]
+    let fd: [u32; 30] = [0; 30]
+    let fc: [u32; 19] = [0; 19]
+    fl[256] = 1
+    for t in token {
+        let away = t >> 9
+        if away == 0 { fl[t.to_u64()] += 1; continue }
+        fl[257 + s.len[(t & 511).to_u64()].to_u64()] += 1
+        fd[far_slot(s, away)] += 1
+    }
+    // One distance at least, because some programs refuse a block without any.
+    let none = true
+    for n in fd { if n != 0 { none = false } }
+    if none { fd[0] = 1 }
+    let ll: [u8; 286] = [0; 286]
+    let ld: [u8; 30] = [0; 30]
+    let lc: [u8; 19] = [0; 19]
+    lengths(fl, 15, mut ll)
+    lengths(fd, 15, mut ld)
+    let nl: u64 = 286
+    let nd: u64 = 30
+    while nl > 257 && ll[nl - 1] == 0 { nl -= 1 }
+    while nd > 1 && ld[nd - 1] == 0 { nd -= 1 }
+    let all = ll[0..nl].to_vec()
+    all.append_copy(ld[0..nd].to_vec())
+    let short = rows(all)
+    for (a, _) in short { fc[a.to_u64()] += 1 }
+    lengths(fc, 7, mut lc)
+    let nc: u64 = 19
+    while nc > 4 && lc[smooth.inflate.LEN_ORDER[nc - 1]] == 0 { nc -= 1 }
+    let cost: u64 = 17 + nc * 3
+    for i in 0u64..19 { cost += fc[i].to_u64() * (lc[i].to_u64() + if i == 16 { 2 } else if i == 17 { 3 } else if i == 18 { 7 } else { 0 }) }
+    for i in 0u64..286 { cost += fl[i].to_u64() * (ll[i].to_u64() + if i > 256 { smooth.inflate.LEN_MORE[i - 257].to_u64() } else { 0 }) }
+    for i in 0u64..30 { cost += fd[i].to_u64() * (ld[i].to_u64() + smooth.inflate.FAR_MORE[i].to_u64()) }
+    if cost >= raw.len * 8 + 80 {
+        // It does not get smaller, so it stays as it is.
+        let at: u64 = 0
+        loop {
+            let part = std.num.min(raw.len - at, 65535)
+            put(mut p, if last && at + part == raw.len { 1 } else { 0 }, 1)
+            put(mut p, 0, 2)
+            align(mut p)
+            p.out.push_u16_le(part.to_u16())
+            p.out.push_u16_le((65535 - part).to_u16())
+            bytes(mut p, raw[at..at + part])
+            at += part
+            if at == raw.len { break }
+        }
+        return
+    }
+    let cl: [u32; 286] = [0; 286]
+    let cd: [u32; 30] = [0; 30]
+    let cc: [u32; 19] = [0; 19]
+    words(ll, mut cl)
+    words(ld, mut cd)
+    words(lc, mut cc)
+    put(mut p, if last { 1 } else { 0 }, 1)
+    put(mut p, 2, 2)
+    put(mut p, (nl - 257).to_u32(), 5)
+    put(mut p, (nd - 1).to_u32(), 5)
+    put(mut p, (nc - 4).to_u32(), 4)
+    for i in 0..nc { put(mut p, lc[smooth.inflate.LEN_ORDER[i]].to_u32(), 3) }
+    for (a, b) in short { put(mut p, cc[a.to_u64()], lc[a.to_u64()].to_u32()); if a > 15 { put(mut p, b, if a == 16 { 2 } else if a == 17 { 3 } else { 7 }) } }
+    for t in token {
+        let away = t >> 9
+        let l = t & 511
+        if away == 0 { put(mut p, cl[l.to_u64()], ll[l.to_u64()].to_u32()); continue }
+        let a = s.len[l.to_u64()].to_u64()
+        let b = far_slot(s, away)
+        put(mut p, cl[257 + a], ll[257 + a].to_u32())
+        put(mut p, l - smooth.inflate.LEN_BASE[a], smooth.inflate.LEN_MORE[a])
+        put(mut p, cd[b], ld[b].to_u32())
+        put(mut p, away - smooth.inflate.FAR_BASE[b], smooth.inflate.FAR_MORE[b])
+    }
+    put(mut p, cl[256], ll[256].to_u32())
+    if p.out.len() >= 65536 { flush(mut p) }
+}
+
+@inline @overflow(wrap)
+fn hash3(b: [u8], i: u64) -> u64 { (((std.bytes.load_u32_le(b, i) & 0xFFFFFF) * 0x9E3779B1) >> 17).to_u64() }
+
+/// The longest repetition of what is at `at`: how long it is, 0 for none, and how far back.
+fn longest(q: Squeeze, at: u64, end: u64, begin: u32) -> (u64, u64) {
+    let room = std.num.min(end - at, MOST_LEN)
+    if room < FEW { return (0, 0) }
+    let buf: [u8] = q.buf.view_of()
+    let best = FEW - 1
+    let away: u64 = 0
+    let from = begin.to_u64()
+    for _ in 0..48 {
+        if from >= at || at - from > BACK { break }
+        if buf[from + best] == buf[at + best] && buf[from] == buf[at] {
+            let k = std.bytes.common_prefix_len(buf[from..from + room], buf[at..at + room])
+            if k > best { best = k; away = at - from; if k == room { break } }
+        }
+        from = q.prev[from].to_u64()
+    }
+    if best >= FEW { (best, away) } else { (0, 0) }
+}
+
+@inline
+fn seen(mut q: Squeeze, j: u64, end: u64) {
+    if j + 2 >= end { q.prev[j] = NOWHERE; return }
+    let h = hash3(q.buf.view_of(), j)
+    q.prev[j] = q.head[h]
+    q.head[h] = j.to_u32()
+}
+
+/// Finds the repetitions in `q.buf` from `kept` to `end`. Returns how many tokens they are.
+fn tokens(mut q: Squeeze, kept: u64, end: u64) -> u64 {
+    let count: u64 = 0
+    let ahead: u64 = 0
+    let ahead_far: u64 = 0
+    let i = kept
+    while i < end {
+        let k = ahead
+        let away = ahead_far
+        ahead = 0
+        if k == 0 {
+            if i + 2 < end { let (a, b) = longest(q, i, end, q.head[hash3(q.buf.view_of(), i)]); k = a; away = b }
+            seen(mut q, i, end)
+        }
+        if k == 0 { q.token[count] = q.buf[i].to_u32(); count += 1; i += 1; continue }
+        let from = i + 1
+        if k < 64 && i + 1 < end {
+            // Perhaps there is a longer repetition one byte later.
+            let (next, next_far) = if i + 3 < end { longest(q, i + 1, end, q.head[hash3(q.buf.view_of(), i + 1)]) } else { (0u64, 0u64) }
+            seen(mut q, i + 1, end)
+            if next > k { q.token[count] = q.buf[i].to_u32(); count += 1; ahead = next; ahead_far = next_far; i += 1; continue }
+            from = i + 2
+        }
+        q.token[count] = (away << 9 | k).to_u32()
+        count += 1
+        for j in from..i + k { seen(mut q, j, end) }
+        i += k
+    }
+    count
+}
+
+/// Packs all of the file `f`, or only copies it with `store`. Gives its size and checksum, and whether it could be read to its end.
+pub fn file(mut p: Pack, mut q: Squeeze, s: Slots, f: u64, store: bool) -> (u64, u32, bool) needs { smooth.disk.Disk, smooth.zip.Desk } {
+    let kept: u64 = 0
+    let size: u64 = 0
+    let crc: u32 = 0
+    for h in 0..HASH { q.head[h] = NOWHERE }
+    p.bits = 0
+    p.held = 0
+    loop {
+        let got = smooth.disk.Disk.read(f, size, mut q.buf.items.slice_mut(kept, kept + CHUNK))
+        if got < 0 { return (size, crc, false) }
+        let n = got.to_u64()
+        let last = n < CHUNK
+        let end = kept + n
+        crc = std.hash.crc32_from(crc, q.buf.view_of()[kept..end])
+        size += n
+        if smooth.zip.Desk.more(n) != 0 { return (size, crc, false) }
+        if store { bytes(mut p, q.buf.view_of()[kept..end]) } else {
+            let count = tokens(mut q, kept, end)
+            block(mut p, s, q.token.view_of()[0..count], q.buf.view_of()[kept..end], last)
+            // The last 32 KB stay, because what follows may repeat them.
+            let cut = end.saturating_sub(BACK)
+            q.buf.copy_within(0, cut, end - cut)
+            for h in 0..HASH { let v = q.head[h]; q.head[h] = if v != NOWHERE && v.to_u64() >= cut { v - cut.to_u32() } else { NOWHERE } }
+            for j in cut..end { let v = q.prev[j]; q.prev[j - cut] = if v != NOWHERE && v.to_u64() >= cut { v - cut.to_u32() } else { NOWHERE } }
+            kept = end - cut
+        }
+        if last || p.bad { break }
+    }
+    if !store { align(mut p) }
+    (size, crc, !p.bad)
+}

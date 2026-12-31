@@ -5,6 +5,11 @@ HWND layer_job(void) { return NULL; }
 void layer_job_done(HWND h) { (void)h; SetEvent(done); }
 HWND layer_window(void) { return NULL; }
 void find_stop(void) {}
+void far_drive(wchar_t a, wchar_t *b, size_t c, uint64_t *d, uint64_t *e) { (void)a; (void)b; (void)c; (void)d; (void)e; }
+bool layer_glass(void) { return false; }
+bool layer_ours(HWND h) { (void)h; return false; }
+void layer_front(HWND h) { (void)h; }
+const wchar_t *words_wide(const char *key) { (void)key; return L"Copy"; }
 static wchar_t dir[MAX_PATH];
 static int bad;
 static wchar_t *at(const wchar_t *name) { static wchar_t p[8][600]; static int k; wchar_t *o = p[k = (k + 1) % 8]; swprintf(o, 600, L"%ls\\%ls", dir, name); return o; }

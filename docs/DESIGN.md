@@ -13,6 +13,10 @@ manager, each in a process of its own, so that one that fails takes nothing with
 Logic belongs in Blood, also when it runs on a thread that C has made. C then calls a function with `@export`, such as `sb_page_read` in
 `fetched.blood`, which reads what `native/fetch.c` has loaded. Such a function keeps nothing between two calls, so any thread may call it.
 
+Files are reached through `disk.blood`: a few small calls of `native/disk.c` to read, to write and to go through a folder. `zip.blood`,
+`inflate.blood` and `deflate.blood` (archives) and `find.blood` (search and sizes) are built on it and run on threads that `native/zip.c` and
+`native/find.c` make. An archive or a page from the internet may hold anything, so what comes from there is checked before it is used.
+
 `native/layer.c` is the whole drawing layer: windows painted in software, shown by the compositor of Windows, with `glass.c` for the blurred
 background. It was written for this program because it starts faster and needs less memory than a general toolkit.
 

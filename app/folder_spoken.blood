@@ -191,7 +191,7 @@ fn say_look(s: State, mut v: Vec<smooth.Said>) {
     }
 }
 
-fn speak(s: State) needs { smooth.Layer, smooth.Files } {
+fn speak(s: State) needs { smooth.Layer, smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
     let can: Vec<bool> = []
     for t in tools(s) { can.push(possible(s, t.id)) }
     let far = smooth.Files.progress()

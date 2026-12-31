@@ -34,7 +34,7 @@ try {
   Check 'the good one is in place' ((Sum "$Work\good\app\my bar.exe") -eq $is)
   Check 'the old bar ended and one new one runs' ($run.good.HasExited -and (Of 'good').Count -eq 1)
   Check 'the one that does not start is gone again' ((Sum "$Work\dead\app\my bar.exe") -eq $was); Check 'the old bar runs once more' ($run.dead.HasExited -and (Of 'dead').Count -eq 1)
-  Check "and its version is remembered ($(Get-Content "$Work\dead\home\update.txt" -ErrorAction SilentlyContinue))" ((Get-Content "$Work\dead\home\update.txt" -ErrorAction SilentlyContinue) -eq '31000')
+  Check "and its version is remembered ($(Get-Content "$Work\dead\home\update.txt" -ErrorAction SilentlyContinue))" ((Get-Content "$Work\dead\home\update.txt" -ErrorAction SilentlyContinue) -eq [string]([version]$Version).ForEach({ $_.Major * 1000000 + $_.Minor * 1000 + $_.Build }))
   foreach ($c in 'damaged', 'short', 'stranger', 'off') { Check "$c`: nothing changed" ((Sum "$Work\$c\app\my bar.exe") -eq $was -and -not $run[$c].HasExited -and (Get-ChildItem "$Work\$c\app").Count -eq 1) }
   foreach ($c in 'good', 'dead') { "$c`: " + ((Get-ChildItem "$Work\$c\app").Name -join ', ') }
 } finally { foreach ($c in $cases) { Of $c | Stop-Process -Force } }

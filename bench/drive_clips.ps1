@@ -30,6 +30,8 @@ public class U {
 [void][U]::SetProcessDpiAwarenessContext([IntPtr](-4))
 $zero = [IntPtr]::Zero; $none = [NullString]::Value; $script:bad = 0
 if ([U]::Idle() -lt 8000) { 'somebody is using the computer, try later'; return }
+# A bar that already runs gets Win+V instead, and everything that is copied here pushes the person's own entries out of its list.
+if (-not [U]::RegisterHotKey($zero, 9, 1, 0x20)) { 'FAIL  a bar is running already, close it first'; return }; [void][U]::UnregisterHotKey($zero, 9)
 function Rest($ms) { $e = (Get-Date).AddMilliseconds($ms); while ((Get-Date) -lt $e) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 10 } }
 function Check($what, $ok) { if ($ok) { "ok    $what" } else { "FAIL  $what"; $script:bad++ } }
 function Until($ms, $test) { $e = (Get-Date).AddMilliseconds($ms); while ((Get-Date) -lt $e) { if (& $test) { return $true }; Rest 40 }; $false }
