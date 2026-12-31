@@ -916,7 +916,7 @@ static int font(int size, int weight) {
     return font_count++;
 }
 
-// Texts are English and marked: `words.c` has them in the language of the user.
+// Texts are English and marked: `tongue.blood` has them in the language of the user.
 bool words_marked(const uint8_t *s, size_t n);
 size_t words_open(const uint8_t *s, size_t n, char *out, size_t cap);
 const wchar_t *words_face(void);

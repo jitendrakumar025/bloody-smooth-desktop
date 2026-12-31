@@ -1,4 +1,4 @@
-/// Texts in the language of the user. In the code they are English and only marked here. `native/words.c` puts the words
+/// Texts in the language of the user. In the code they are English and only marked here. `tongue.blood` puts the words
 /// of the language in their place when they are drawn, measured or said. Names of files, windows and people have no mark,
 /// so they always stay as they are. What comes after an "@" tells two meanings of one English word apart.
 namespace smooth

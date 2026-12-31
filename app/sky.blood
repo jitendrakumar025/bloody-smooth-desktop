@@ -1,5 +1,5 @@
 /// The weather: the town that was chosen, what Open-Meteo says about it, the part of the status island that shows it, and
-/// the panel above. `native/weather.c` asks and has the pictures.
+/// the panel above. `sky_read.blood` reads the answers and has the pictures.
 namespace smooth.bar
 
 /// The panel, beside those in `feeds.blood`.
@@ -57,7 +57,7 @@ pub fn degrees(tenths: i32, fahrenheit: bool) -> str {
 
 fn warm(s: State, tenths: i32) -> str { degrees(tenths, smooth.prefs.on(s.prefs, smooth.prefs.FAHRENHEIT)) }
 
-/// The picture for a weather code of the WMO, as in `sky_art`.
+/// The picture for a weather code of the WMO, as in `smooth.sky.paint`.
 pub fn sky_kind(code: i32, day: bool) -> i32 {
     if code <= 1 { if day { 0 } else { 1 } } else if code == 2 { if day { 2 } else { 3 } } else if code == 3 { 4 } else if code <= 48 { 5 }
     else if code >= 95 { 8 } else if (code >= 71 && code <= 77) || code == 85 || code == 86 { 7 } else { 6 }
@@ -79,7 +79,7 @@ fn day_in(text: str) -> i32 {
     day_of(number(text[0..4].clone()), number(text[5..7].clone()), number(text[8..10].clone()))
 }
 
-/// Reads the lines of `sb_sky_news` about the forecast. Returns whether it is one for this place.
+/// Reads the lines of `smooth.sky.forecast`. Returns whether it is one for this place.
 pub fn read_sky(mut k: Sky, text: str, place: str, now: i32) -> bool {
     let all = text.lines()
     if all.is_empty() { return false }
@@ -107,7 +107,7 @@ pub fn read_sky(mut k: Sky, text: str, place: str, now: i32) -> bool {
     true
 }
 
-/// Reads the lines of `sb_sky_news` about towns, when they are for what is typed now.
+/// Reads the lines of `smooth.sky.towns`, when they are for what is typed now.
 pub fn read_towns(mut k: Sky, text: str) {
     let all = text.lines()
     if all.is_empty() { return }
@@ -129,17 +129,26 @@ fn ask_sky(mut s: State) needs { smooth.Shell } {
     if s.sky.there && (now - s.sky.read > SKY_OLD || now < s.sky.read) { s.sky.there = false; s.sky.due = now }
     // A clock that was put back must not keep it waiting.
     if t.at == s.sky.asked && now < s.sky.due && s.sky.due - now <= SKY_EVERY { return }
-    if smooth.Shell.sky_ask(std.bytes.of_str(t.at)) == 0 { return }
+    if smooth.Shell.fetch(smooth.fetched.SKY, std.bytes.of_str(t.at), std.bytes.of_str(smooth.sky.forecast_page(t.at))) == 0 { return }
     s.sky.asked = t.at.clone()
     s.sky.due = now + SKY_AGAIN
 }
 
+/// The lines that were read in pages of a kind, or nothing. They are only given once.
+fn fetched(which: u32) -> str needs { smooth.Shell } {
+    let none = Vec.filled<u8>(1, 0u8)
+    let n = smooth.Shell.fetched(which, mut none.items.slice_mut(0, 0))
+    if n == 0 { return "" }
+    let buf = Vec.filled<u8>(n, 0u8)
+    if smooth.Shell.fetched(which, mut buf.items.slice_mut(0, n)) != n { return "" }
+    text_of(buf, n)
+}
+
 fn sky_news(mut s: State) needs { smooth.Shell, smooth.Layer } {
-    let buf = Vec.filled<u8>(9000, 0u8)
-    let n = smooth.Shell.sky_news(0, mut buf.items.slice_mut(0, 9000))
-    if n > 0 { if town_of(s.prefs.town) is .Some { value } { if read_sky(mut s.sky, text_of(buf, n), value.at, minutes(s)) { arrange(mut s) } } }
-    let m = smooth.Shell.sky_news(1, mut buf.items.slice_mut(0, 9000))
-    if m > 0 { read_towns(mut s.sky, text_of(buf, m)); show_towns(mut s) }
+    let sky = fetched(smooth.fetched.SKY)
+    if !sky.is_empty() { if town_of(s.prefs.town) is .Some { value } { if read_sky(mut s.sky, sky, value.at, minutes(s)) { arrange(mut s) } } }
+    let towns = fetched(smooth.fetched.TOWNS)
+    if !towns.is_empty() { read_towns(mut s.sky, towns); show_towns(mut s) }
 }
 
 fn sky_face(s: State) -> str { if s.sky.there { "${s.sky.temp}|${s.sky.code}|${s.sky.day}" } else { "" } }
@@ -177,7 +186,7 @@ fn show_towns(mut s: State) needs { smooth.Layer } {
 fn find_town(mut s: State, text: str) needs { smooth.Shell, smooth.Layer } {
     s.sky.query = text.clone()
     let words: str = text.trim().clone()
-    if smooth.Shell.town_ask(std.bytes.of_str(words)) == 0 { s.sky.towns = []; s.sky.answer = NONE }
+    if smooth.Shell.fetch(smooth.fetched.TOWNS, std.bytes.of_str(words), std.bytes.of_str(smooth.sky.towns_page(words))) == 0 { s.sky.towns = []; s.sky.answer = NONE }
     show_towns(mut s)
 }
 
@@ -189,7 +198,7 @@ fn choose_town(mut s: State, i: u64) needs { smooth.Shell, smooth.Layer } {
 }
 
 fn town_changed(mut s: State) needs { smooth.Shell, smooth.Layer } {
-    let _ = smooth.Shell.town_ask([])
+    let _ = smooth.Shell.fetch(smooth.fetched.TOWNS, [], [])
     s.sky = Sky {}
     keep_prefs(s)
     ask_sky(mut s)

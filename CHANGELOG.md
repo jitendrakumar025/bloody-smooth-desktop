@@ -1,5 +1,9 @@
 # Changes
 
+## 0.33.0
+
+- Changed: translated texts, the weather and calendars are now written in Blood instead of C. They do the same as before. This is the first of several steps to move the program to Blood.
+
 ## 0.32.2
 
 - Changed: the gear in Start opens the settings of Windows. Those of Bloody Smooth are behind the gear of the home panel, and in the menu of the right mouse button on the bar.

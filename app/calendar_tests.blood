@@ -1,0 +1,53 @@
+namespace smooth.calendar
+
+/// The lines about a calendar with this inside, for December 2026 to March 2027, with dates that can be read.
+fn lines_of(inside: str) -> str needs { Zones } {
+    let page = "BEGIN:VCALENDAR\r\nX-WR-CALNAME:Work\\, mine\r\n${inside}END:VCALENDAR\r\n"
+    let all = read(page, day_of(2026, 12, 1), day_of(2027, 3, 31), 0, 200)
+    let out = ""
+    let text = all.to_str() ?? "bad"
+    for l in text.lines() {
+        let f = l.split("\t")
+        if f[0] != "p" { out.push("${smooth.plain(f[2])} ${smooth.plain(f[3])};"); continue }
+        let (y, m, d) = date_of((std.num.parse_i64(f[1]) ?? 0).to_i32())
+        out.push("${y}-${m}-${d} ${f[2]} ${smooth.plain(f[3])};")
+    }
+    out
+}
+
+fn event(inside: str) -> str { "BEGIN:VEVENT\r\n${inside}END:VEVENT\r\n" }
+
+test "days have numbers" {
+    assert day_of(1970, 1, 1) == 0 && day_of(2027, 1, 1) - day_of(2026, 1, 1) == 365
+    assert date_of(day_of(2028, 2, 29)) == (2028, 2, 29) && date_of(day_of(2026, 12, 31)) == (2026, 12, 31)
+    assert weekday(day_of(2026, 12, 28)) == 0 && month_days(2028, 2) == 29 && month_days(2026, 12) == 31
+}
+test "several days, folded lines, alarms and what was called off" {
+    provide { Zones } {
+        let long = event("SUMMARY:long na\r\n me\r\nDTSTART;VALUE=DATE:20261230\r\nDTEND;VALUE=DATE:20270102\r\nBEGIN:VALARM\r\nSUMMARY:alarm\r\nEND:VALARM\r\n")
+        assert lines_of(long) == "200 Work, mine;2026-12-30 -1 long name;2026-12-31 -1 long name;2027-1-1 -1 long name;"
+        assert lines_of(event("SUMMARY:gone\r\nSTATUS:CANCELLED\r\nDTSTART:20261229T200000\r\n")) == "200 Work, mine;"
+        assert lines_of(event("DTSTART:20261229T200000\r\n")) == "200 Work, mine;2026-12-29 1200 Busy;"
+        assert (read("<html>", 0, 1, 3, 200).to_str() ?? "") == "c\t3\t1\t\n"
+    }
+}
+test "what repeats, with days left out and one that moved" {
+    provide { Zones } {
+        let week = event("UID:w\r\nSUMMARY:week\r\nDTSTART:20261207T100000\r\nRRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;UNTIL=20270106T100000\r\nEXDATE:20261223T100000\r\n")
+        let moved = event("UID:w\r\nSUMMARY:moved\r\nRECURRENCE-ID:20270104T100000\r\nDTSTART:20270105T110000\r\n")
+        assert lines_of("${week}${moved}") == "200 Work, mine;2026-12-7 600 week;2026-12-9 600 week;2026-12-21 600 week;2027-1-6 600 week;2027-1-5 660 moved;"
+        assert lines_of(event("SUMMARY:f\r\nDTSTART;VALUE=DATE:20261225\r\nRRULE:FREQ=MONTHLY;BYDAY=-1FR\r\n")) == "200 Work, mine;2026-12-25 -1 f;2027-1-29 -1 f;2027-2-26 -1 f;2027-3-26 -1 f;"
+        assert lines_of(event("SUMMARY:w\r\nDTSTART;VALUE=DATE:20261201\r\nRRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=1\r\n")) == "200 Work, mine;2026-12-1 -1 w;2027-1-1 -1 w;2027-2-1 -1 w;2027-3-1 -1 w;"
+        assert lines_of(event("SUMMARY:b\r\nDTSTART;VALUE=DATE:19900214\r\nRRULE:FREQ=YEARLY\r\n")) == "200 Work, mine;2027-2-14 -1 b;"
+        assert lines_of(event("SUMMARY:c\r\nDTSTART;VALUE=DATE:20261129\r\nRRULE:FREQ=DAILY;COUNT=4\r\n")) == "200 Work, mine;2026-12-1 -1 c;2026-12-2 -1 c;"
+    }
+}
+test "places have clocks of their own, also in summer and with the names of Windows" {
+    provide { Zones } {
+        let utc = lines_of(event("SUMMARY:x\r\nDTSTART:20270104T080000Z\r\n"))
+        assert lines_of(event("SUMMARY:x\r\nDTSTART;TZID=Europe/Berlin:20270104T090000\r\n")) == utc
+        assert lines_of(event("SUMMARY:x\r\nDTSTART;TZID=\"W. Europe Standard Time\":20270104T090000\r\n")) == utc
+        assert lines_of(event("SUMMARY:x\r\nDTSTART;TZID=Europe/Berlin:20270329T090000\r\n")) == lines_of(event("SUMMARY:x\r\nDTSTART:20270329T070000Z\r\n"))
+        assert lines_of(event("SUMMARY:x\r\nDTSTART;TZID=Nowhere/Never:20270104T090000\r\n")) == "200 Work, mine;2027-1-4 540 x;"
+    }
+}

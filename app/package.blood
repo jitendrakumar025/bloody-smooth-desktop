@@ -3,12 +3,12 @@
 Package {
     name: "smooth"
     entry: "smooth.main"
-    version: "0.32.2"
+    version: "0.33.0"
     deps: []
     ffi: .Some { value: Ffi {
         symbols: ["sb_*"]
         windows: Link {
-            c_sources: ["native/layer.c", "native/reader.c", "native/words.c", "native/win.c", "native/files.c", "native/glass.c", "native/glide.c", "native/bar.c", "native/start.c", "native/home.c", "native/quick.c", "native/drop.c", "native/clip.c", "native/turn.c", "native/tasks.c", "native/tray.c", "native/tone.c", "native/feeds.c", "native/weather.c", "native/keys.c", "native/calendar.c", "native/uses.c", "native/watch.c", "native/desk.c", "native/deskview.c", "native/folders.c", "native/look.c", "native/zip.c", "native/find.c", "native/bin.c", "native/far.c", "native/update.c", "native/taskbar.c"]
+            c_sources: ["native/layer.c", "native/reader.c", "native/words.c", "native/win.c", "native/files.c", "native/glass.c", "native/glide.c", "native/bar.c", "native/start.c", "native/home.c", "native/quick.c", "native/drop.c", "native/clip.c", "native/turn.c", "native/tasks.c", "native/tray.c", "native/tone.c", "native/feeds.c", "native/fetch.c", "native/keys.c", "native/zones.c", "native/uses.c", "native/watch.c", "native/desk.c", "native/deskview.c", "native/folders.c", "native/look.c", "native/zip.c", "native/find.c", "native/bin.c", "native/far.c", "native/update.c", "native/taskbar.c"]
             c_flags: ["-std=c23", "-O2", "-DUNICODE", "-D_UNICODE", "-DWIN32_LEAN_AND_MEAN", "-D_CRT_SECURE_NO_WARNINGS"]
             libs: ["user32", "gdi32", "shell32", "dwmapi", "ole32", "uuid", "runtimeobject", "iphlpapi", "advapi32", "shlwapi", "shcore", "windowscodecs", "pdh", "dxgi", "wtsapi32", "version", "mpr", "netapi32", "oleaut32"]
             ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]

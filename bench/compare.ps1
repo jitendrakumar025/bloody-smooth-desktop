@@ -1,5 +1,5 @@
 # Compares the Blood prototype with the original in turns, so that changes in load hit both alike.
-param([string]$New = "bloody-smooth.exe", [int]$Rounds = 12, [int]$RestSeconds = 25, [switch]$Ui)
+param([string]$New = "bloody-smooth.exe", [string]$Old, [int]$Rounds = 12, [int]$RestSeconds = 25, [switch]$Ui)
 $ErrorActionPreference = 'Stop'
 $r = Split-Path $PSScriptRoot
 Add-Type -Path (Join-Path $PSScriptRoot 'Probe.cs') -ReferencedAssemblies System.Drawing
@@ -15,6 +15,8 @@ $apps = @(
     @{ Name = 'Original';           Exe = $orig;  Warp = '';  Bar = '--try' },
     @{ Name = 'Blood, ui library';  Exe = "$r\out\bloody-smooth-ui.exe"; Warp = '1'; Bar = '' },
     @{ Name = 'Blood, new layer';   Exe = $blood; Warp = '';  Bar = '' })
+# An older one of ours can take part too.
+if ($Old) { $apps = @($apps[0], $apps[1], @{ Name = "Blood, $Old"; Exe = "$r\out\$Old"; Warp = ''; Bar = '' }, $apps[2]) }
 if (-not $Ui) { $apps = @($apps | Where-Object { $_.Name -ne 'Blood, ui library' }) }
 function Median($v) { $s = @($v | Sort-Object); $n = $s.Count; if ($n % 2) { $s[($n - 1) / 2] } else { ($s[$n / 2 - 1] + $s[$n / 2]) / 2 } }
 $b = Get-CimInstance Win32_Battery

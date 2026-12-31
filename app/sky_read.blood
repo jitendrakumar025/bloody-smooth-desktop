@@ -1,0 +1,208 @@
+/// Reads what Open-Meteo answers, and paints the small pictures of sun, moon, clouds and what falls out of them.
+/// `native/fetch.c` calls the first part on a thread of its own, so nothing is kept here.
+namespace smooth.sky
+
+/// A value that the service did not say.
+const NOTHING: i32 = -9999
+const HOURS: u64 = 24
+const DAYS: u64 = 7
+const TOWNS: u64 = 5
+
+@derive(std.Json)
+struct Now {
+    time: Option<str>
+    temperature_2m: Option<f64>
+    apparent_temperature: Option<f64>
+    relative_humidity_2m: Option<f64>
+    wind_speed_10m: Option<f64>
+    weather_code: Option<f64>
+    is_day: Option<f64>
+}
+@derive(std.Json)
+struct Hourly {
+    @std.Json(default) time: Vec<str>
+    @std.Json(default) temperature_2m: Vec<Option<f64>>
+    @std.Json(default) weather_code: Vec<Option<f64>>
+    @std.Json(default) precipitation_probability: Vec<Option<f64>>
+    @std.Json(default) is_day: Vec<Option<f64>>
+}
+@derive(std.Json)
+struct Daily {
+    @std.Json(default) time: Vec<str>
+    @std.Json(default) weather_code: Vec<Option<f64>>
+    @std.Json(default) temperature_2m_min: Vec<Option<f64>>
+    @std.Json(default) temperature_2m_max: Vec<Option<f64>>
+}
+@derive(std.Json)
+struct Forecast { current: Now, hourly: Option<Hourly>, daily: Option<Daily> }
+@derive(std.Json)
+struct Place { name: Option<str>, admin1: Option<str>, country: Option<str>, latitude: Option<f64>, longitude: Option<f64> }
+@derive(std.Json)
+struct Places { @std.Json(default) results: Vec<Place> }
+
+/// A number times `by`, rounded.
+fn whole(v: Option<f64>, by: f64) -> i32 {
+    if v is .Some { value } { if std.f64.abs(value) < 1000000.0 { return std.f64.round(value * by).to_i32() } }
+    NOTHING
+}
+
+fn nth(all: Vec<Option<f64>>, i: u64, by: f64) -> i32 { if i < all.len() { whole(all[i], by) } else { NOTHING } }
+
+/// A text without anything that would break a line of the answer.
+fn clean(t: Option<str>) -> str {
+    let s = t ?? return ""
+    let out = ""
+    for c in s.chars() { out.push_scalar(if c < 32 { 32 } else { c }) }
+    out
+}
+
+/// Lines about now, the next hours and the next days. Temperatures are in tenths of a degree.
+pub fn forecast(page: [u8]) -> str {
+    let f = std.json.decode_bytes<Forecast>(page) ?? return ""
+    let c = f.current
+    let now = clean(c.time)
+    if now.len() != 16 { return "" }
+    let out = "now\t${now}\t${whole(c.temperature_2m, 10.0)}\t${whole(c.apparent_temperature, 10.0)}\t${whole(c.relative_humidity_2m, 1.0)}\t${whole(c.wind_speed_10m, 1.0)}\t${whole(c.weather_code, 1.0)}\t${whole(c.is_day, 1.0)}\n"
+    let from = "${now[0..14]}00"
+    if f.hourly is .Some { value } {
+        let k: u64 = 0
+        for i in 0..value.time.len() {
+            if k == HOURS { break }
+            if value.time[i].cmp(from) is .Less { continue }
+            out.push("hour\t${value.time[i]}\t${nth(value.temperature_2m, i, 10.0)}\t${nth(value.weather_code, i, 1.0)}\t${nth(value.precipitation_probability, i, 1.0)}\t${nth(value.is_day, i, 1.0)}\n")
+            k += 1
+        }
+    }
+    if f.daily is .Some { value } {
+        for i in 0..std.num.min<u64>(value.time.len(), DAYS) { out.push("day\t${value.time[i]}\t${nth(value.weather_code, i, 1.0)}\t${nth(value.temperature_2m_min, i, 10.0)}\t${nth(value.temperature_2m_max, i, 10.0)}\n") }
+    }
+    out
+}
+
+/// A line for each town that was found: its name, where that is, and its place on the earth.
+pub fn towns(page: [u8]) -> str {
+    let all = std.json.decode_bytes<Places>(page) ?? return ""
+    let out = ""
+    for i in 0..std.num.min<u64>(all.results.len(), TOWNS) {
+        let t = all.results[i]
+        let name = clean(t.name)
+        let part = clean(t.admin1)
+        let land = clean(t.country)
+        let lat = t.latitude ?? continue
+        let lon = t.longitude ?? continue
+        if name.is_empty() { continue }
+        let place = if land.is_empty() { part.clone() } else if part.is_empty() || part == name { land.clone() } else { "${part}, ${land}" }
+        out.push("${name}\t${place}\t")
+        // Two decimals are about a kilometre, which is all that a forecast needs.
+        out.push_f64(lat, 2)
+        out.push("\t")
+        out.push_f64(lon, 2)
+        out.push("\n")
+    }
+    out
+}
+
+/// The page to ask for a forecast at a place like "59.91,10.75", or nothing when it is not one.
+pub fn forecast_page(at: str) -> str {
+    let f = at.split(",")
+    if f.len() != 2 || at.len() > 30 || f[0].is_empty() || f[1].is_empty() { return "" }
+    for c in at.chars() { if !(c >= '0' && c <= '9') && c != '.' && c != '-' && c != ',' { return "" } }
+    "api.open-meteo.com/v1/forecast?latitude=${f[0]}&longitude=${f[1]}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7"
+}
+
+/// The page to look for towns with this name, or nothing when that is too short or too long.
+pub fn towns_page(name: str) -> str {
+    let b: [u8] = name
+    if b.len < 2 || b.len > 120 { return "" }
+    let out = "geocoding-api.open-meteo.com/v1/search?count=${TOWNS}&language=en&format=json&name="
+    for x in b { out.push("%"); out.push_hex_u64_upper(x.to_u64(), 2) }
+    out
+}
+
+// ---- Pictures ----
+
+const SIDE: u64 = 64
+const FINE: u64 = 4
+const CLEAR: i32 = 0
+const CLEAR_NIGHT: i32 = 1
+const PARTLY: i32 = 2
+const PARTLY_NIGHT: i32 = 3
+const CLOUDY: i32 = 4
+const FOG: i32 = 5
+const RAIN: i32 = 6
+const SNOW: i32 = 7
+const STORM: i32 = 8
+
+fn disc(x: f32, y: f32, cx: f32, cy: f32, r: f32) -> bool { (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r }
+
+/// A line with round ends.
+fn line(x: f32, y: f32, ax: f32, ay: f32, bx: f32, by: f32, r: f32) -> bool {
+    let dx = bx - ax
+    let dy = by - ay
+    let t = unit(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))
+    disc(x, y, ax + t * dx, ay + t * dy, r)
+}
+
+fn unit(t: f32) -> f32 { if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t } }
+
+fn mix(a: u32, b: u32, t: f32) -> u32 {
+    let k = unit(t)
+    let out: u32 = 0xFF000000
+    for i in [0u32, 8, 16] { out |= ((a >> i & 255).to_f32() * (1.0 - k) + (b >> i & 255).to_f32() * k).to_u32() << i }
+    out
+}
+
+fn sun(x: f32, y: f32, cx: f32, cy: f32, r: f32) -> u32 {
+    if disc(x, y, cx, cy, r) { return mix(0xFFD34E, 0xFF9F1C, (y - cy + r) / (2.0 * r)) }
+    for i in 0i32..8i32 {
+        let a = i.to_f32() * 0.785398
+        let c = std.f32.cos(a)
+        let s = std.f32.sin(a)
+        if line(x, y, cx + c * r * 1.38, cy + s * r * 1.38, cx + c * r * 1.68, cy + s * r * 1.68, r * 0.13) { return 0xFFFFB52E }
+    }
+    0
+}
+
+fn moon(x: f32, y: f32, cx: f32, cy: f32, r: f32) -> u32 {
+    if disc(x, y, cx, cy, r) && !disc(x, y, cx + r * 0.55, cy - r * 0.35, r * 0.85) { mix(0xE9ECFF, 0xAEB8F0, (y - cy + r) / (2.0 * r)) } else { 0 }
+}
+
+fn cloud(x: f32, down: f32, by: f32) -> u32 {
+    let y = down - by
+    let in = disc(x, y, 20.0, 41.0, 10.0) || disc(x, y, 32.0, 32.0, 14.0) || disc(x, y, 46.0, 40.0, 11.0) || (x >= 20.0 && x <= 46.0 && y >= 36.0 && y <= 51.0)
+    if in { mix(0xF6F7FF, 0xB3BBEE, (y - 20.0) / 32.0) } else { 0 }
+}
+
+fn colour(kind: i32, x: f32, y: f32) -> u32 {
+    if kind == CLEAR { return sun(x, y, 32.0, 32.0, 16.0) }
+    if kind == CLEAR_NIGHT { return moon(x, y, 31.0, 33.0, 20.0) }
+    if kind == FOG && (line(x, y, 13.0, 49.0, 51.0, 49.0, 2.2) || line(x, y, 19.0, 57.0, 45.0, 57.0, 2.2)) { return 0xFFA9B2DC }
+    if kind == RAIN { for i in [0.0f32, 12.0, 24.0] { if line(x, y, 21.0 + i, 48.0, 18.0 + i, 57.0, 2.2) { return 0xFF4C9DF5 } } }
+    if kind == SNOW { for i in [0.0f32, 12.0, 24.0] { if disc(x, y, 20.0 + i, if i == 12.0 { 57.0 } else { 50.0 }, 3.2) { return 0xFF7FBDF7 } } }
+    if kind == STORM {
+        // A bolt of two triangles that meet in the middle.
+        let a = (y - 36.0) / 14.0
+        let b = (y - 46.0) / 15.0
+        if (a >= 0.0 && a <= 1.0 && x >= 33.0 - 8.0 * a && x <= 39.0 - 2.0 * a) || (b >= 0.0 && b <= 1.0 && x >= 32.0 - 4.0 * b && x <= 40.0 - 11.0 * b) { return 0xFFFFB52E }
+    }
+    let c = cloud(x, y, if kind >= FOG { -9.0 } else if kind == CLOUDY { -2.0 } else { 5.0 })
+    if c != 0 { return c }
+    if kind == PARTLY { return sun(x, y, 24.0, 24.0, 12.0) }
+    if kind == PARTLY_NIGHT { return moon(x, y, 23.0, 24.0, 15.0) }
+    0
+}
+
+/// Paints the picture of a kind, 64 by 64. The colours are multiplied with how much there is of them.
+@export("sb_sky_paint")
+pub fn paint(kind: i32, mut out: [u32]) {
+    for i in 0..std.num.min<u64>(out.len, SIDE * SIDE) {
+        let sum: [u32; 4] = [0, 0, 0, 0]
+        for k in 0..FINE * FINE {
+            let c = colour(kind, (i % SIDE).to_f32() + ((k % FINE).to_f32() + 0.5) / FINE.to_f32(), (i / SIDE).to_f32() + ((k / FINE).to_f32() + 0.5) / FINE.to_f32())
+            if c != 0 { for j in 0u64..4u64 { sum[j] += c >> (8 * j).to_u32() & 255 } }
+        }
+        let c: u32 = 0
+        for j in 0u64..4u64 { c |= sum[j] / (FINE * FINE).to_u32() << (8 * j).to_u32() }
+        out[i] = c
+    }
+}

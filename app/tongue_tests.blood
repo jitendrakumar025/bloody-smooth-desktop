@@ -1,0 +1,34 @@
+namespace smooth.tongue
+
+fn said(to: i32, s: str) -> str {
+    let buf = Vec.filled<u8>(500, 0u8)
+    let n = say(to, s, mut buf.items.slice_mut(0, 500))
+    std.text.from_utf8_lossy(buf.view_of()[0..n])
+}
+fn typed(to: i32, s: str) -> str {
+    let buf = Vec.filled<u8>(500, 0u8)
+    let n = days_typed(to, s, mut buf.items.slice_mut(0, 500))
+    std.text.from_utf8_lossy(buf.view_of()[0..n])
+}
+
+test "marked texts get the words of the language, and nothing else changes" {
+    assert said(2, smooth.t("Settings")) == "Einstellungen" && said(0, smooth.t("Settings")) == "Settings"
+    assert said(2, "Settings \u{f}") == "Settings " && said(2, "") == ""
+    assert said(2, smooth.tr("Close {0}", ["Undo@home {1}"])).contains("Undo@home {1}")
+    assert said(0, smooth.t("Clear@sky")) == "Clear" && said(0, smooth.t("nobody has this")) == "nobody has this"
+}
+test "every language has its forms for one, few and many" {
+    assert form(RUSSIAN, 1) == 0 && form(RUSSIAN, 3) == 1 && form(RUSSIAN, 12) == 2 && form(RUSSIAN, 21) == 0
+    assert form(POLISH, 22) == 1 && form(POLISH, 21) == 2 && form(CZECH, 5) == 2 && form(FRENCH, 0) == 0 && form(JAPANESE, 9) == 0 && form(2, 0) == 1
+}
+test "a text that is too long ends with a whole letter" {
+    let buf = Vec.filled<u8>(4, 0u8)
+    assert say(0, "abcüd", mut buf.items.slice_mut(0, 4)) == 3
+}
+test "typed days are understood in English" {
+    assert typed(2, "Zahnarzt montag, 3. Mai") == "Zahnarzt Monday 3. May"
+    assert typed(0, "lunch Monday") == "lunch Monday"
+}
+test "languages of Windows are found" {
+    assert tongue_of("de-AT") == 2 && tongue_of("zh-HK") == TRADITIONAL && tongue_of("zh-Hans-SG") == SIMPLIFIED && tongue_of("nl-NL") == -1 && tongue_of("fil-PH") == -1 && tongue_of("") == -1
+}

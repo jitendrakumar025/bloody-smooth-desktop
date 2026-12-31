@@ -1,4 +1,4 @@
-// Makes app/native/words_table.h from the files in app/words, and tells what is wrong with them.
+// Makes app/words_table.blood from the files in app/words, and tells what is wrong with them.
 //   node bench/words.js          checks and makes the table
 //   node bench/words.js new      also writes the texts of the code into app/words/en.txt, one for each line
 // en.txt has the English texts. Every other file has the same number of lines, and each says what the line of en.txt says.
@@ -11,7 +11,7 @@ const forms = { cs: 3, pl: 3, ru: 3, de: 2, es: 2, fr: 2, it: 2, pt: 2 };
 const found = new Set();
 const plain = s => s.replace(/\\u\{([0-9a-fA-F]+)\}/g, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/\\(["\\])/g, '$1').replace(/\$\$/g, '$');
 for (const f of fs.readdirSync(app)) {
-  if (!f.endsWith('.blood') || f === 'words.blood' || f.endsWith('_tests.blood')) continue;
+  if (!f.endsWith('.blood') || ['words.blood', 'tongue.blood', 'words_table.blood'].includes(f) || f.endsWith('_tests.blood')) continue;
   const s = fs.readFileSync(path.join(app, f), 'utf8');
   for (const m of s.matchAll(/\b(t|tr)\("((?:[^"\\]|\\.)*)"/g)) if (!m[2].includes('${')) found.add(plain(m[2]));
   for (const m of s.matchAll(/"((?:[^"\\]|\\.)*\{0\}(?:[^"\\]|\\.)*)"/g)) if (!m[1].includes('$')) found.add(plain(m[1]));
@@ -25,7 +25,7 @@ for (const f of fs.readdirSync(path.join(app, 'native'))) {
   for (const m of s.matchAll(/\\016([^"\\]*)\\(?:017|020)/g)) if (!/[%"]/.test(m[1])) found.add(m[1]);
   for (const m of s.matchAll(/\/\* word \*\/ L?"([^"]*)"/g)) found.add(m[1]);
 }
-const days = /static const char \*const names\[\] = \{([^}]*)\}/.exec(fs.readFileSync(path.join(app, 'native', 'words.c'), 'utf8'))[1];
+const days = /const DAYS: \[str; \d+\] = \[([^\]]*)\]/.exec(fs.readFileSync(path.join(app, 'tongue.blood'), 'utf8'))[1];
 for (const m of days.matchAll(/"([^"]*)"/g)) found.add(m[1]);
 
 const read = t => fs.readFileSync(path.join(dir, t + '.txt'), 'utf8').replace(/\r/g, '').replace(/\n$/, '').split('\n');
@@ -63,9 +63,11 @@ for (const t of tongues.slice(1)) {
     if (/^\s|\s$/.test(w)) say(t + ' ' + (i + 1) + ' has a space at its end: ' + w);
   });
 }
-const c = s => '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '\\000"';
-let out = '// Made by bench/words.js from the files in app/words. Do not change it here.\nenum { WORDS = ' + en.length + ', TONGUES = ' + tongues.length + ' };\nstatic const char word_keys[] =\n' + order.map(i => c(en[i])).join('\n') + ';\n';
-out += 'static const char *const word_all[TONGUES] = {\nNULL' + tongues.slice(1).map(t => ',\n// ' + t + '\n' + order.map(i => c(lines[t][i] || en[i])).join('\n')).join('') + '\n};\n';
-fs.writeFileSync(path.join(app, 'native', 'words_table.h'), out);
+// All words of all languages in one text, and where each of them begins.
+const c = s => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\$/g, '$$$$');
+let at = 0;
+const ats = [0], rows = [];
+for (const t of tongues) for (const i of order) { const w = (t === 'en' ? en : lines[t])[i] || en[i]; ats.push(at += Buffer.byteLength(w)); rows.push(c(w)); }
+fs.writeFileSync(path.join(app, 'words_table.blood'), '/// Made by bench/words.js from the files in app/words. Do not change it here.\nnamespace smooth.tongue\n\nconst WORDS: u64 = ' + en.length + '\nconst ALL: str = "' + rows.join('') + '"\nconst AT: [u32; ' + ats.length + '] = [' + ats.join(', ') + ']\n');
 console.log(en.length + ' texts, ' + (bad ? bad + ' things are wrong' : 'all right in ' + tongues.length + ' languages'));
 process.exit(bad ? 1 : 0);

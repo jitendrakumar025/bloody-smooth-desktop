@@ -10,6 +10,9 @@ manager, each in a process of its own, so that one that fails takes nothing with
 - **`app/native/*.c`** talks to Windows. Each file covers one subject and says so in its first lines. `app/main.blood` lists every function that
   Blood may call there, as services that a function has to name with `needs`.
 
+Logic belongs in Blood, also when it runs on a thread that C has made. C then calls a function with `@export`, such as `sb_page_read` in
+`fetched.blood`, which reads what `native/fetch.c` has loaded. Such a function keeps nothing between two calls, so any thread may call it.
+
 `native/layer.c` is the whole drawing layer: windows painted in software, shown by the compositor of Windows, with `glass.c` for the blurred
 background. It was written for this program because it starts faster and needs less memory than a general toolkit.
 
@@ -28,5 +31,5 @@ The steps from the old picture to the new one are made there, and size, place an
 | | |
 |---|---|
 | Settings, to-dos, kept copies | `%LOCALAPPDATA%\Bloody Smooth`, plain text files |
-| Translations | `app/words`, one line for each text, made into `native/words_table.h` by `bench/words.js` |
+| Translations | `app/words`, one line for each text, made into `words_table.blood` by `bench/words.js`, and put in place by `tongue.blood` |
 | Trying without touching anything | the `BLOODY_SMOOTH_HOME` folder, and `BLOODY_SMOOTH_TEST_*` for made-up weather, music, calendars and releases |

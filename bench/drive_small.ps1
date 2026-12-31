@@ -48,12 +48,13 @@ $f.add_Paint({ param($s, $e) $b = New-Object System.Drawing.Drawing2D.LinearGrad
 $old = [System.Windows.Forms.Cursor]::Position
 $env:BLOODY_SMOOTH_HOME = Join-Path $env:TEMP "bloody-smooth-drive-small-$Part"
 if (Test-Path $env:BLOODY_SMOOTH_HOME) { Remove-Item $env:BLOODY_SMOOTH_HOME -Recurse }
-[void](New-Item -ItemType Directory $env:BLOODY_SMOOTH_HOME); "name=Ada`ntheme=0`ndesktop_menu=$([int]($Part -in 'desk', 'real'))" | Set-Content "$env:BLOODY_SMOOTH_HOME\settings.txt" -Encoding ASCII
+[void](New-Item -ItemType Directory $env:BLOODY_SMOOTH_HOME); "name=Ada`ntheme=0`nalt_space=0`ndesktop_menu=$([int]($Part -in 'desk', 'real'))" | Set-Content "$env:BLOODY_SMOOTH_HOME\settings.txt" -Encoding ASCII
 function Bar { Mine $p.Id $none 'Bloody Smooth bar' $true }
 function IsOpen { $q = Rect (Bar); ($q.B - $q.T) -gt 200 * $k }
 function Keys($s) { if ([U]::GetForegroundWindow() -ne (Bar)) { Check "the panel has the keyboard before '$s'" $false; return }; [System.Windows.Forms.SendKeys]::SendWait($s); Rest 200 }
 function Chord($a, $b) { [U]::keybd_event($a, 0, 0, $zero); Rest 30; [U]::keybd_event($b, 0, 0, $zero); Rest 30; [U]::keybd_event($b, 0, 2, $zero); Rest 30; [U]::keybd_event($a, 0, 2, $zero); Rest 350 }
 function WinV { Chord 0x5B 0x56 }
+# The pill is clicked, as Win+N belongs to the bar that runs here already.
 function AltSpace { Chord 0x12 0x20 }
 # A place on a panel that is W points wide.
 function Hit($x, $y, $W) { $q = Rect (Bar); Go (($q.L + $q.Rt) / 2 - [int](($W / 2 - $x) * $k)) ($q.T + [int]($y * $k)); Press 2 4; Rest 200 }
@@ -194,8 +195,8 @@ try {
     Settings; $script:page = 3; Page 3; Row 13 700; Keys 'nonsense{ENTER}'; Shot 'cal-1-nonsense'; Check 'nonsense is not taken' (-not (Has 'calendar_address=nonsense')); Keys '^{BACKSPACE}'
     if ($clip -or -not $C::GetDataObject().GetFormats().Count) { $C::SetText('https://calendar.example.com/private/abc.ics'); Rest 200; Keys '^v' } else { Keys 'https://calendar.example.com/private/abc.ics' }
     Shot 'cal-2-typed'; Keys '{ENTER}'; Check 'the address is kept' (Has 'calendar_address=calendar.example.com/private/abc.ics'); Rest 900; Shot 'cal-3-added'; Keys '{ESC}'; Rest 300
-    Chord 0x5B 0x4E; Rest 600; Shot 'cal-4-home'; Keys '{ESC}'; Rest 300; Check 'its plans are not kept in our file' (-not (Test-Path "$env:BLOODY_SMOOTH_HOME\home.txt") -or -not (Select-String 'Dinner' "$env:BLOODY_SMOOTH_HOME\home.txt"))
-    Settings; Page 3; $pages[3] = 'HSSMSSSHSHSMHMM'; Row 14 800; Check 'removed' (Until 1500 { -not (Select-String 'calendar_address' "$env:BLOODY_SMOOTH_HOME\settings.txt") }); Shot 'cal-5-removed'; Keys '{ESC}'; Rest 300; Chord 0x5B 0x4E; Rest 600; Shot 'cal-6-home'; Keys '{ESC}'
+    $q = Rect (Bar); Go ($q.Rt - [int]((120 + 42 * $Apps) * $k)) ($q.B - [int](23 * $k)); Press 2 4; [void](Until 1500 { IsOpen }); Rest 600; Shot 'cal-4-home'; Keys '{ESC}'; Rest 300; Check 'its plans are not kept in our file' (-not (Test-Path "$env:BLOODY_SMOOTH_HOME\home.txt") -or -not (Select-String 'Dinner' "$env:BLOODY_SMOOTH_HOME\home.txt"))
+    Settings; Page 3; $pages[3] = 'HSSMSSSHSHSMHMM'; Row 14 800; Check 'removed' (Until 1500 { -not (Select-String 'calendar_address' "$env:BLOODY_SMOOTH_HOME\settings.txt") }); Shot 'cal-5-removed'; Keys '{ESC}'; Rest 300; $q = Rect (Bar); Go ($q.Rt - [int]((120 + 42 * $Apps) * $k)) ($q.B - [int](23 * $k)); Press 2 4; [void](Until 1500 { IsOpen }); Rest 600; Shot 'cal-6-home'; Keys '{ESC}'
   }
   if (-not $p.HasExited) { $x = Get-Process -Id $p.Id; "after use: private $([math]::Round($x.PrivateMemorySize64/1MB,1)) MB, handles $($x.HandleCount)" } else { Check 'still runs' $false }
 } finally {

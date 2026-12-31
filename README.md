@@ -23,7 +23,7 @@ It has the same kind of bar, panels and windows, starts faster and needs less me
 | Folder window finished | **215 ms** | 463 ms |
 | Memory, bar | **16.8 MB** | 30.7 MB |
 | Memory, folder window | **9.0 MB** | 11.7 MB |
-| Program file | **2.4 MB** | 10.3 MB |
+| Program file | **2.5 MB** | 10.3 MB |
 | Processor at rest, bar | 0.03 % | 0.03 % |
 
 Measured on 30 December 2026 on one laptop (Intel Core i5-1235U, 16 GB, Windows 11). Times are the median of 10 starts, taken in turns.

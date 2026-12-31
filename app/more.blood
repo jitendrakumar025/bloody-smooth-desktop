@@ -194,7 +194,7 @@ fn ask_cals(mut s: State) needs { smooth.Shell } {
     // A clock that was put back must not keep it waiting.
     if now < s.cal_due && s.cal_due - now <= CAL_EVERY { return }
     let all = std.text.join(s.prefs.cals, "\n")
-    if smooth.Shell.cal_ask(std.bytes.of_str(all)) == 0 { return }
+    if smooth.Shell.fetch(smooth.fetched.CALENDARS, std.bytes.of_str("${s.home.today}"), std.bytes.of_str(all)) == 0 { return }
     s.cal_asked = move all
     s.cal_due = now + CAL_EVERY
 }
@@ -222,15 +222,12 @@ pub fn read_cals(mut h: Home, mut cals: Vec<Cal>, text: str) {
 }
 
 fn cal_news(mut s: State) needs { smooth.Shell, smooth.Layer } {
-    let none = Vec.filled<u8>(1, 0u8)
-    let n = smooth.Shell.cal_news(mut none.items.slice_mut(0, 0))
-    if n == 0 { return }
-    let buf = Vec.filled<u8>(n, 0u8)
-    if smooth.Shell.cal_news(mut buf.items.slice_mut(0, n)) != n { return }
+    let lines = fetched(smooth.fetched.CALENDARS)
+    if lines.is_empty() { return }
     // While it was read, calendars came or went, so the numbers mean others now.
     if s.cal_asked != std.text.join(s.prefs.cals, "\n") { s.cal_due = 0; ask_cals(mut s); return }
     while s.cals.len() < s.prefs.cals.len() { s.cals.push(Cal {}) }
-    read_cals(mut s.home, mut s.cals, text_of(buf, n))
+    read_cals(mut s.home, mut s.cals, lines)
     for c in s.cals { if c.answer != 200 { s.cal_due = minutes(s) + CAL_AGAIN } }
     show_cals(mut s)
     if s.home.open { changed(mut s) }

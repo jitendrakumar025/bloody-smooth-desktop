@@ -1,0 +1,30 @@
+/// What `native/fetch.c` calls on its threads when a page has come: each kind of page is read by its own part here.
+namespace smooth.fetched
+
+pub const SKY: u32 = 0
+pub const TOWNS: u32 = 1
+pub const CALENDARS: u32 = 2
+
+/// How many days of the calendars to take, before today and after it.
+const BEFORE: i32 = 31
+const AHEAD: i32 = 400
+
+/// Takes the page that came for `key`, which is the `i`th of several, and the answer of the server. Returns how long
+/// the lines are that it writes about it.
+@export("sb_page_read")
+pub fn page_read(which: u32, i: i32, code: i32, key: [u8], page: [u8], mut out: [u8]) -> u64 needs { smooth.calendar.Zones } {
+    let who = std.text.from_utf8_lossy(key)
+    if which == CALENDARS {
+        let today = (std.num.parse_i64(who) ?? 0).to_i32()
+        return whole_lines(smooth.calendar.read(page, today - BEFORE, today + AHEAD, i, code), mut out)
+    }
+    let lines = if code != 200 { "" } else if which == SKY { smooth.sky.forecast(page) } else { smooth.sky.towns(page) }
+    whole_lines("${code}\t${who}\n${lines}", mut out)
+}
+
+/// As many lines as there is room for.
+fn whole_lines(s: [u8], mut out: [u8]) -> u64 {
+    if s.len <= out.len { return out.copy_from(s) }
+    let n = (s[0..out.len].rfind_byte('\n') ?? return 0) + 1
+    out.copy_from(s[0..n])
+}

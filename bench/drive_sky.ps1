@@ -48,7 +48,7 @@ $f.add_Paint({ param($s, $e) $b = New-Object System.Drawing.Drawing2D.LinearGrad
 $old = [System.Windows.Forms.Cursor]::Position
 $env:BLOODY_SMOOTH_HOME = Join-Path $env:TEMP "bloody-smooth-drive-sky"
 if (Test-Path $env:BLOODY_SMOOTH_HOME) { Remove-Item $env:BLOODY_SMOOTH_HOME -Recurse }
-[void](New-Item -ItemType Directory $env:BLOODY_SMOOTH_HOME); "name=Ada`ntheme=$([int][bool]$Light)`nat_top=$([int][bool]$Top)`ntray=0`ndisk=0`nmemory=0`nprocessor=0" | Set-Content "$env:BLOODY_SMOOTH_HOME\settings.txt" -Encoding ASCII
+[void](New-Item -ItemType Directory $env:BLOODY_SMOOTH_HOME); "name=Ada`ntheme=$([int][bool]$Light)`nat_top=$([int][bool]$Top)`nalt_space=0`ntray=0`ndisk=0`nmemory=0`nprocessor=0" | Set-Content "$env:BLOODY_SMOOTH_HOME\settings.txt" -Encoding ASCII
 function Bar { Mine $p.Id $none 'Bloody Smooth bar' $true }
 function IsOpen { $q = Rect (Bar); ($q.B - $q.T) -gt 200 * $k }
 function Keys($s) { if ([U]::GetForegroundWindow() -ne (Bar)) { Check "the panel has the keyboard before '$s'" $false; return }; [System.Windows.Forms.SendKeys]::SendWait($s); Rest 200 }
@@ -127,7 +127,7 @@ try {
   $q = Rect (Bar); Go ($q.L + 90 * $k) ($q.T + 23 * $k); Press 8 16; Rest 300; [System.Windows.Forms.SendKeys]::SendWait('{UP}{ENTER}'); Check 'it quits' ($p.WaitForExit(4000))
   # The next start knows the town, and shows the weather without being asked.
   if (-not $Real) {
-    "name=Ada`ntheme=$([int][bool]$Light)`nat_top=$([int][bool]$Top)`ntray=0`ndisk=0`nmemory=0`nprocessor=0`nclock_alone=1`ntown=Tidewater`tNorth Coast`t10.12,-20.50" | Set-Content "$t\settings.txt" -Encoding ASCII
+    "name=Ada`ntheme=$([int][bool]$Light)`nat_top=$([int][bool]$Top)`nalt_space=0`ntray=0`ndisk=0`nmemory=0`nprocessor=0`nclock_alone=1`ntown=Tidewater`tNorth Coast`t10.12,-20.50" | Set-Content "$t\settings.txt" -Encoding ASCII
     $p = Start-Process $Exe -PassThru; [void](Until 4000 { There }); Rest 2500; Isle 30; Press 2 4; Check 'the weather is there after a start' (Until 1500 { IsOpen }); Rest 500; Shot 'sky-8-again'; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Rest 400
     $q = Rect (Bar); Go ($q.L + 90 * $k) ($q.T + 23 * $k); Press 8 16; Rest 300; [System.Windows.Forms.SendKeys]::SendWait('{UP}{ENTER}'); Check 'it quits' ($p.WaitForExit(4000))
   }

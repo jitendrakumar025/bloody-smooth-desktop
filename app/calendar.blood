@@ -1,0 +1,340 @@
+/// Calendars from the internet: takes an .ics file apart, and works out on which days everything in it happens.
+/// `native/fetch.c` calls this on a thread of its own, so nothing is kept here.
+namespace smooth.calendar
+
+/// Time zones, in `native/zones.c`: the same moment by the clock of this computer.
+extern service Zones {
+    /// Takes a day, a minute of it, and the place whose clock says so: "Z" is UTC. Writes the day and the minute here.
+    /// Returns 0 for a place that nobody knows.
+    fn here(day: i32, at: i32, zone: [u8], mut out: [i32]) -> u32 = "sb_zone_here";
+    fn done() = "sb_zone_done";
+}
+
+const NONE: i32 = -1
+/// How many lines one calendar may give, and how many days may be left out of one thing that repeats.
+const MOST: i32 = 6000
+const LEFT_OUT: u64 = 600
+
+// ---- Days and times ----
+
+pub fn day_of(year: i32, month: i32, d: i32) -> i32 {
+    let y = if month <= 2 { year - 1 } else { year }
+    let m = if month <= 2 { month + 9 } else { month - 3 }
+    y * 365 + y / 4 - y / 100 + y / 400 + (m * 153 + 2) / 5 + d - 1 - 719468
+}
+
+/// Year, month and day.
+pub fn date_of(n: i32) -> (i32, i32, i32) {
+    let z = n + 719468
+    let era = z / 146097
+    let e = z % 146097
+    let a = (e - e / 1460 + e / 36524 - e / 146096) / 365
+    let in = e - (a * 365 + a / 4 - a / 100)
+    let k = (in * 5 + 2) / 153
+    let m = if k < 10 { k + 3 } else { k - 9 }
+    (era * 400 + a + if m <= 2 { 1 } else { 0 }, m, in - (k * 153 + 2) / 5 + 1)
+}
+
+/// 0 is Monday.
+fn weekday(n: i32) -> i32 { (n + 3) % 7 }
+fn month_days(y: i32, m: i32) -> i32 { (if m == 12 { day_of(y + 1, 1, 1) } else { day_of(y, m + 1, 1) }) - day_of(y, m, 1) }
+
+/// A day and a minute of it, or a whole day with NONE, by the clock of a place: "" is here.
+struct When { day: i32 = 0, at: i32 = -1, zone: str = "" }
+
+/// The number that these bytes are, or -1.
+fn digits(s: [u8]) -> i32 {
+    let v: i32 = 0
+    for b in s { if b < '0' || b > '9' { return -1 }; v = v * 10 + (b - '0').to_i32() }
+    v
+}
+
+/// The number that a text begins with, 0 without one.
+fn leading(s: [u8]) -> i32 {
+    let at: u64 = 0
+    let minus = s.len > 0 && s[0] == '-'
+    if minus || (s.len > 0 && s[0] == '+') { at = 1 }
+    let v: i32 = 0
+    while at < s.len && s[at] >= '0' && s[at] <= '9' && v < 100000000 { v = v * 10 + (s[at] - '0').to_i32(); at += 1 }
+    if minus { 0 - v } else { v }
+}
+
+/// "20261229T143000Z", with what stands before the colon for the name of the place.
+fn read_when(with: [u8], s: [u8]) -> Option<When> {
+    if s.len < 8 { return .None }
+    let y = digits(s[0..4])
+    let m = digits(s[4..6])
+    let d = digits(s[6..8])
+    if y < 1601 || m < 1 || m > 12 || d < 1 || d > 31 { return .None }
+    let w = When { day: day_of(y, m, d) }
+    if s.len < 13 || s[8] != 'T' { return .Some(w) }
+    let h = digits(s[9..11])
+    let k = digits(s[11..13])
+    if h < 0 || h > 23 || k < 0 || k > 59 { return .None }
+    w.at = h * 60 + k
+    if s[s.len - 1] == 'Z' { w.zone = "Z"; return .Some(w) }
+    let i: u64 = 0
+    while i + 5 < with.len {
+        if with.eq_ignore_ascii_case(i, i + 5, "TZID=") {
+            let end = with.find_byte(i + 5, with.len, ';')
+            w.zone = std.text.from_utf8_lossy(with[i + 5..end]).replace("\"", "")
+            break
+        }
+        i += 1
+    }
+    .Some(w)
+}
+
+/// The same moment by the clock of this computer. A place that nobody knows counts as here.
+fn to_here(mut w: When) needs { Zones } {
+    if w.at < 0 || w.zone.is_empty() { return }
+    let out: [i32; 2] = [0, 0]
+    if Zones.here(w.day, w.at, w.zone, mut out) != 0 { w.day = out[0]; w.at = out[1] }
+    w.zone = ""
+}
+
+// ---- What repeats ----
+
+const DAILY: i32 = 1
+const WEEKLY: i32 = 2
+const MONTHLY: i32 = 3
+const YEARLY: i32 = 4
+
+struct Rule {
+    every: i32 = 0
+    count: i32 = 0
+    step: i32 = 1
+    until: Option<When> = .None
+    /// Weekdays, and which of the month each is, 0 for all of them.
+    days: Vec<(i32, i32)> = []
+    dates: Vec<i32> = []
+    months: Vec<i32> = []
+    places: Vec<i32> = []
+    first: i32 = 0
+}
+
+fn weekday_name(s: [u8]) -> i32 {
+    if s.len < 2 { return NONE }
+    let names: [str; 7] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
+    for i in 0u64..7u64 { if s.eq_ignore_ascii_case(0, 2, names[i]) { return i.to_i32() } }
+    NONE
+}
+
+fn read_rule(s: [u8]) -> Rule {
+    let r = Rule {}
+    let all = std.text.ascii_upper_str(std.text.from_utf8_lossy(s))
+    for p in all.split(";") {
+        let cut = p.find("=") ?? continue
+        let name: view str = p[0..cut]
+        let v: str = p[cut + 1..p.len()].clone()
+        if name == "FREQ" { r.every = if v == "DAILY" { DAILY } else if v == "WEEKLY" { WEEKLY } else if v == "MONTHLY" { MONTHLY } else if v == "YEARLY" { YEARLY } else { 0 } }
+        else if name == "INTERVAL" { r.step = std.num.max<i32>(1, leading(v)) }
+        else if name == "COUNT" { r.count = std.num.max<i32>(1, leading(v)) }
+        else if name == "UNTIL" { r.until = read_when("", v) }
+        else if name == "WKST" { r.first = std.num.max<i32>(0, weekday_name(v)) }
+        else { for w in v.split(",") {
+            let k = leading(w)
+            if name == "BYDAY" { if w.len() >= 2 { let d = weekday_name(w[w.len() - 2..w.len()]); if d >= 0 { r.days.push((d, k)) } } }
+            else if name == "BYMONTHDAY" { if k != 0 { r.dates.push(k) } }
+            else if name == "BYMONTH" { if k > 0 && k < 13 { r.months.push(k) } }
+            else if name == "BYSETPOS" { if k != 0 { r.places.push(k) } }
+        } }
+    }
+    r
+}
+
+/// Whether the rule means this day, apart from the places in a month.
+fn fits_day(r: Rule, start: i32, n: i32) -> bool {
+    let (y, m, d) = date_of(n)
+    let (sy, sm, sd) = date_of(start)
+    if !r.months.is_empty() && !r.months.contains(m) { return false }
+    if r.every == DAILY && (n - start) % r.step != 0 { return false }
+    if r.every == WEEKLY && ((n + 10 - r.first) / 7 - (start + 10 - r.first) / 7) % r.step != 0 { return false }
+    if r.every == MONTHLY && ((y - sy) * 12 + m - sm) % r.step != 0 { return false }
+    if r.every == YEARLY && ((y - sy) % r.step != 0 || (r.months.is_empty() && r.dates.is_empty() && m != sm)) { return false }
+    let all = month_days(y, m)
+    if !r.dates.is_empty() && !r.dates.contains(d) && !r.dates.contains(d - all - 1) { return false }
+    if !r.days.is_empty() {
+        for w in r.days { if w.0 == weekday(n) && (r.every < MONTHLY || w.1 == 0 || w.1 == (d - 1) / 7 + 1 || w.1 == 0 - ((all - d) / 7 + 1)) { return true } }
+        return false
+    }
+    !r.dates.is_empty() || r.every == DAILY || if r.every == WEEKLY { weekday(n) == weekday(start) } else { d == sd }
+}
+
+fn rule_day(r: Rule, start: i32, n: i32) -> bool {
+    if !fits_day(r, start, n) { return false }
+    if r.places.is_empty() || r.every < MONTHLY { return true }
+    let (y, m, _) = date_of(n)
+    let first = day_of(y, m, 1)
+    let before: i32 = 0
+    let after: i32 = 0
+    for i in first..n + 1 { if fits_day(r, start, i) { before += 1 } }
+    for i in n..first + month_days(y, m) { if fits_day(r, start, i) { after += 1 } }
+    r.places.contains(before) || r.places.contains(0 - after)
+}
+
+// ---- The file ----
+
+/// Something in the calendar: its lines, who it is, and the time that it takes the place of.
+struct Entry { from: u64, to: u64, id: u32, moved: Option<When> }
+
+/// Where the value begins in a line with this name, 0 when it is another one. What is said with the name stands before.
+fn value_in(line: [u8], name: str) -> u64 {
+    let n = name.len()
+    if line.len <= n || (line[n] != ':' && line[n] != ';') || !line.eq_ignore_ascii_case(0, n, name) { return 0 }
+    let quoted = false
+    for i in n..line.len {
+        if line[i] == '"' { quoted = !quoted }
+        if line[i] == ':' && !quoted { return i + 1 }
+    }
+    0
+}
+
+fn is_event(line: [u8], at: u64) -> bool { at > 0 && line.len >= at + 6 && line.eq_ignore_ascii_case(at, at + 6, "VEVENT") }
+
+/// The text of a value on one line, at most this long.
+fn plain(s: [u8], most: u64) -> str {
+    let o = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len && o.len() < most {
+        let c = s[i]
+        if c == '\\' && i + 1 < s.len { i += 1; c = s[i]; if c == 'n' || c == 'N' { c = ' ' } }
+        o.push_byte(if c < 32 { ' ' } else { c })
+        i += 1
+    }
+    let n = o.len()
+    if i < s.len && s[i] & 0xC0 == 0x80 {
+        // No half letters.
+        while n > 0 && o.byte(n - 1) & 0xC0 == 0x80 { n -= 1 }
+        if n > 0 { n -= 1 }
+    }
+    while n > 0 && o.byte(n - 1) == ' ' { n -= 1 }
+    std.text.from_utf8_lossy(o.view_range(0, n))
+}
+
+/// Long lines are folded: the rest of one begins with a space.
+fn unfold(page: [u8]) -> std.bytes.Bytes {
+    let o = std.bytes.Bytes.with_capacity(page.len)
+    let i: u64 = 0
+    while i < page.len {
+        let end = page.find_byte2(i, page.len, '\n', '\r')
+        o.push_bytes(page[i..end])
+        if end == page.len { break }
+        i = end + 1
+        if page[end] == '\n' { if i < page.len && (page[i] == ' ' || page[i] == '\t') { i += 1 } else { o.push_byte('\n') } }
+    }
+    o
+}
+
+fn spread(p: [u8], e: Entry, moved: Vec<(u32, When)>, from: i32, to: i32, mut out: std.bytes.Bytes, mut made: i32) needs { Zones } {
+    let start: Option<When> = .None
+    let end: Option<When> = .None
+    let rule = Rule {}
+    let what: str = smooth.t("Busy")
+    let skip: Vec<When> = []
+    let depth: i32 = 0
+    let next = e.from
+    while next < e.to {
+        let l: [u8] = p[next..p.find_byte(next, e.to, '\n')]
+        next += l.len + 1
+        if value_in(l, "BEGIN") > 0 { depth += 1; continue }
+        if value_in(l, "END") > 0 { depth -= 1; continue }
+        // An alarm inside has lines of its own.
+        if depth != 0 || l.len < 6 { continue }
+        let v = value_in(l, "SUMMARY")
+        if v > 0 { what = plain(l[v..], 239); if what.is_empty() { what = smooth.t("Busy") }; continue }
+        v = value_in(l, "STATUS")
+        if v > 0 { if l.len >= v + 9 && l.eq_ignore_ascii_case(v, v + 9, "CANCELLED") { return }; continue }
+        v = value_in(l, "DTSTART")
+        if v > 0 { start = read_when(l[7..v - 1], l[v..]); continue }
+        v = value_in(l, "DTEND")
+        if v > 0 { end = read_when(l[5..v - 1], l[v..]); continue }
+        v = value_in(l, "RRULE")
+        if v > 0 { rule = read_rule(l[v..]); continue }
+        v = value_in(l, "EXDATE")
+        if v > 0 {
+            let at = v
+            while at < l.len && skip.len() < LEFT_OUT {
+                let cut = l.find_byte(at, l.len, ',')
+                if read_when(l[6..v - 1], l[at..cut]) is .Some { value } { let w = value.clone(); to_here(mut w); skip.push(w) }
+                at = cut + 1
+            }
+        }
+    }
+    let begin = start ?? return
+    if e.moved is .None { for m in moved { if m.0 == e.id && skip.len() < LEFT_OUT { skip.push(m.1.clone()) } } }
+    let days: i32 = 1
+    if begin.at < 0 { if end is .Some { value } { days = std.num.clamp<i32>(value.day - begin.day, 1, 60) } }
+    let ends = rule.until is .Some { value: _ }
+    let last = rule.until.clone() ?? When {}
+    to_here(mut last)
+    let seen: i32 = 0
+    for n in begin.day..to + 2 {
+        if n > begin.day {
+            if rule.every == 0 { break }
+            // The first day counts even when the rule does not mean it.
+            if !rule_day(rule, begin.day, n) { continue }
+        }
+        if rule.count > 0 { seen += 1; if seen > rule.count { break } }
+        // Long ago the exact time does not matter.
+        if n + days < from - 1 { if ends && n > last.day + 1 { break }; continue }
+        let w = begin.clone()
+        w.day = n
+        to_here(mut w)
+        if ends && (w.day > last.day || (w.day == last.day && last.at >= 0 && w.at > last.at)) { break }
+        let left_out = false
+        for x in skip { if x.day == w.day && (x.at == w.at || x.at < 0) { left_out = true; break } }
+        if left_out { continue }
+        for k in w.day..w.day + days { if k >= from && k <= to && made < MOST {
+            out.push_str("p\t")
+            out.push_i64(k.to_i64())
+            out.push_byte('\t')
+            out.push_i64(w.at.to_i64())
+            out.push_byte('\t')
+            out.push_str(what)
+            out.push_byte('\n')
+            made += 1
+        } }
+    }
+}
+
+/// Writes a line for each thing on each day between two days, after one with the name of the calendar.
+pub fn read(page: [u8], from: i32, to: i32, which: i32, code: i32) -> std.bytes.Bytes needs { Zones } {
+    let whole = unfold(page)
+    let p: [u8] = whole.view_of()
+    let right = p.find(0, p.len, "BEGIN:VCALENDAR") < p.len
+    let name = ""
+    let all: Vec<Entry> = []
+    let open: Option<Entry> = .None
+    let next: u64 = 0
+    while right && next < p.len {
+        let from = next
+        let l: [u8] = p[from..p.find_byte(from, p.len, '\n')]
+        next = from + l.len + 1
+        if open is .Some { value } {
+            if is_event(l, value_in(l, "END")) { let e = value.clone(); e.to = from; all.push(e); open = .None; continue }
+            let v = value_in(l, "UID")
+            if v > 0 { let e = value.clone(); e.id = hash(e.id, l[v..]); open = .Some(e); continue }
+            v = value_in(l, "RECURRENCE-ID")
+            if v > 0 { let e = value.clone(); e.moved = read_when(l[13..v - 1], l[v..]); open = .Some(e) }
+            continue
+        }
+        if is_event(l, value_in(l, "BEGIN")) { open = .Some(Entry { from: next, to: 0, id: 2166136261, moved: .None }); continue }
+        let v = value_in(l, "X-WR-CALNAME")
+        if v > 0 { name = plain(l[v..], 119) }
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_str("c\t${which}\t${if code == 200 && !right { 1 } else { code }}\t${name}\n")
+    let moved: Vec<(u32, When)> = []
+    for e in all { if e.moved is .Some { value } { let w = value.clone(); to_here(mut w); moved.push((e.id, w)) } }
+    let made: i32 = 0
+    for e in all { spread(p, e, moved, from, to, mut out, mut made) }
+    Zones.done()
+    out
+}
+
+fn hash(id: u32, s: [u8]) -> u32 {
+    let h = id
+    for b in s { h = (h ^ b.to_u32()).wrapping_mul(16777619) }
+    h
+}

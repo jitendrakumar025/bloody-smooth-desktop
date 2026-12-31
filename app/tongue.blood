@@ -1,0 +1,246 @@
+/// Puts the words of a language where `words.blood` marked an English text: 14 begins a text, 16 stands before each part
+/// that is filled in, 15 ends it, and 17 begins names of keys. `native/words.c` knows which language it is and calls this
+/// from any thread, so nothing is kept here. The words are in `words_table.blood`, which `bench/words.js` makes from the
+/// files in `words`. The languages are numbered in the order that it has them in.
+namespace smooth.tongue
+
+const MARK: u8 = 14
+const END: u8 = 15
+const PART: u8 = 16
+const KEYS: u8 = 17
+
+const CZECH: i32 = 1
+const FRENCH: i32 = 4
+const HUNGARIAN: i32 = 6
+const POLISH: i32 = 7
+const PORTUGUESE: i32 = 8
+const VIETNAMESE: i32 = 9
+const TURKISH: i32 = 10
+const RUSSIAN: i32 = 11
+const JAPANESE: i32 = 12
+const SIMPLIFIED: i32 = 13
+const TRADITIONAL: i32 = 14
+const KOREAN: i32 = 15
+
+/// The marked text with the words of the language in it. Returns how long that is, at most as much as there is room for.
+pub fn say(to: i32, s: [u8], mut out: [u8]) -> u64 {
+    let o = std.bytes.Bytes.with_capacity(s.len + 64)
+    let p: u64 = 0
+    while p < s.len {
+        open_text(to, s, mut p, mut o, 0)
+        // An end without a beginning belongs to a text of somebody else.
+        p += 1
+    }
+    let n = whole(o, out.len)
+    out.copy_from(o.view_range(0, n))
+}
+
+/// As much of a text as there is room for, without half a letter at the end.
+fn whole(o: [u8], room: u64) -> u64 {
+    if o.len <= room { return o.len }
+    let n = room
+    while n > 0 && o[n] & 0xC0 == 0x80 { n -= 1 }
+    n
+}
+
+/// Copies up to the end of the mark that is open, or up to its next part.
+fn open_text(to: i32, s: [u8], mut p: u64, mut o: std.bytes.Bytes, deep: i32) {
+    while p < s.len && s[p] != END && s[p] != PART {
+        if (s[p] == MARK || s[p] == KEYS) && deep < 6 { open_mark(to, s, mut p, mut o, deep + 1); continue }
+        let from = p
+        p += 1
+        while p < s.len && s[p] > KEYS { p += 1 }
+        o.push_bytes(s[from..p])
+    }
+}
+
+fn open_mark(to: i32, s: [u8], mut p: u64, mut o: std.bytes.Bytes, deep: i32) {
+    let sort = s[p]
+    p += 1
+    let from = p
+    while p < s.len && s[p] > KEYS { p += 1 }
+    if p == s.len || s[p] == END || s[p] == PART { put_mark(to, sort, s[from..p], s, mut p, mut o, deep); return }
+    // Rare: another mark inside the English text itself.
+    p = from
+    let key = std.bytes.Bytes.new()
+    open_text(to, s, mut p, mut key, deep)
+    put_mark(to, sort, key, s, mut p, mut o, deep)
+}
+
+/// Reads the parts after the English text, and puts the words with them.
+fn put_mark(to: i32, sort: u8, key: [u8], s: [u8], mut p: u64, mut o: std.bytes.Bytes, deep: i32) {
+    let parts = std.bytes.Bytes.new()
+    let ends: [u64; 9] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let count: u64 = 0
+    while p < s.len && s[p] == PART {
+        p += 1
+        open_text(to, s, mut p, mut parts, deep)
+        if count < 8 { count += 1; ends[count] = parts.len() }
+    }
+    p += 1
+    if sort == KEYS { put_keys(to, key, mut o); return }
+    let i = find(to, key)
+    if i < 0 { fill(to, key, parts, ends, count, mut o) } else { fill(to, ALL[at(to, i)..at(to, i + 1)], parts, ends, count, mut o) }
+}
+
+/// "Ctrl + Enter": each name on its own.
+fn put_keys(to: i32, key: [u8], mut o: std.bytes.Bytes) {
+    let p: u64 = 0
+    while p < key.len {
+        let n: u64 = 0
+        if key[p..].starts_with("right click") { n = 11 } else { while p + n < key.len && !between(key[p + n]) { n += 1 } }
+        let name = std.bytes.Bytes.with_capacity(n + 4)
+        name.push_bytes(key[p..p + n])
+        name.push_str("@key")
+        let i = find(to, name)
+        if i < 0 { put_plain(key[p..p + n], mut o) } else { put_plain(ALL[at(to, i)..at(to, i + 1)], mut o) }
+        p += n
+        while p < key.len && between(key[p]) { o.push_byte(key[p]); p += 1 }
+    }
+}
+
+fn between(b: u8) -> bool { b == '+' || b == ' ' }
+
+/// Words without what tells two meanings apart.
+fn put_plain(w: [u8], mut o: std.bytes.Bytes) { o.push_bytes(w[0..w.find_byte(0, w.len, '@')]) }
+
+/// Takes the form for the number and fills in the parts.
+fn fill(to: i32, all: [u8], parts: [u8], ends: [u64; 9], count: u64, mut o: std.bytes.Bytes) {
+    let at: u64 = 0
+    let end = all.len
+    // Another part than the first decides when its number comes first: "1~".
+    let by: u64 = 0
+    if all.len > 1 && all[1] == '~' { by = (all[0] - '0').to_u64(); at = 2 }
+    let cut = all.find(at, all.len, "¦")
+    if cut < all.len {
+        let want = form(to, if by < count { count_in(parts[ends[by]..ends[by + 1]]) } else { 0 })
+        while cut < all.len {
+            if want == 0 { end = cut; break }
+            want -= 1
+            at = cut + 2
+            cut = all.find(at, all.len, "¦")
+        }
+    }
+    end = all.find_byte(at, end, '@')
+    while at < end {
+        if all[at] == '{' && at + 2 < end && all[at + 2] == '}' && all[at + 1] >= '0' && all[at + 1] < '8' {
+            let i = (all[at + 1] - '0').to_u64()
+            if i < count { o.push_bytes(parts[ends[i]..ends[i + 1]]) }
+            at += 3
+            continue
+        }
+        let from = at
+        at = all.find_byte(at + 1, end, '{')
+        o.push_bytes(all[from..at])
+    }
+}
+
+/// The number that a part begins with.
+fn count_in(part: [u8]) -> u64 {
+    let n: u64 = 0
+    for b in part {
+        if b < '0' || b > '9' || n > 1000000000000000 { break }
+        n = n * 10 + (b - '0').to_u64()
+    }
+    n
+}
+
+/// Which form a language takes for this many.
+fn form(to: i32, n: u64) -> i32 {
+    let one = n % 10
+    let two = n % 100
+    let few = one >= 2 && one <= 4 && (two < 12 || two > 14)
+    match to {
+        CZECH => if n == 1 { 0 } else if n >= 2 && n <= 4 { 1 } else { 2 },
+        POLISH => if n == 1 { 0 } else if few { 1 } else { 2 },
+        RUSSIAN => if one == 1 && two != 11 { 0 } else if few { 1 } else { 2 },
+        FRENCH | PORTUGUESE => if n > 1 { 1 } else { 0 },
+        HUNGARIAN | VIETNAMESE | TURKISH | JAPANESE | SIMPLIFIED | TRADITIONAL | KOREAN => 0,
+        _ => if n == 1 { 0 } else { 1 },
+    }
+}
+
+/// Where the words for an English text are, or -1 when there are none and the text stays.
+fn find(to: i32, key: [u8]) -> i64 {
+    if to <= 0 { return -1 }
+    let a: u64 = 0
+    let b = WORDS
+    while a < b {
+        let m = (a + b) / 2
+        match key.cmp(ALL[AT[m].to_u64()..AT[m + 1].to_u64()]) { .Equal => { return m.to_i64() }, .Less => { b = m }, .Greater => { a = m + 1 } }
+    }
+    -1
+}
+
+/// Where text `i` of a language begins in all the words. It ends where the next one begins.
+fn at(to: i32, i: i64) -> u64 { AT[to.to_u64() * WORDS + i.to_u64()].to_u64() }
+
+// ---- Days that somebody typed ----
+
+const DAYS: [str; 33] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+    "January@date", "February@date", "March@date", "April@date", "May@date", "June@date", "July@date", "August@date", "September@date", "October@date", "November@date", "December@date",
+    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December", "tomorrow@typed", "today@typed"]
+
+/// Puts the English names of days and months, and of today and tomorrow, where they are in the language of the user.
+pub fn days_typed(to: i32, s: [u8], mut out: [u8]) -> u64 {
+    let all = letters(s, false)
+    let low = letters(s, true)
+    // These languages have no spaces between words, and their months are numbers with a sign.
+    let joined = to == JAPANESE || to == SIMPLIFIED || to == TRADITIONAL
+    let names: Vec<Vec<u32>> = []
+    if to > 0 { for d in DAYS {
+        let w = std.bytes.Bytes.new()
+        let i = find(to, d)
+        if i < 0 { put_plain(d, mut w) } else { put_plain(ALL[at(to, i)..at(to, i + 1)], mut w) }
+        names.push(letters(w, true))
+    } }
+    let o = std.bytes.Bytes.with_capacity(s.len + 32)
+    let i: u64 = 0
+    while i < all.len() {
+        let len: u64 = 0
+        let found: u64 = 0
+        if joined || i == 0 || all[i - 1] == ' ' { for j in 0..names.len() {
+            let l = names[j].len()
+            if l <= len || i + l > low.len() || (joined && j >= 7 && j < 31) { continue }
+            if !joined && i + l < low.len() && low[i + l] != ' ' && low[i + l] != ',' { continue }
+            let same = true
+            for k in 0..l { if low[i + k] != names[j][k] { same = false; break } }
+            if same { len = l; found = j }
+        } }
+        if len == 0 { let _ = o.push_scalar(all[i]); i += 1; continue }
+        if joined { o.push_byte(' ') }
+        put_plain(DAYS[found], mut o)
+        if joined { o.push_byte(' ') }
+        i += len
+        if !joined && i < all.len() && all[i] == ',' { i += 1 }
+    }
+    if o.len() > out.len { 0 } else { out.copy_from(o) }
+}
+
+fn letters(s: [u8], small: bool) -> Vec<u32> {
+    let v: Vec<u32> = []
+    let t = std.text.from_utf8_lossy(s)
+    for c in t.chars() { v.push(if small { std.text.lower_char(c) } else { c }) }
+    v
+}
+
+// ---- Which language ----
+
+/// The number of a language that Windows names like "de-AT", or -1 when there are no words for it.
+@export("sb_tongue_of")
+pub fn tongue_of(tag: [u8]) -> i32 {
+    let t = std.text.ascii_lower_str(std.text.from_utf8_lossy(tag))
+    if t.starts_with("zh") { return if t.contains("-hant") || t.contains("-tw") || t.contains("-hk") || t.contains("-mo") { TRADITIONAL } else { SIMPLIFIED } }
+    if t.len() < 2 || (t.len() > 2 && t.byte(2) != '-') { return -1 }
+    let all: [str; 16] = ["en", "cs", "de", "es", "fr", "it", "hu", "pl", "pt", "vi", "tr", "ru", "ja", "zh", "zh", "ko"]
+    for i in 0..16 { if t.starts_with(all[i]) { return i.to_i32() } }
+    -1
+}
+
+// ---- For native/words.c ----
+
+@export("sb_words_said")
+pub fn say_out(to: i32, s: [u8], mut out: [u8]) -> u64 { say(to, s, mut out) }
+
+@export("sb_days_typed")
+pub fn days_typed_out(to: i32, s: [u8], mut out: [u8]) -> u64 { days_typed(to, s, mut out) }

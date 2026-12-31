@@ -295,7 +295,17 @@ static uint32_t *load_icon(const wchar_t *app) {
 
 const uint32_t *home_art(void);
 const uint32_t *tray_art(const wchar_t *name);
-const uint32_t *sky_art(const wchar_t *name);
+void sb_sky_paint(int32_t kind, uint32_t *out, size_t n);
+
+// The weather for a name like "sky:3". `sky_read.blood` paints each kind once, and it stays.
+static const uint32_t *sky_art(const wchar_t *name) {
+    enum { SIDE = 64, KINDS = 9 };
+    static uint32_t *made[KINDS];
+    int kind = _wtoi(name + 4);
+    if (kind < 0 || kind >= KINDS) return NULL;
+    if (!made[kind] && (made[kind] = malloc(SIDE * SIDE * sizeof(uint32_t)))) sb_sky_paint(kind, made[kind], SIDE * SIDE);
+    return made[kind];
+}
 
 static SRWLOCK icon_lock = SRWLOCK_INIT;
 static bool icon_thread;

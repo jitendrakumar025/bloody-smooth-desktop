@@ -116,17 +116,15 @@ extern service Shell {
     /// Whether this may be the bar, because no other one runs or the other one has ended.
     fn alone() -> u32 = "sb_alone";
     fn update_swap(what: [u8]) = "sb_update_swap";
-    fn sky_ask(place: [u8]) -> u32 = "sb_sky_ask";
-    fn town_ask(name: [u8]) -> u32 = "sb_town_ask";
-    fn sky_news(which: u32, mut out: [u8]) -> u64 = "sb_sky_news";
+    /// Pages from the internet, of the kinds in `fetched.blood`, and what was read in them: `native/fetch.c`.
+    fn fetch(which: u32, key: [u8], pages: [u8]) -> u32 = "sb_fetch";
+    fn fetched(which: u32, mut out: [u8]) -> u64 = "sb_fetched";
     fn uses_changed() -> u32 = "sb_uses_changed";
     fn uses(mut out: [u8]) -> u64 = "sb_uses";
     /// Looks at what programs use, and applies their rules: `native/watch.c`.
     fn watch(history: u32) = "sb_watch_on";
     fn watch_end() = "sb_watch_end";
     fn watch_news(mut out: [u8]) -> u64 = "sb_watch_news";
-    fn cal_ask(list: [u8]) -> u32 = "sb_cal_ask";
-    fn cal_news(mut out: [u8]) -> u64 = "sb_cal_news";
     fn desk(on: u32) = "sb_desk";
     fn desk_folder(mut out: [u8]) -> u64 = "sb_desk_folder";
     fn desk_windows() = "sb_desk_windows";
