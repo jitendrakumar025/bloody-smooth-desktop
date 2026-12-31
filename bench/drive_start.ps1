@@ -48,6 +48,7 @@ $clip = [System.Windows.Forms.Clipboard]::GetText()
 $own = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'bloody-smooth-check-7341.txt'; Set-Content $own 'made by a test'
 $f.Show(); if (-not (Test-Path $Exe)) { "FAIL  $Exe is not there"; if ($f) { $f.Close() }; exit 1 }
 $asked = Join-Path $env:TEMP 'bloody-smooth-drive-start-admin.txt'; if (Test-Path $asked) { Remove-Item $asked }; $env:BLOODY_SMOOTH_TEST_ADMIN = $asked
+$gear = Join-Path $env:TEMP 'bloody-smooth-gear.txt'; if (Test-Path $gear) { Remove-Item $gear }; $env:BLOODY_SMOOTH_TEST_LAUNCH = $gear
 $p = Start-Process $Exe -PassThru
 function Bar { Mine $p.Id $none 'Bloody Smooth bar' $true }
 function Keys($s) { if ([U]::GetForegroundWindow() -ne (Bar)) { Check "the bar has the keyboard before '$s'" $false; return }; [System.Windows.Forms.SendKeys]::SendWait($s); Rest 250 }
@@ -70,6 +71,8 @@ try {
   [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Rest 400
   Check 'closing the menu leaves Start open' (IsOpen)
   Keys '{ESC}'; Check 'Escape closes Start' (Until 1000 { -not (IsOpen) })
+  Open-Start; $q = Rect (Bar); Go ($q.Rt - [int](117 * $k)) ($q.B - [int](37 * $k)); Check 'the gear says its name' (Until 1500 { (Mine $p.Id 'BloodySmoothName' $none $true) -ne $zero }); Rest 200; Shot 'start-10-gear'
+  Press 2 4; Check 'it opens the settings of Windows' (Until 2000 { (Get-Content $gear -ErrorAction SilentlyContinue) -eq 'ms-settings:' }); Check 'and closes Start and the name' (Until 1000 { -not (IsOpen) -and (Mine $p.Id 'BloodySmoothName' $none $true) -eq $zero })
   Open-Start; Keys '7*6'; Keys '{ENTER}'; Check 'Enter on a sum closes Start' (Until 1000 { -not (IsOpen) })
   Check 'and copies the result' ([System.Windows.Forms.Clipboard]::GetText() -eq '42')
   if ($clip) { [System.Windows.Forms.Clipboard]::SetText($clip) }

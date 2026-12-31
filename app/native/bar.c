@@ -228,6 +228,10 @@ void sb_end(uint64_t id) { PostMessageW((HWND)(uintptr_t)id, WM_CLOSE, 0, 0); }
 
 void sb_launch(const uint8_t *s, size_t n) {
     wchar_t u[1024];
+    // A test only wants to know which settings would be opened.
+    const wchar_t *test = _wgetenv(L"BLOODY_SMOOTH_TEST_LAUNCH");
+    FILE *f = test && n >= 12 && !memcmp(s, "ms-settings:", 12) ? _wfopen(test, L"ab") : NULL;
+    if (f) { fwrite(s, 1, n, f); fputc('\n', f); fclose(f); return; }
     if (n < 1000 && widen(s, n, u, 1024)) ShellExecuteW(NULL, NULL, u, NULL, NULL, SW_SHOWNORMAL);
 }
 
@@ -584,7 +588,7 @@ static LRESULT CALLBACK peek_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 static HWND label;
 static wchar_t label_text[200];
-static int label_x;
+static int label_x, label_y; // the second is below 0 for a name above the whole bar
 
 static HFONT label_font(void) {
     LOGFONTW lf = { .lfHeight = -layer_px(12), .lfWeight = 400, .lfQuality = CLEARTYPE_QUALITY };
@@ -608,6 +612,7 @@ static void show_label(void) {
     int w = min(s.cx + layer_px(22), layer_px(360)), h = layer_px(30), x = bar.left + label_x - w / 2;
     x = max(mi.rcWork.left + 8, min(x, mi.rcWork.right - w - 8));
     int y = bar.top + bar.bottom < mi.rcWork.top + mi.rcWork.bottom ? bar.bottom + layer_px(8) : bar.top - h - layer_px(8);
+    if (label_y >= 0) y = bar.top + label_y - h - layer_px(6);
     SetWindowPos(label, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(label, NULL, TRUE);
     UpdateWindow(label);
@@ -638,8 +643,8 @@ static LRESULT CALLBACK label_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return DefWindowProcW(h, m, w, l);
 }
 
-// Shows a name above x after a moment, or at once when another name is there.
-void sb_name(const uint8_t *s, size_t n, int32_t x) {
+// Shows a name above x after a moment, or at once when another name is there. Inside a panel y tells where, else it is -1.
+void sb_name(const uint8_t *s, size_t n, int32_t x, int32_t y) {
     char open[1200];
     if (words_marked(s, n)) { n = words_open(s, n, open, sizeof open); s = (const uint8_t *)open; }
     if (n > 590) n = 590;
@@ -654,6 +659,7 @@ void sb_name(const uint8_t *s, size_t n, int32_t x) {
     }
     over_bar = layer_here();
     label_x = layer_px(x);
+    label_y = y < 0 ? -1 : layer_px(y);
     SetTimer(label, TIMER_SHOW, IsWindowVisible(label) ? 30 : 380, NULL);
 }
 

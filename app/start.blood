@@ -577,17 +577,24 @@ pub fn item_at(t: Start, x: i32, y: i32, view: i32) -> i32 {
     NONE
 }
 
+/// The three buttons at the bottom.
+fn foot_names() -> Vec<str> { [smooth.t("Windows settings"), smooth.t("Lock"), smooth.t("Power@off")] }
+
 fn button_at(s: State, x: i32, y: i32) -> i32 {
     if y < s.lay.panel_h - 55 || y >= s.lay.panel_h - 19 { return 0 }
     if x >= 503 && x < 623 { (x - 503) / 40 + 1 } else { 0 }
 }
 
-fn start_move(mut s: State, x: i32, y: i32) needs { smooth.Layer } {
+fn start_move(mut s: State, x: i32, y: i32) needs { smooth.Shell, smooth.Layer } {
     let i = item_at(s.start, x, y, view_height(s))
     let b = button_at(s, x, y)
     // Leaving the items keeps the last one picked while something is typed, so that Enter still works.
     let to = if i < 0 && !s.start.query.is_empty() { s.start.picked } else { i }
     if to == s.start.picked && b == s.start.button { return }
+    if b != s.start.button {
+        if b == 0 { smooth.Shell.peek_hide(1) }
+        else if smooth.prefs.on(s.prefs, smooth.prefs.NAMES) { smooth.Shell.name(std.bytes.of_str(foot_names()[(b - 1).to_u64()]), s.lay.panel + 483 + b * 40, s.lay.panel_h - 55) }
+    }
     s.start.picked = to
     s.start.button = b
     smooth.Layer.repaint(0, s.lay.panel_h)
@@ -597,7 +604,9 @@ fn start_click(mut s: State, x: i32, y: i32) needs { smooth.Shell, smooth.Win, s
     let i = item_at(s.start, x, y, view_height(s))
     if i >= 0 { open_entry(mut s, i.to_u64(), false); return }
     let b = button_at(s, x, y)
-    if b == 1 { close_start(mut s, false); open_sets(mut s, 0) }
+    if b > 0 { smooth.Shell.peek_hide(1) }
+    // Our own settings are behind the gear of the home panel.
+    if b == 1 { close_start(mut s, false); smooth.Shell.launch(std.bytes.of_str("ms-settings:")) }
     else if b == 2 { close_start(mut s, true); smooth.Shell.power(1) }
     else if b == 3 {
         let got = smooth.Layer.menu(std.bytes.of_str("${smooth.t("Sleep")}\n${smooth.t("Restart")}\n${smooth.t("Shut down")}"), s.lay.panel + 603, s.lay.panel_h - 60)

@@ -105,7 +105,7 @@ fn say_start(s: State, mut v: Vec<smooth.Said>) {
         v[k].key = e.entry.key.clone()
     }
     let i: i32 = 0
-    for name in [smooth.t("Settings"), smooth.t("Lock"), smooth.t("Power@off")] { tag(mut v, 903 + i, smooth.AS_BUTTON, 0, x + 503 + i * 40, b, 40, 36, name); i += 1 }
+    for name in foot_names() { tag(mut v, 903 + i, smooth.AS_BUTTON, 0, x + 503 + i * 40, b, 40, 36, name); i += 1 }
 }
 
 fn day_said(s: State, n: i32) -> str {

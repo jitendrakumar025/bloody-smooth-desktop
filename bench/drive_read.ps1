@@ -61,7 +61,7 @@ $work = Join-Path $env:TEMP 'bloody-smooth-drive-read'
 if (Test-Path $work) { Remove-Item -LiteralPath $work -Recurse -Force }
 [void](New-Item -ItemType Directory -Force "$work\home", "$work\in\Harbour"); $in = "$work\in"
 $env:BLOODY_SMOOTH_HOME = "$work\home"; $env:BLOODY_SMOOTH_SILENT = '1'; $env:BLOODY_SMOOTH_TEST_ADMIN = "$work\admin.txt"; $env:BLOODY_SMOOTH_TEST_BIN = "$work\bin"; $env:BLOODY_SMOOTH_TEST_PID = "$PID"
-"name=Ada$([char]10)theme=0" | Set-Content "$work\home\settings.txt" -Encoding ASCII
+"name=Ada$([char]10)theme=0$([char]10)alt_space=0" | Set-Content "$work\home\settings.txt" -Encoding ASCII
 foreach ($n in 'Anchor', 'Buoy', 'Compass') { Set-Content "$in\$n.txt" "The $n" }; 1..60 | ForEach-Object { Set-Content ("$in\Wave {0:d2}.txt" -f $_) 'x' }
 $client = Join-Path $PSScriptRoot '..\.tools\read_client.exe'; $script:title = 'Bloody Smooth bar'; $script:id = 0
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -103,7 +103,7 @@ try {
     Do-It press 'Quick settings'; [void](Tree); Has 'Wi-Fi is a switch' 'check "Wi-Fi" (on|off)'; Has 'the volume is a slider' 'slider "Volume" at=\d+ value="\d+%"'; Check 'nothing is without a name there' (Twice)
     Do-It press 'Power modes'; [void](Tree); Has 'the page with the power modes' 'group "Power mode"'; Has 'one is chosen' 'radio ".*chosen'; Do-It press 'Back'; Key 0x1B
     # Settings.
-    Do-It press 'Start'; Do-It press '=Settings'; [void](Tree)
+    Do-It press 'Start'; [void](Tree); Has 'the gear in Start is that of Windows' 'button "Windows settings"'; Key 0x1B; Do-It press 'Good '; Do-It press 'Settings of the home panel'; [void](Tree)
     if (@($last -match 'group "Bloody Smooth settings"').Count -eq 0) { Check 'the settings are open' $false; $last | Where-Object { $_ -match 'group' } }
     foreach ($n in @($last -match '^\s*tab "' | ForEach-Object { [regex]::Match($_, '"(.*?)"').Groups[1].Value })) { Do-It choose $n; [void](Tree); Has "page $n" ('tab "' + [regex]::Escape($n) + '" chosen'); if (-not (Twice)) { Check "names on page $n" $false } }
     Do-It choose 'Appearance'; [void](Tree); "sliders: $(@($last -match 'slider "').Count), choices: $(@($last -match 'radio "').Count), away: $(@($last -match ' away').Count)"

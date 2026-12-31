@@ -28,7 +28,7 @@ extern service Shell {
     fn accent(of: u32) -> u32 = "sb_accent";
     fn peek(windows: [u8], x: i32) = "sb_peek";
     fn peek_hide(now: u32) = "sb_peek_hide";
-    fn name(s: [u8], x: i32) = "sb_name";
+    fn name(s: [u8], x: i32, y: i32) = "sb_name";
     fn space(mut out: [u64]) = "sb_space";
     fn disk_busy() -> u32 = "sb_disk_busy";
     fn tool(what: [u8]) = "sb_tool";

@@ -1,5 +1,10 @@
 # Changes
 
+## 0.32.2
+
+- Changed: the gear in Start opens the settings of Windows. Those of Bloody Smooth are behind the gear of the home panel, and in the menu of the right mouse button on the bar.
+- New: the three buttons at the bottom of Start tell their names.
+
 ## 0.32.1
 
 - Fixed: clicks on tray icons were lost when they came quickly one after another. They now wait in line.

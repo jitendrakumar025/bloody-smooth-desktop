@@ -521,7 +521,7 @@ fn say_name(s: State) needs { smooth.Shell } {
     else if s.hot == .Desk { name = smooth.t("Show desktop"); x = s.lay.desk.0 + 20 }
     else if s.hot == .Time { name = smooth.t("Screen time"); x = s.lay.time_used.0 + s.lay.time_used.1 / 2 }
     else if s.hot == .Wall { name = smooth.t("Wallpaper"); x = s.lay.wall.0 + s.lay.wall.1 / 2 }
-    if !name.is_empty() { smooth.Shell.name(std.bytes.of_str(name), x) }
+    if !name.is_empty() { smooth.Shell.name(std.bytes.of_str(name), x, -1) }
 }
 
 /// Lets go of the island. Returns whether it was dragged.
