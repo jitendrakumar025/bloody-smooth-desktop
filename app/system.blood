@@ -1,0 +1,114 @@
+/// Small questions to Windows, on any thread: `native/system.c` asks them. Keys of the registry are those of the user.
+namespace smooth.system
+
+extern service System {
+    fn reg_text(all: u32, path: [u8], name: [u8], mut out: [u8]) -> i64 = "sb_reg_text";
+    fn reg_number(path: [u8], name: [u8], mut out: [u64]) -> u32 = "sb_reg_number";
+    fn reg_key(path: [u8]) -> u32 = "sb_reg_key";
+    fn reg_value(path: [u8], name: [u8]) -> u32 = "sb_reg_value";
+    fn reg_keys(path: [u8], mut out: [u8]) -> u64 = "sb_reg_keys";
+    fn reg_put(path: [u8], name: [u8], text: [u8]) -> u32 = "sb_reg_put";
+    fn reg_put_number(path: [u8], name: [u8], v: u32) -> u32 = "sb_reg_put_number";
+    fn reg_drop(path: [u8], name: [u8]) = "sb_reg_drop";
+    fn reg_drop_tree(path: [u8]) = "sb_reg_drop_tree";
+    fn reg_drop_empty(path: [u8]) = "sb_reg_drop_empty";
+    fn reg_copy(from: [u8], to: [u8]) -> u32 = "sb_reg_copy";
+    fn env(name: [u8], mut out: [u8]) -> u64 = "sb_sys_env";
+    fn user(mut out: [u8]) -> u64 = "sb_sys_user";
+    /// A is 1, B is 2, C is 4 and so on: the drives that are in this computer or plugged into it.
+    fn drives() -> u32 = "sb_sys_drives";
+    /// The path of this program.
+    fn me(mut out: [u8]) -> u64 = "sb_sys_me";
+    fn runs(file: [u8]) -> u32 = "sb_sys_runs";
+    fn name(path: [u8], mut out: [u8]) -> u64 = "sb_sys_name";
+    /// Now in UTC, in 100 nanoseconds since 1601.
+    fn now() -> u64 = "sb_sys_now";
+    /// Milliseconds since the computer was started.
+    fn clock() -> u64 = "sb_sys_clock";
+}
+
+const ROOM: u64 = 12300
+
+fn taken(buf: Vec<u8>, n: u64) -> str { if n > buf.len() { "" } else { std.text.from_utf8_lossy(buf.view_of()[0..n]) } }
+
+/// A text of the registry, of the whole computer with `all`.
+fn text_in(all: u32, path: str, name: str) -> Option<str> needs { System } {
+    let buf = Vec.filled<u8>(ROOM, 0u8)
+    let n = System.reg_text(all, path, name, mut buf.items.slice_mut(0, ROOM))
+    if n < 0 { .None } else { .Some(taken(buf, n.to_u64())) }
+}
+pub fn text(path: str, name: str) -> Option<str> needs { System } { text_in(0, path, name) }
+pub fn text_of_all(path: str, name: str) -> Option<str> needs { System } { text_in(1, path, name) }
+pub fn number(path: str, name: str) -> Option<u64> needs { System } {
+    let v: [u64; 1] = [0]
+    if System.reg_number(path, name, mut v) == 1 { .Some(v[0]) } else { .None }
+}
+pub fn put(path: str, name: str, value: str) -> bool needs { System } { System.reg_put(path, name, value) == 1 }
+
+/// The names of the keys in one.
+pub fn keys(path: str) -> Vec<str> needs { System } {
+    let out: Vec<str> = []
+    let room: u64 = 16384
+    loop {
+        let buf = Vec.filled<u8>(room, 0u8)
+        let n = System.reg_keys(path, mut buf.items.slice_mut(0, room))
+        if n > room { room = n + 4096; continue }
+        let at: u64 = 0
+        while at < n {
+            let end = buf.view_of().find_byte(at, n, 0)
+            out.push(std.text.from_utf8_lossy(buf.view_of()[at..end]))
+            at = end + 1
+        }
+        return out
+    }
+}
+
+/// A variable of the environment, or nothing. The tests name places of their own with them.
+pub fn env(name: str) -> str needs { System } {
+    let buf = Vec.filled<u8>(4000, 0u8)
+    let n = System.env(name, mut buf.items.slice_mut(0, 4000))
+    taken(buf, n)
+}
+pub fn user() -> str needs { System } {
+    let buf = Vec.filled<u8>(300, 0u8)
+    let n = System.user(mut buf.items.slice_mut(0, 300))
+    taken(buf, n)
+}
+pub fn me() -> str needs { System } {
+    let buf = Vec.filled<u8>(1000, 0u8)
+    let n = System.me(mut buf.items.slice_mut(0, 1000))
+    taken(buf, n)
+}
+/// The name that a program gives itself.
+pub fn name(path: str) -> str needs { System } {
+    let buf = Vec.filled<u8>(700, 0u8)
+    let n = System.name(path, mut buf.items.slice_mut(0, 700))
+    taken(buf, n)
+}
+
+/// Writes a text to where the caller wants it. Returns the bytes it needs: with too little room nothing is written.
+pub fn give(text: [u8], mut out: [u8]) -> u64 {
+    if text.len <= out.len { let _ = out.copy_from(text) }
+    text.len
+}
+/// The same with whole lines, as many as there is room for.
+pub fn give_lines(text: [u8], mut out: [u8]) -> u64 {
+    let n = text.len
+    if n > out.len { n = out.len; while n > 0 && text[n - 1] != '\n' { n -= 1 } }
+    let _ = out.copy_from(text[0..n])
+    n
+}
+
+/// Whether two names are the same, whether their letters are large or small. Only A to Z count as such letters.
+pub fn same(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if std.text.ascii_lower(a.byte(i)) != std.text.ascii_lower(b.byte(i)) { return false } }
+    true
+}
+
+/// The capital letter for the sign at `at`, whatever its alphabet, and where the next one begins.
+pub fn fold_far(s: [u8], at: u64) -> (u32, u64) {
+    let c = std.bytes.decode_utf8_at(s, at) ?? return (s[at].to_u32(), at + 1)
+    let big: u32 = std.text.upper_char(c.c)
+    (big, at + c.len)
+}

@@ -1,0 +1,38 @@
+/// Which programs use the microphone or the camera right now. Windows writes that down in the registry.
+namespace smooth.uses
+
+const STORE: str = "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore"
+
+/// What to call an app from the store: of "Microsoft.WindowsCamera_8wekyb3d8bbwe" it is "WindowsCamera".
+fn app_name(key: str) -> str {
+    let end = key.find("_") ?? key.len()
+    let whole = key[0..end].clone()
+    whole[(whole.rfind(".") ?? return whole.clone()) + 1..whole.len()].clone()
+}
+
+/// The programs in one key. Those with a file have its path as the name of their key, with # for each backslash.
+fn look(mut out: str, path: str, kind: str, files: bool, booted: u64) needs { smooth.system.System } {
+    for key in smooth.system.keys(path) {
+        let at = "${path}\\${key}"
+        if (smooth.system.number(at, "LastUsedTimeStop") ?? 1) != 0 { continue }
+        // What was cut off when the computer went down never got an end.
+        if (smooth.system.number(at, "LastUsedTimeStart") ?? 0) < booted { continue }
+        if !files { out.push("${kind}\t${app_name(key)}\n"); continue }
+        let file = key.replace("#", "\\")
+        if smooth.system.System.runs(smooth.disk.last_part(file)) == 1 { out.push("${kind}\t${smooth.system.name(file)}\n") }
+    }
+}
+
+/// Lines of m or c, and the name of a program that uses it.
+@export("sb_uses")
+pub fn uses(mut to: [u8]) -> u64 needs { smooth.system.System } {
+    let own = smooth.system.env("BLOODY_SMOOTH_TEST_USES")
+    let root = if own.is_empty() { STORE } else { own }
+    let booted = smooth.system.System.now() - smooth.system.System.clock() * 10000
+    let out = ""
+    look(mut out, "${root}\\microphone", "m", false, booted)
+    look(mut out, "${root}\\microphone\\NonPackaged", "m", true, booted)
+    look(mut out, "${root}\\webcam", "c", false, booted)
+    look(mut out, "${root}\\webcam\\NonPackaged", "c", true, booted)
+    smooth.system.give_lines(out, mut to)
+}

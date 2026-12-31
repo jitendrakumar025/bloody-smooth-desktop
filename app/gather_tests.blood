@@ -1,0 +1,38 @@
+namespace smooth.gather
+
+fn row(parts: Vec<str>) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    for p in parts { if p.starts_with("C:") { b.push_byte(1) }; b.push_str(p); b.push_byte(0) }
+    b
+}
+fn found(r: std.bytes.Bytes, query: str, room: u64) -> str {
+    let buf = Vec.filled<u8>(room, 0u8)
+    let n = seek(r.view_of(), query, mut buf.items.slice_mut(0, room))
+    std.text.from_utf8_lossy(buf.view_of()[0..n])
+}
+
+test "files are found by all their words, the best first" {
+    let r = row(["C:\\docs", "my report.pdf", "Report 2.pdf", "airport.png", "C:\\", "report", "C:\\empty", "C:\\far", "Ärger Über.txt"])
+    assert found(r, "report", 4000) == "C:\\report\treport\nC:\\docs\\Report 2.pdf\tReport 2.pdf\nC:\\docs\\my report.pdf\tmy report.pdf\n"
+    assert found(r, "PDF  my", 4000) == "C:\\docs\\my report.pdf\tmy report.pdf\n" && found(r, "über", 4000) == "C:\\far\\Ärger Über.txt\tÄrger Über.txt\n"
+    assert found(r, "docs", 4000) == "" && found(r, "", 4000) == "" && found(r, "   ", 4000) == "" && found(r, "nothing", 4000) == ""
+    // With little room there are only whole lines.
+    assert found(r, "report", 30) == "C:\\report\treport\n" && found(r, "report", 5) == ""
+}
+test "no more than six files are named" {
+    let r = row(["C:\\a", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x"])
+    let l = found(r, "x", 4000)
+    assert l.starts_with("C:\\a\\x\tx\nC:\\a\\x1\t") && l.lines().len() == 6 && !l.contains("x6")
+}
+fn g(id: str, name: str, state: str) -> str { "\"AppState\"\n{\n\t\"appid\"\t\t\"${id}\"\n\t\"name\"\t\t\"${name}\"\n\t\"StateFlags\"\t\t\"${state}\"\n}" }
+test "games are read from the files of Steam" {
+    assert (game(g("12", "Zebra \\\"One\\\"", "4")) ?? ("", "")) == ("12", "Zebra \"One\"")
+    assert game(g("12", "Zebra", "1026")) is .None && game(g("228980", "Common", "4")) is .None && game(g("1", "Proton 9", "4")) is .None && game(g("a1", "Zebra", "4")) is .None
+    assert game("") is .None && game("\"appid\" \"1") is .None && game("\"appid\"") is .None
+}
+test "one value comes after the other" {
+    let s = "\"path\" \"C:\\\\one\"\n\"path\"\t\"D:\\\\two\"\n\"path\" \"\""
+    let (a, next) = steam_value(s, 0, "path") ?? ("", 0)
+    let (b, last) = steam_value(s, next, "path") ?? ("", 0)
+    assert a == "C:\\one" && b == "D:\\two" && steam_value(s, last, "path") is .None
+}

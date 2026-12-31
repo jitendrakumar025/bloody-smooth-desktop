@@ -25,6 +25,8 @@ extern service Disk {
     fn next(walk: u64, mut out: [u8]) -> u64 = "sb_disk_next";
     fn leave(walk: u64) = "sb_disk_leave";
     fn now() -> u64 = "sb_disk_now";
+    /// The time by the clock of this computer, from one in UTC.
+    fn here(utc: u64) -> u64 = "sb_disk_here";
     fn far(letter: u32) -> u32 = "sb_disk_far";
     fn temp(mut out: [u8]) -> u64 = "sb_disk_temp";
     fn number() -> u64 = "sb_disk_number";

@@ -1,0 +1,416 @@
+/// What each program used over the days, and the rules that a program keeps after a restart. The bar looks at all processes now
+/// and then, on a thread that `native/watch.c` makes for `work`. The task manager is another process: it reads and writes the two
+/// files, history.txt and rules.txt, and rings a bell after that.
+namespace smooth.watch
+
+extern service Watch {
+    /// Waits for the bell, or as many milliseconds. Returns what is to be known: RANG, KEEPS, FORGETS and ENDS.
+    fn wait(ms: u32) -> u32 = "sb_watch_wait";
+    /// All processes, each as `process` reads them. Returns the bytes they need.
+    fn processes(mut out: [u8]) -> u64 = "sb_watch_processes";
+    /// The time that all cores together had so far.
+    fn total() -> u64 = "sb_watch_total";
+    fn path(pid: u32, mut out: [u8]) -> u64 = "sb_watch_path";
+    // A process is only touched when it began at this time and Windows can do without it.
+    fn class(pid: u32, created: u64) -> u32 = "sb_watch_class";
+    fn set_class(pid: u32, created: u64, to: u32) -> u32 = "sb_watch_set_class";
+    fn efficient(pid: u32, created: u64, on: u32) -> u32 = "sb_watch_efficient";
+    /// The cores it may use, and those there are.
+    fn cores(pid: u32, created: u64, mut out: [u64]) -> u32 = "sb_watch_cores";
+    fn set_cores(pid: u32, created: u64, to: u64) -> u32 = "sb_watch_set_cores";
+    fn tell(line: [u8]) = "sb_watch_tell";
+    /// Both processes write the history, so each does it alone.
+    fn hold() -> u64 = "sb_watch_hold";
+    fn release(h: u64) = "sb_watch_release";
+    fn forget_file() = "sb_watch_forget_file";
+    fn recall(which: u32, mut out: [u8]) -> u64 = "sb_recall";
+    fn remember(which: u32, s: [u8]) = "sb_remember";
+    fn ring() -> u32 = "sb_watch_ring";
+}
+
+const RANG: u32 = 1
+const KEEPS: u32 = 2
+const FORGETS: u32 = 4
+const ENDS: u32 = 8
+const FOREVER: u32 = 0xFFFFFFFF
+
+const RULES: u32 = 6
+const HISTORY: u32 = 7
+const DAYS: u64 = 30
+const APPS: u64 = 3000
+
+fn whole(which: u32) -> str needs { Watch } {
+    let room: u64 = 65536
+    loop {
+        let buf = Vec.filled<u8>(room, 0u8)
+        let n = Watch.recall(which, mut buf.items.slice_mut(0, room))
+        if n < room || room > 67108864 { return std.text.from_utf8_lossy(buf.view_of()[0..std.num.min(n, room)]) }
+        room *= 2
+    }
+}
+
+/// A day as a number that can be read, 20270101.
+fn day_of(ago: u64) -> u32 needs { smooth.disk.Disk } {
+    let (y, m, d) = smooth.calendar.date_of((smooth.disk.Disk.now() / smooth.disk.DAY - ago).to_i32() - 134774)
+    (y * 10000 + m * 100 + d).to_u32()
+}
+
+// ---- The history file ----
+
+/// "day milliseconds bytes most path", with tabs. Day 0 is an order to forget the path, or with * everything, that came before it.
+struct Line { day: u32, cpu: u64, disk: u64, most: u64, path: str }
+
+fn number(s: str) -> u64 { std.num.parse_u64(s.trim()) ?? 0 }
+
+fn lines_of(text: str) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let at: u64 = 0
+    let b = std.bytes.of_str(text)
+    while at < b.len() {
+        let end = b.view_of().find_byte(at, b.len(), '\n')
+        // A line without an end is not whole.
+        if end == b.len() { break }
+        let line = text[at..end].clone()
+        let f = line.split("\t")
+        at = end + 1
+        if f.len() != 5 || f[4].is_empty() { continue }
+        let l = Line { day: number(f[0]).to_u32(), cpu: number(f[1]), disk: number(f[2]), most: number(f[3]), path: f[4].clone() }
+        if l.day == 0 { out.retain({ o => o.day == 0 || (l.path != "*" && !smooth.system.same(o.path, l.path)) }) }
+        out.push(l)
+    }
+    out
+}
+
+fn put_line(mut out: str, day: u32, cpu: u64, disk: u64, most: u64, path: str) { out.push("${day}\t${cpu}\t${disk}\t${most}\t${path}\n") }
+
+/// The days since `oldest` in one line for each program.
+fn add_up(text: str, oldest: u32) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let place: Map<str, u64> = Map.new()
+    for l in lines_of(text) {
+        if l.day == 0 || l.day < oldest { continue }
+        let key = std.text.ascii_lower_str(l.path)
+        if place.get_cloned(key) is .Some { value: i } {
+            out[i].cpu += l.cpu
+            out[i].disk += l.disk
+            out[i].most = std.num.max(out[i].most, l.most)
+            continue
+        }
+        place.insert(key, out.len())
+        out.push(Line { day: l.day, cpu: l.cpu, disk: l.disk, most: l.most, path: l.path.clone() })
+    }
+    out
+}
+
+/// For the task manager: lines of path, name, milliseconds of the processor, bytes on disks, and the most memory, over the last days.
+@export("sb_history")
+pub fn history(days: u32, mut to: [u8]) -> u64 needs { smooth.system.System, smooth.disk.Disk, Watch } {
+    let h = Watch.hold()
+    let text = whole(HISTORY)
+    Watch.release(h)
+    let out = ""
+    for l in add_up(text, day_of(if days > 0 { days.to_u64() - 1 } else { 0 })) { out.push("${l.path}\t${smooth.system.name(l.path)}\t${l.cpu}\t${l.disk}\t${l.most}\n") }
+    smooth.system.give_lines(out, mut to)
+}
+
+/// Forgets one program, or with * all of them. The bar still has today's in mind, so it reads the order from the file.
+@export("sb_history_forget")
+pub fn forget(path: [u8]) needs { Watch } {
+    let h = Watch.hold()
+    let text = whole(HISTORY)
+    put_line(mut text, 0, 0, 0, 0, std.text.from_utf8_lossy(path))
+    Watch.remember(HISTORY, text)
+    Watch.release(h)
+    let _ = Watch.ring()
+}
+
+// ---- What the bar keeps in mind ----
+
+struct App { path: str, cpu: u64, disk: u64, most: u64, now: u64 }
+
+const PRIORITY: u8 = 'p'
+const EFFICIENT: u8 = 'e'
+const CORES: u8 = 'c'
+const LOWER: u8 = 'l'
+const TELL: u8 = 't'
+/// `a` and `b` are the priority, or the percent and the seconds after which it is lowered or told.
+struct Rule { kind: u8, a: u32, b: u32, exe: str }
+
+const NO_APP: i64 = -1
+const NEW: i64 = -2
+/// What rules changed of a process: 1 the priority, 2 the efficiency mode, 4 the cores.
+struct Seen {
+    pid: u32, created: u64, busy: u64 = 0, bytes: u64 = 0, app: i64 = -2, here: bool = false, told: bool = false
+    /// The version of the rules it was measured by.
+    judged: u32 = 0
+    changed: u32 = 0, was_class: u32 = 0, was_cores: u64 = 0
+    /// Since when it is over the limit.
+    high: u64 = 0
+    exe: str = ""
+}
+
+struct Watcher {
+    apps: Vec<App> = [], rules: Vec<Rule> = [], seen: Vec<Seen> = [], version: u32 = 1, today: u32 = 0, keeps: bool = false
+    rules_text: str = "", total: u64 = 0, began: u64 = 0, buf: Vec<u8> = []
+}
+
+fn app_of(mut w: Watcher, path: str) -> i64 {
+    for i in 0..w.apps.len() { if smooth.system.same(w.apps[i].path, path) { return i.to_i64() } }
+    if w.apps.len() == APPS { return NO_APP }
+    w.apps.push(App { path: path.clone(), cpu: 0, disk: 0, most: 0, now: 0 })
+    w.apps.len().to_i64() - 1
+}
+
+fn clear(mut a: App) { a.cpu = 0; a.disk = 0; a.most = 0 }
+
+/// The file as it should be now: the days before as they are in `text`, and what the bar has in mind of today. With `first`,
+/// today's lines are taken in.
+fn joined(mut w: Watcher, text: str, first: bool, oldest: u32) -> str {
+    let out = ""
+    for l in lines_of(text) {
+        if l.day == 0 {
+            for i in 0..w.apps.len() { if l.path == "*" || smooth.system.same(l.path, w.apps[i].path) { clear(mut w.apps[i]) } }
+        } else if l.day == w.today {
+            let k = if first { app_of(mut w, l.path) } else { NO_APP }
+            if k < 0 { continue }
+            let i = k.to_u64()
+            w.apps[i].cpu += l.cpu * 10000
+            w.apps[i].disk += l.disk
+            w.apps[i].most = std.num.max(w.apps[i].most, l.most)
+        } else if l.day >= oldest { put_line(mut out, l.day, l.cpu, l.disk, l.most, l.path) }
+    }
+    // What did next to nothing is left out.
+    for a in w.apps { if a.cpu >= 500000 || a.disk >= 1048576 { put_line(mut out, w.today, a.cpu / 10000, a.disk, a.most, a.path) } }
+    out
+}
+
+fn save(mut w: Watcher, first: bool) needs { smooth.disk.Disk, Watch } {
+    if !w.keeps { return }
+    let h = Watch.hold()
+    let text = whole(HISTORY)
+    let all = joined(mut w, text, first, day_of(DAYS - 1))
+    if !all.is_empty() || !text.is_empty() { Watch.remember(HISTORY, all) }
+    Watch.release(h)
+}
+
+fn rules_of(text: str) -> Vec<Rule> {
+    let out: Vec<Rule> = []
+    for l in text.lines() {
+        let cut = l.find("\t") ?? continue
+        if cut < 2 || cut + 1 == l.len() { continue }
+        let kind = l.byte(0)
+        if kind != PRIORITY && kind != EFFICIENT && kind != CORES && kind != LOWER && kind != TELL { continue }
+        let v = l[1..cut].trim().split(" ")
+        out.push(Rule { kind: kind, a: number(v[0]).to_u32(), b: if v.len() > 1 { number(v[1]).to_u32() } else { 0 }, exe: l[cut + 1..l.len()].clone() })
+    }
+    out
+}
+
+fn read_rules(mut w: Watcher) needs { Watch } {
+    let text = whole(RULES)
+    if text == w.rules_text { return }
+    w.rules = rules_of(text)
+    w.rules_text = text
+    w.version += 1
+}
+
+// ---- Rules ----
+
+const IDLE: u32 = 0x40
+const BELOW: u32 = 0x4000
+/// The priorities of Windows, from low to high.
+const CLASSES: [u32; 5] = [IDLE, BELOW, 0x20, 0x8000, 0x80]
+
+/// The first half of the cores that a program may use.
+fn half_of(all: u64) -> u64 {
+    let left = std.u64.popcount(all) / 2
+    let half: u64 = 0
+    for i in 0..64 {
+        let core = 1u64 << i
+        if left > 0 && all & core != 0 { half |= core; left -= 1 }
+    }
+    if half == 0 { all } else { half }
+}
+@export("sb_half_of")
+pub fn half_of_these(all: u64) -> u64 { half_of(all) }
+
+fn set_class(mut s: Seen, to: u32) needs { Watch } {
+    let was = Watch.class(s.pid, s.created)
+    if Watch.set_class(s.pid, s.created, to) == 1 && s.changed & 1 == 0 { s.was_class = was; s.changed |= 1 }
+}
+
+/// Gives a process back what it had before the rules.
+fn give_back(mut s: Seen) needs { Watch } {
+    if s.changed & 2 != 0 { let _ = Watch.efficient(s.pid, s.created, 0) }
+    if s.changed & 1 != 0 && s.was_class != 0 { let _ = Watch.set_class(s.pid, s.created, s.was_class) }
+    if s.changed & 4 != 0 { let _ = Watch.set_cores(s.pid, s.created, s.was_cores) }
+    s.changed = 0
+}
+
+fn obey(mut s: Seen, rules: Vec<Rule>, version: u32) needs { Watch } {
+    s.judged = version
+    s.high = 0
+    s.told = false
+    give_back(mut s)
+    // The priority comes after the efficiency mode, which has one of its own.
+    for last in [false, true] {
+        for r in rules {
+            if (r.kind == PRIORITY) != last || !smooth.system.same(r.exe, s.exe) { continue }
+            if r.kind == PRIORITY && r.a < 5 { set_class(mut s, CLASSES[r.a.to_u64()]) }
+            if r.kind == EFFICIENT { if Watch.efficient(s.pid, s.created, 1) == 1 { s.changed |= 2 }; set_class(mut s, IDLE) }
+            if r.kind == CORES {
+                let v: [u64; 2] = [0, 0]
+                if Watch.cores(s.pid, s.created, mut v) == 1 && v[0] != 0 && Watch.set_cores(s.pid, s.created, half_of(v[1])) == 1 && s.changed & 4 == 0 { s.was_cores = v[0]; s.changed |= 4 }
+            }
+        }
+    }
+}
+
+/// Whether a process is over the limit of a rule for long enough. `load` is in tenths of a percent of the whole processor.
+fn measure(mut s: Seen, rules: Vec<Rule>, load: u64, now: u64) needs { Watch } {
+    let over = false
+    let due = false
+    for r in rules {
+        if (r.kind != LOWER && r.kind != TELL) || !smooth.system.same(r.exe, s.exe) { continue }
+        if load <= r.a.to_u64() * 10 { continue }
+        over = true
+        if s.high == 0 { s.high = now }
+        if now - s.high < r.b.to_u64() * 1000 { continue }
+        // Both kinds may be there for one program, so it counts as told after all of them had a look.
+        due = true
+        if s.told { continue }
+        if r.kind == LOWER {
+            // Only down: what is low already stays there.
+            let was = Watch.class(s.pid, s.created)
+            if was == 0 || was == IDLE || was == BELOW { continue }
+            set_class(mut s, BELOW)
+        }
+        Watch.tell("${if r.kind == LOWER { "l" } else { "t" }}\t${load / 10}\t${s.exe}\n")
+    }
+    if !over { s.high = 0; s.told = false } else if due { s.told = true }
+}
+
+// ---- One look ----
+
+/// One process, as `native/watch.c` writes it. The next one follows its name.
+@derive(Copy)
+struct Process { pid: u32, created: u64, busy: u64, bytes: u64, memory: u64, from: u64, to: u64 }
+fn process(b: [u8], at: u64) -> Process {
+    Process {
+        pid: std.bytes.load_u32_le(b, at), created: std.bytes.load_u64_le(b, at + 8), busy: std.bytes.load_u64_le(b, at + 16), bytes: std.bytes.load_u64_le(b, at + 24)
+        memory: std.bytes.load_u64_le(b, at + 32), from: at + 40, to: at + 40 + std.bytes.load_u32_le(b, at + 4).to_u64()
+    }
+}
+
+/// Where a process is among those seen before. The order hardly changes from one look to the next.
+fn seen_at(mut w: Watcher, p: Process, hint: u64) -> u64 {
+    let n = w.seen.len()
+    let begin = if hint < n { hint } else { 0 }
+    for k in 0..n {
+        let i = if begin + k < n { begin + k } else { begin + k - n }
+        if w.seen[i].pid == p.pid && w.seen[i].created == p.created { return i }
+    }
+    w.seen.push(Seen { pid: p.pid, created: p.created })
+    w.seen.len() - 1
+}
+
+/// The program of a process that was not seen before.
+fn meet(mut w: Watcher, i: u64, p: Process) needs { Watch } {
+    let app = NO_APP
+    if w.keeps {
+        let path = Vec.filled<u8>(3100, 0u8)
+        let n = Watch.path(p.pid, mut path.items.slice_mut(0, 3100))
+        if n > 0 && n <= 3100 { app = app_of(mut w, std.text.from_utf8_lossy(path.view_of()[0..n])) }
+    }
+    w.seen[i].app = app
+    w.seen[i].exe = std.text.from_utf8_lossy(w.buf.view_of()[p.from..p.to])
+    // What ran before the first look did its work before, too.
+    if p.created < w.began { w.seen[i].busy = p.busy; w.seen[i].bytes = p.bytes }
+}
+
+fn look(mut w: Watcher) needs { smooth.system.System, smooth.disk.Disk, Watch } {
+    let date = day_of(0)
+    if date != w.today {
+        if w.today != 0 { save(mut w, false) }
+        w.today = date
+        for i in 0..w.apps.len() { clear(mut w.apps[i]) }
+    }
+    if w.buf.is_empty() { w.buf = Vec.filled<u8>(65536, 0u8) }
+    let n = Watch.processes(mut w.buf.items.slice_mut(0, w.buf.len()))
+    while n > w.buf.len() { w.buf = Vec.filled<u8>(n + 16384, 0u8); n = Watch.processes(mut w.buf.items.slice_mut(0, w.buf.len())) }
+    if n == 0 { return }
+    let total = Watch.total()
+    let span = if w.total != 0 && total > w.total { total - w.total } else { 0 }
+    w.total = total
+    if w.began == 0 { w.began = smooth.system.System.now() }
+    let now = smooth.system.System.clock()
+    for i in 0..w.seen.len() { w.seen[i].here = false }
+    for i in 0..w.apps.len() { w.apps[i].now = 0 }
+    let at: u64 = 0
+    let hint: u64 = 0
+    while at < n {
+        let p = process(w.buf.view_of(), at)
+        at = p.to
+        if p.pid == 0 { continue }
+        let i = seen_at(mut w, p, hint)
+        hint = i + 1
+        if w.seen[i].app == NEW { meet(mut w, i, p) }
+        let did = p.busy.saturating_sub(w.seen[i].busy)
+        let moved = p.bytes.saturating_sub(w.seen[i].bytes)
+        w.seen[i].busy = p.busy
+        w.seen[i].bytes = p.bytes
+        w.seen[i].here = true
+        if w.seen[i].app >= 0 {
+            let k = w.seen[i].app.to_u64()
+            w.apps[k].cpu += did
+            w.apps[k].disk += moved
+            w.apps[k].now += p.memory
+            w.apps[k].most = std.num.max(w.apps[k].most, w.apps[k].now)
+        }
+        if !w.rules.is_empty() || w.seen[i].changed != 0 {
+            if w.seen[i].judged != w.version { obey(mut w.seen[i], w.rules, w.version) }
+            measure(mut w.seen[i], w.rules, if span == 0 { 0 } else { did * 1000 / span }, now)
+        }
+    }
+    // The order is kept, so that each is found where it was.
+    w.seen.retain({ s => s.here })
+}
+
+/// The bar begins to keep the history, or stops it. Without it nothing of it is left.
+fn keep(mut w: Watcher, on: bool, forgets: bool) needs { Watch } {
+    if !on || forgets {
+        w.apps = []
+        for i in 0..w.seen.len() { w.seen[i].app = NO_APP }
+        Watch.forget_file()
+    }
+    if on { for i in 0..w.seen.len() { if w.seen[i].app == NO_APP { w.seen[i].app = NEW } } }
+    w.keeps = on
+}
+
+@export("sb_watch_work")
+pub fn work() needs { smooth.system.System, smooth.disk.Disk, Watch } {
+    let w = Watcher {}
+    let what = Watch.wait(0)
+    if what & KEEPS == 0 { keep(mut w, false, true) }
+    w.keeps = what & KEEPS != 0
+    w.today = day_of(0)
+    read_rules(mut w)
+    save(mut w, true)
+    look(mut w)
+    let saved = smooth.system.System.clock()
+    loop {
+        what = Watch.wait(if !w.rules.is_empty() { 5000 } else if w.keeps { 30000 } else { FOREVER })
+        if what & ENDS != 0 { break }
+        let on = what & KEEPS != 0
+        if on != w.keeps || what & FORGETS != 0 { keep(mut w, on, what & FORGETS != 0) }
+        let rang = what & RANG != 0
+        if rang { read_rules(mut w) }
+        look(mut w)
+        // After a change every process was given back what it had, so nothing is left to do for those without a rule.
+        if rang || smooth.system.System.clock() - saved > 600000 { save(mut w, false); saved = smooth.system.System.clock() }
+    }
+    // The bar ends: the last minutes are written down, and every program gets back what it had before its rules.
+    look(mut w)
+    save(mut w, false)
+    for i in 0..w.seen.len() { give_back(mut w.seen[i]) }
+}

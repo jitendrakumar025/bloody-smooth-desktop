@@ -1,0 +1,8 @@
+namespace smooth.uses
+
+test "apps from the store have a short name" {
+    assert app_name("Microsoft.WindowsCamera_8wekyb3d8bbwe") == "WindowsCamera" && app_name("Plain") == "Plain" && app_name("A.B.C_x_y") == "C" && app_name("") == ""
+}
+test "names are the same whatever their letters" {
+    assert smooth.system.same("Abc.EXE", "aBC.exe") && !smooth.system.same("abc", "abcd") && !smooth.system.same("ä", "Ä") && smooth.system.same("", "")
+}

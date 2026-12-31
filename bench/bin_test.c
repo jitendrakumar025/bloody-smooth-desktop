@@ -1,6 +1,9 @@
 // The Recycle Bin without a window: a made-up one with notes of both versions and broken ones, putting back, deleting for
 // good. With "real" it only counts what Windows has and what we read, and puts one sample file of its own back.
+// Blood: bin
+// With: bin.c
 #include "../app/native/files.c"
+void program_name(const wchar_t *path, wchar_t *out, int cap) { (void)path; (void)cap; *out = 0; }
 static HANDLE done;
 HWND layer_job(void) { return NULL; }
 void layer_job_done(HWND h) { (void)h; SetEvent(done); }
@@ -66,9 +69,9 @@ static int real(void) {
     printf("%d failed\n", bad);
     return bad;
 }
-int main(int n, char **a) {
+int wmain(int n, wchar_t **a) {
     done = CreateEventW(NULL, FALSE, FALSE, NULL);
-    if (n > 1 && !strcmp(a[1], "real")) return real();
+    if (n > 1 && !wcscmp(a[1], L"real")) return real();
     GetTempPathW(200, root); wcscat(root, L"bloody-smooth-bin");
     if (is(root)) { printf("it is there already\n"); return 1; }
     CreateDirectoryW(root, NULL); wcscpy(bin, at(root, L"$Recycle.Bin")); CreateDirectoryW(bin, NULL); wcscpy(bin, at(bin, L"test")); CreateDirectoryW(bin, NULL);

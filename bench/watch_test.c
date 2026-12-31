@@ -1,6 +1,15 @@
+// Blood: watch
 // Tries the history and the rules on copies of this program, in a folder of its own. "busy" and "idle" are the copies.
 #include "../app/native/watch.c"
 #include <shlobj.h>
+#include <shellapi.h>
+
+enum { RULES = 6, HISTORY = 7 };
+uint64_t sb_history(uint32_t days, uint8_t *out, size_t cap);
+void sb_history_forget(const uint8_t *path, size_t n);
+uint64_t sb_half_of(uint64_t all);
+static uint32_t day_of(int ago) { SYSTEMTIME s; FILETIME f; GetLocalTime(&s); SystemTimeToFileTime(&s, &f); uint64_t t = ft(f) - ago * 864000000000ull; f.dwLowDateTime = (DWORD)t; f.dwHighDateTime = (DWORD)(t >> 32); FileTimeToSystemTime(&f, &s); return s.wYear * 10000u + s.wMonth * 100u + s.wDay; }
+static uint64_t spent(void) { FILETIME c, e, k, u; GetThreadTimes(thread, &c, &e, &k, &u); return ft(k) + ft(u); }
 
 static wchar_t home[MAX_PATH];
 static int checks, bad;
@@ -32,7 +41,7 @@ static HANDLE start(const wchar_t *how) {
     CloseHandle(pi.hThread);
     return pi.hProcess;
 }
-static bool cores(HANDLE h, bool half) { DWORD_PTR own, all; return GetProcessAffinityMask(h, &own, &all) && own == (half ? half_of(all) : all); }
+static bool cores(HANDLE h, bool half) { DWORD_PTR own, all; return GetProcessAffinityMask(h, &own, &all) && own == (half ? sb_half_of(all) : all); }
 static bool until(HANDLE h, DWORD class, DWORD ms) { for (DWORD t = 0; t < ms; t += 100) { if (GetPriorityClass(h) == class) return true; Sleep(100); } return false; }
 static void set_rules(const char *s) { sb_remember(RULES, (const uint8_t *)s, strlen(s)); check("the bell is heard", sb_watch_ring() == 1); }
 static char *listed(uint32_t days) { static char b[400000]; b[sb_history(days, (uint8_t *)b, sizeof b - 1)] = 0; return b; }
@@ -82,12 +91,13 @@ int wmain(int argc, wchar_t **argv) {
     Sleep(700); sb_watch_ring(); Sleep(700); check("and it stays so", !strstr(listed(30), "\\harbour-sample.exe") && strstr(listed(30), "C:\\today.exe"));
     sb_history_forget((const uint8_t *)"*", 1); Sleep(700); check("all of it can be forgotten", !strstr(listed(30), "today.exe") && !strstr(listed(30), "harbour"));
 
-    LARGE_INTEGER t0, t1, f; QueryPerformanceFrequency(&f);
-    AcquireSRWLockExclusive(&lock); QueryPerformanceCounter(&t0); for (int i = 0; i < 20; i++) look(); QueryPerformanceCounter(&t1); ReleaseSRWLockExclusive(&lock);
-    printf("one look takes %.2f ms, %d processes\n", (double)(t1.QuadPart - t0.QuadPart) * 1000 / (double)f.QuadPart / 20, seen_count);
+    uint64_t t0 = spent();
+    for (int i = 0; i < 40; i++) { sb_watch_ring(); Sleep(50); }
+    printf("one look takes %.2f ms of the processor\n", (double)(spent() - t0) / 10000 / 40);
     set_rules("p 0 0\tharbour-sample.exe\n"); check("low again", until(a, IDLE_PRIORITY_CLASS, 2000));
+    file(p, HISTORY); check("the file is there", GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES);
+    sb_watch_on(0); Sleep(500); check("switched off, the file is gone", GetFileAttributesW(p) == INVALID_FILE_ATTRIBUTES);
     sb_watch_end(); check("the end gives everything back", GetPriorityClass(a) == NORMAL_PRIORITY_CLASS);
-    keeping = true; sb_watch_on(0); file(p, HISTORY); check("switched off, the file is gone", GetFileAttributesW(p) == INVALID_FILE_ATTRIBUTES);
     TerminateProcess(a, 0); Sleep(300);
     file(p, RULES); DeleteFileW(p); DeleteFileW(sample); RemoveDirectoryW(home);
     printf("%d checks, %d failed\n", checks, bad);

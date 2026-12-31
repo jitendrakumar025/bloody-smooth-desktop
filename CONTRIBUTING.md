@@ -36,7 +36,8 @@ out/bloody-smooth.exe --quit          ends it
 
 `drive_*.ps1` use the program with the real mouse and keyboard on throwaway files. Leave the computer alone while one runs. They stop when
 somebody moves the mouse. `compare.ps1` and `*_time.ps1` measure. `pictures.ps1` and `chart.ps1` make the pictures of the README.
-Those that compare expect the other program in `.tools/original`.
+Those that compare expect the other program in `.tools/original`. `with_blood.sh NAME` builds and runs one of the C tests there together with
+the Blood files it needs, such as `watch_test` or `bin_test`.
 
 ## Making a release
 

@@ -134,41 +134,17 @@ uint64_t sb_wall_now(uint8_t *out, size_t cap) {
     return n > 0 ? narrow(line, n, out, cap) : 0;
 }
 
-static size_t pictures_in(const wchar_t *dir, bool deeper, uint8_t *out, size_t cap, int *left) {
-    wchar_t find[MAX_PATH + 4], path[MAX_PATH * 2];
-    WIN32_FIND_DATAW f;
-    size_t at = 0;
-    if (swprintf(find, MAX_PATH + 4, L"%ls\\*", dir) < 0) return 0;
-    HANDLE h = FindFirstFileW(find, &f);
-    if (h == INVALID_HANDLE_VALUE) return 0;
-    do {
-        if (f.cFileName[0] == L'.' || swprintf(path, MAX_PATH * 2, L"%ls\\%ls\n", dir, f.cFileName) < 0 || wcslen(path) >= MAX_PATH) continue;
-        if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-            path[wcslen(path) - 1] = 0;
-            if (deeper) at += pictures_in(path, false, out + at, cap - at, left);
-            continue;
-        }
-        const wchar_t *e = wcsrchr(f.cFileName, L'.');
-        if (!e || (_wcsicmp(e, L".jpg") && _wcsicmp(e, L".jpeg") && _wcsicmp(e, L".png") && _wcsicmp(e, L".bmp")) || *left <= 0) continue;
-        --*left;
-        at += narrow(path, (int)wcslen(path), out + at, cap - at);
-    } while (FindNextFileW(h, &f));
-    FindClose(h);
-    return at;
-}
-
-// The user's own pictures for the desktop, and those that come with Windows, a line for each.
-uint64_t sb_walls(uint8_t *out, size_t cap) {
+// The folder of the user's own pictures for the desktop, and the one of those that come with Windows, a line for each.
+uint64_t sb_wall_folders(uint8_t *out, size_t cap) {
     wchar_t dir[MAX_PATH + 40];
     size_t at = 0;
-    int left = 200;
     DWORD n = GetEnvironmentVariableW(L"BLOODY_SMOOTH_TEST_WALLS", dir, MAX_PATH);
-    if (n && n < MAX_PATH) return pictures_in(dir, true, out, cap, &left);
-    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_MYPICTURES, NULL, 0, dir))) { wcscat(dir, L"\\Wallpapers"); at = pictures_in(dir, true, out, cap, &left); }
+    if (n && n < MAX_PATH) return narrow(dir, (int)n, out, cap);
+    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_MYPICTURES, NULL, 0, dir))) { wcscat(dir, L"\\Wallpapers"); at = narrow(dir, (int)wcslen(dir), out, cap - 1); }
+    out[at++] = '\n';
     GetWindowsDirectoryW(dir, MAX_PATH);
     wcscat(dir, L"\\Web\\Wallpaper");
-    left = 100;
-    return at + pictures_in(dir, true, out + at, cap - at, &left);
+    return at + narrow(dir, (int)wcslen(dir), out + at, cap - at);
 }
 
 static DWORD WINAPI put_up(void *arg) {

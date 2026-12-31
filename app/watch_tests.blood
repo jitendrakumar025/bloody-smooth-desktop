@@ -1,0 +1,45 @@
+namespace smooth.watch
+
+fn told(lines: Vec<Line>) -> str { let out = ""; for l in lines { put_line(mut out, l.day, l.cpu, l.disk, l.most, l.path) }; out }
+
+test "the history is read line by line, and broken lines are left out" {
+    assert told(lines_of("20270101\t5\t6\t7\tC:\\a.exe\nx\n1\t2\t3\n20270101\t1\t1\t1\t\n20270102\t1\t2\t3\tC:\\b.exe\n20270103\t1\t2\t3\tC:\\no end")) == "20270101\t5\t6\t7\tC:\\a.exe\n20270102\t1\t2\t3\tC:\\b.exe\n"
+    assert lines_of("").is_empty() && lines_of("\n\n").is_empty()
+}
+test "an order to forget takes away what came before it, whatever the letters" {
+    let text = "20270101\t5\t6\t7\tC:\\a.exe\n20270101\t1\t1\t1\tC:\\b.exe\n0\t0\t0\t0\tc:\\A.EXE\n20270102\t9\t9\t9\tC:\\a.exe\n"
+    assert told(lines_of(text)) == "20270101\t1\t1\t1\tC:\\b.exe\n0\t0\t0\t0\tc:\\A.EXE\n20270102\t9\t9\t9\tC:\\a.exe\n"
+    assert told(lines_of("${text}0\t0\t0\t0\t*\n20270103\t1\t1\t1\tC:\\c.exe\n")) == "0\t0\t0\t0\tc:\\A.EXE\n0\t0\t0\t0\t*\n20270103\t1\t1\t1\tC:\\c.exe\n"
+}
+test "days are added up for each program" {
+    let text = "20261201\t100\t1\t1\tC:\\a.exe\n20261230\t5\t6\t7\tC:\\a.exe\n20261231\t10\t20\t3\tC:\\A.exe\n20261231\t1\t1\t1\tC:\\b.exe\n"
+    assert told(add_up(text, 20261230)) == "20261230\t15\t26\t7\tC:\\a.exe\n20261231\t1\t1\t1\tC:\\b.exe\n"
+    assert add_up(text, 20270101).is_empty()
+}
+test "saving keeps other days, takes today along once and drops what is too old" {
+    let w = Watcher { today: 20270101 }
+    let text = "20261101\t9\t9\t9\tC:\\old.exe\n20261231\t5\t6\t7\tC:\\a.exe\n20270101\t100\t2000000\t7\tC:\\a.exe\n20270101\t1\t0\t7\tC:\\small.exe\n"
+    let first = joined(mut w, text, true, 20261203)
+    assert first == "20261231\t5\t6\t7\tC:\\a.exe\n20270101\t100\t2000000\t7\tC:\\a.exe\n"
+    w.apps[0].cpu += 500000
+    assert joined(mut w, first, false, 20261203) == "20261231\t5\t6\t7\tC:\\a.exe\n20270101\t150\t2000000\t7\tC:\\a.exe\n"
+    // The task manager was told to forget it.
+    assert joined(mut w, "${first}0\t0\t0\t0\tC:\\a.exe\n", false, 20261203) == ""
+}
+test "rules are read, and lines that are none are left out" {
+    let v = rules_of("p 1 0\tOne.exe\nl 30 60\ttwo.exe\nz 1 1\tno.exe\ne 0 0\t\n\nt 5\tthree four.exe\nc\tx.exe")
+    assert v.len() == 3 && v[0].kind == PRIORITY && v[0].a == 1 && v[0].exe == "One.exe"
+    assert v[1].kind == LOWER && v[1].a == 30 && v[1].b == 60 && v[2].kind == TELL && v[2].a == 5 && v[2].b == 0 && v[2].exe == "three four.exe"
+}
+test "half of the cores are the first ones" {
+    assert half_of(0xFF) == 0x0F && half_of(0b10110110) == 0b110 && half_of(1) == 1 && half_of(0) == 0 && half_of(0b111) == 1 && half_of(0xFFFFFFFFFFFFFFFF) == 0xFFFFFFFF
+}
+test "a process is found again, also when others came or went" {
+    let w = Watcher {}
+    let p = Process { pid: 0, created: 9, busy: 0, bytes: 0, memory: 0, from: 0, to: 0 }
+    for i in 0..5 { p.pid = i.to_u32() * 4; assert seen_at(mut w, p, i) == i }
+    p.pid = 12
+    assert seen_at(mut w, p, 0) == 3 && seen_at(mut w, p, 4) == 3 && seen_at(mut w, p, 90) == 3
+    p.created = 10
+    assert seen_at(mut w, p, 3) == 5 && w.seen.len() == 6
+}

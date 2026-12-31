@@ -24,7 +24,7 @@
 
 HWND layer_window(void);
 bool process_efficient(HANDLE h, int set);
-DWORD_PTR half_of(DWORD_PTR all);
+uint64_t sb_half_of(uint64_t all);
 enum { MSG_NEWS = WM_APP + 6 };
 
 static SRWLOCK lock = SRWLOCK_INIT;
@@ -495,7 +495,7 @@ uint32_t sb_tasks_mode(const uint8_t *s, size_t n, uint32_t what, uint32_t on) {
         // Windows waits for some programs, and this one listens to every key, so neither may stand still.
         if (what == 2 && on && ((IsProcessCritical(h, &needed) && needed) || (QueryFullProcessImageNameW(h, 0, path, &k) && !_wcsicmp(path, me)))) { bad = 2; CloseHandle(h); continue; }
         if (what == 0) ok = process_efficient(h, on != 0) && SetPriorityClass(h, on ? IDLE_PRIORITY_CLASS : NORMAL_PRIORITY_CLASS);
-        else if (what == 1) { DWORD_PTR own, all; ok = GetProcessAffinityMask(h, &own, &all) && all && SetProcessAffinityMask(h, on ? half_of(all) : all); }
+        else if (what == 1) { DWORD_PTR own, all; ok = GetProcessAffinityMask(h, &own, &all) && all && SetProcessAffinityMask(h, on ? (DWORD_PTR)sb_half_of(all) : all); }
         else ok = stop && stop(h) >= 0;
         if (!ok) bad = max(bad, 1u);
         CloseHandle(h);

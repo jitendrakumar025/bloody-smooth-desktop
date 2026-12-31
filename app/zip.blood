@@ -76,12 +76,7 @@ fn fold(s: [u8], at: u64) -> (u32, u64) {
     if b >= 'a' && b <= 'z' { return ((b - 32).to_u32(), at + 1) }
     if b == '\\' { return (1, at + 1) }
     if b < 128 { return (b.to_u32(), at + 1) }
-    fold_far(s, at)
-}
-fn fold_far(s: [u8], at: u64) -> (u32, u64) {
-    let c = std.bytes.decode_utf8_at(s, at) ?? return (s[at].to_u32(), at + 1)
-    let big: u32 = std.text.upper_char(c.c)
-    (big, at + c.len)
+    smooth.system.fold_far(s, at)
 }
 
 fn by_name(a: Item, b: Item) -> std.Ordering {

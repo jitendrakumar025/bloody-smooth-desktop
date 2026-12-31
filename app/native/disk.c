@@ -171,6 +171,7 @@ void sb_disk_leave(uint64_t walk) { Walk *w = (Walk *)(uintptr_t)walk; FindClose
 // ---- Beside them ----
 
 uint64_t sb_disk_now(void) { SYSTEMTIME s; FILETIME f; GetLocalTime(&s); return SystemTimeToFileTime(&s, &f) ? whole(f) : 0; }
+uint64_t sb_disk_here(uint64_t utc) { return here((FILETIME){ (DWORD)utc, (DWORD)(utc >> 32) }); }
 // Whether a drive is a folder on another computer.
 uint32_t sb_disk_far(uint32_t letter) { return GetDriveTypeW((wchar_t[]){ (wchar_t)letter, L':', L'\\', 0 }) == DRIVE_REMOTE; }
 // The folder for files that are only needed for a while, and a number that no other call and no other program gets now.

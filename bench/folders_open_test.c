@@ -1,7 +1,14 @@
+// Blood: opens
 // Asks Windows to open a folder and a drive after they were taken over, and sees which program it starts. Meant for
 // programs started by a packaged app, where Windows keeps what is written to the registry in a private copy, so nothing changes for the user.
 #define _CRT_SECURE_NO_WARNINGS
-#include "../app/native/folders.c"
+#include <windows.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <wchar.h>
+#include <objbase.h>
+uint32_t sb_folders(uint32_t on);
+void program_name(const wchar_t *path, wchar_t *out, int cap) { (void)path; (void)cap; *out = 0; }
 #include <shellapi.h>
 static wchar_t out[MAX_PATH];
 static bool said(const wchar_t *want) {

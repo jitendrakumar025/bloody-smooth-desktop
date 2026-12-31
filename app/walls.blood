@@ -1,0 +1,37 @@
+/// The pictures that can be chosen for the desktop.
+namespace smooth.walls
+
+extern service Walls {
+    /// Two folders, a line for each: the user's own pictures, and those that come with Windows. A test names one of its own.
+    fn folders(mut out: [u8]) -> u64 = "sb_wall_folders";
+}
+
+fn is_picture(name: str) -> bool {
+    let dot = name.rfind(".") ?? return false
+    let end = std.text.ascii_lower_str(name[dot..name.len()].clone())
+    end == ".jpg" || end == ".jpeg" || end == ".png" || end == ".bmp"
+}
+
+fn pictures(mut out: str, dir: str, deeper: bool, mut left: u32) needs { smooth.disk.Disk } {
+    for (t, name) in smooth.disk.things(dir) {
+        let path = smooth.disk.join(dir, name)
+        // Windows takes no longer path for the desktop.
+        if name.starts_with(".") || path.len() > 258 { continue }
+        if smooth.disk.is_dir(t) { if deeper { pictures(mut out, path, false, mut left) }; continue }
+        if left > 0 && is_picture(name) { left -= 1; out.push("${path}\n") }
+    }
+}
+
+/// The user's own pictures for the desktop, and those that come with Windows, a line for each.
+@export("sb_walls")
+pub fn walls(mut to: [u8]) -> u64 needs { smooth.disk.Disk, Walls } {
+    let buf = Vec.filled<u8>(3000, 0u8)
+    let n = Walls.folders(mut buf.items.slice_mut(0, 3000))
+    let out = ""
+    let left: u32 = 200
+    for dir in std.text.from_utf8_lossy(buf.view_of()[0..n]).lines() {
+        if !dir.is_empty() { pictures(mut out, dir, true, mut left) }
+        left = 100
+    }
+    smooth.system.give_lines(out, mut to)
+}

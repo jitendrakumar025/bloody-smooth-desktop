@@ -1,0 +1,118 @@
+/// Folders and drives open in the folder window from here instead of Explorer, for as long as the bar runs and the switch is on.
+/// For that Windows has a place in the part of the registry that belongs to the user. What was there before is kept beside it
+/// and comes back exactly as it was. Only folders and drives themselves are taken: the Control Panel, the Recycle Bin and other
+/// things that merely look like folders stay with Windows.
+namespace smooth.opens
+
+extern service Opens { fn told() = "sb_opens_told"; }
+
+const WAS_OPEN: u32 = 1
+const WAS_SHELL: u32 = 2
+const WAS_KIND: u32 = 4
+const WAS_WORD: u32 = 8
+const SAVED: u32 = 16
+const MARK: str = "BloodySmooth"
+const CLASSES: str = "Software\\Classes"
+
+/// Where the entries are, and where what was there before is kept. A test names a place of its own, so that nothing in Windows changes.
+struct Place { classes: str, before: str, trial: bool }
+
+fn place() -> Place needs { smooth.system.System } {
+    let own = smooth.system.env("BLOODY_SMOOTH_TEST_CLASSES")
+    if own.is_empty() { Place { classes: CLASSES, before: "Software\\Bloody Smooth\\Before", trial: false } } else { Place { classes: own, before: "Software\\Bloody Smooth Test Before", trial: true } }
+}
+
+fn there(path: str) -> bool needs { smooth.system.System } { smooth.system.System.reg_key(path) == 1 }
+
+/// Whether what opens this kind now is from here. Another program may have written over it since.
+fn ours(p: Place, kind: str) -> bool needs { smooth.system.System } {
+    let open = "${p.classes}\\${kind}\\shell\\open"
+    let mark = smooth.system.text(open, MARK) ?? return false
+    let now = smooth.system.text("${open}\\command", "") ?? return false
+    mark == now
+}
+
+/// Windows itself names "none" as the first action of folders and drives, and then goes on to Explorer's entry for everything
+/// that looks like a folder. So "open" has to be named here, and what was named before is kept.
+fn lead(shell: str, kept: str, was: u32) -> Option<u32> needs { smooth.system.System } {
+    let all = was
+    if smooth.system.text(shell, "") is .Some { value: first } {
+        if !smooth.system.put(kept, "Word", first) { return .None }
+        all |= WAS_WORD
+    } else if smooth.system.System.reg_value(shell, "") == 1 { return .None }
+    if smooth.system.System.reg_put_number(kept, "Was", all) == 1 { .Some(all) } else { .None }
+}
+
+fn take(p: Place, kind: str) -> bool needs { smooth.system.System } {
+    let base = "${p.classes}\\${kind}"
+    let shell = "${base}\\shell"
+    let open = "${shell}\\open"
+    let line = "${open}\\command"
+    let kept = "${p.before}\\${kind}"
+    let me = smooth.system.me()
+    if me.is_empty() { return false }
+    let cmd = "\"${me}\" --files \"%1\""
+    if ours(p, kind) {
+        // Versions up to 0.28 did not name the first action.
+        let led = !smooth.system.same(smooth.system.text(shell, "") ?? "", "open")
+        if led {
+            let was = (smooth.system.number(kept, "Was") ?? (SAVED | WAS_SHELL | WAS_KIND).to_u64()).to_u32()
+            led = lead(shell, kept, was) is .Some { .. } && smooth.system.put(shell, "", "open")
+        }
+        // The program may have been moved to another folder.
+        if (smooth.system.text(line, "") ?? "") == cmd { return led }
+        return smooth.system.put(line, "", cmd) && smooth.system.put(open, MARK, cmd)
+    }
+    // First what is there now is kept, and only when that has worked something changes.
+    smooth.system.System.reg_drop_tree(kept)
+    let was = SAVED | (if there(open) { WAS_OPEN } else { 0 }) | (if there(shell) { WAS_SHELL } else { 0 }) | (if there(base) { WAS_KIND } else { 0 })
+    if was & WAS_OPEN != 0 && smooth.system.System.reg_copy(open, "${kept}\\open") == 0 { return false }
+    if lead(shell, kept, was) is .None { return false }
+    if was & WAS_OPEN != 0 { smooth.system.System.reg_drop_tree(open) }
+    let _ = smooth.system.put(shell, "", "open")
+    let _ = smooth.system.put(open, MARK, cmd)
+    // Without this value Windows would look for one in its own entry and use Explorer after all.
+    let _ = smooth.system.put(line, "DelegateExecute", "")
+    let _ = smooth.system.put(line, "", cmd)
+    true
+}
+
+fn put_back(p: Place, kind: str) -> bool needs { smooth.system.System } {
+    let base = "${p.classes}\\${kind}"
+    let shell = "${base}\\shell"
+    let open = "${shell}\\open"
+    let kept = "${p.before}\\${kind}"
+    let noted = smooth.system.number(kept, "Was")
+    let known = noted is .Some { .. }
+    let was = (noted ?? 0).to_u32()
+    let mine = ours(p, kind)
+    if !known && !mine { return false }
+    // What another program has written since then is not touched.
+    if mine {
+        smooth.system.System.reg_drop_tree(open)
+        if was & WAS_OPEN != 0 && smooth.system.System.reg_copy("${kept}\\open", open) == 0 { return false }
+        if (smooth.system.text(shell, "") ?? "") == "open" {
+            if was & WAS_WORD == 0 { smooth.system.System.reg_drop(shell, "") } else if smooth.system.text(kept, "Word") is .Some { value: first } { let _ = smooth.system.put(shell, "", first) }
+        }
+        if known && was & WAS_SHELL == 0 { smooth.system.System.reg_drop_empty(shell) }
+        if known && was & WAS_KIND == 0 { smooth.system.System.reg_drop_empty(base) }
+    }
+    smooth.system.System.reg_drop_tree(kept)
+    mine
+}
+
+/// Folders open here (1) or where they did before (0). Returns whether they open here now.
+@export("sb_folders")
+pub fn folders(on: u32) -> u32 needs { smooth.system.System, Opens } {
+    let p = place()
+    // A bar with a home of its own is one of the tests, and those never change what the user has chosen.
+    if !p.trial && !smooth.system.env("BLOODY_SMOOTH_HOME").is_empty() { return 0 }
+    let changed = false
+    for kind in ["Directory", "Drive"] { let did = if on != 0 { take(p, kind) } else { put_back(p, kind) }; changed = changed || did }
+    if on == 0 {
+        smooth.system.System.reg_drop_empty(p.before)
+        if !p.trial { smooth.system.System.reg_drop_empty("Software\\Bloody Smooth") }
+    }
+    if changed && smooth.system.same(p.classes, CLASSES) { Opens.told() }
+    if ours(p, "Directory") && ours(p, "Drive") { 1 } else { 0 }
+}

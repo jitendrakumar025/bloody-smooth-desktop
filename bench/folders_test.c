@@ -1,9 +1,20 @@
+// Blood: opens
 // Checks that taking folders over and giving them back leaves the registry exactly as it was. Works only in a place of its
 // own, never on the entries that Windows uses.
 #define _CRT_SECURE_NO_WARNINGS
-#include "../app/native/folders.c"
+#include <windows.h>
+#include <shellapi.h>
+#include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
+
+void program_name(const wchar_t *path, wchar_t *out, int cap) { (void)path; (void)cap; *out = 0; }
+#define MARK L"BloodySmooth"
+uint32_t sb_folders(uint32_t on);
+static bool there(const wchar_t *p) { HKEY k; if (RegOpenKeyExW(HKEY_CURRENT_USER, p, 0, KEY_READ, &k)) return false; RegCloseKey(k); return true; }
+static bool word(const wchar_t *p, const wchar_t *name, wchar_t *out, DWORD cap) { DWORD n = cap * 2; return !RegGetValueW(HKEY_CURRENT_USER, p, name, RRF_RT_REG_SZ, NULL, out, &n); }
 
 #define PLACE L"Software\\Bloody Smooth Test Classes"
 #define BEFORE L"Software\\Bloody Smooth Test Before"
@@ -52,9 +63,11 @@ static void round_trip(const char *what) {
     free(a); free(b); free(c);
 }
 
-int main(void) {
+static bool ours(const wchar_t *kind) { wchar_t p[300], a[1200], b[1200]; swprintf(p, 300, PLACE L"\\%ls\\shell\\open", kind); if (!word(p, MARK, a, 1200)) return false; wcscat(p, L"\\command"); return word(p, NULL, b, 1200) && !wcscmp(a, b); }
+
+int wmain(int argc, wchar_t **argv) {
     SetEnvironmentVariableW(L"BLOODY_SMOOTH_TEST_CLASSES", PLACE);
-    if (wcscmp(place(), PLACE) || !test()) { puts("no place of its own, not started"); return 1; }
+    if (_wgetenv(L"BLOODY_SMOOTH_TEST_CLASSES") && wcscmp(_wgetenv(L"BLOODY_SMOOTH_TEST_CLASSES"), PLACE)) { puts("no place of its own, not started"); return 1; }
     clear();
     // The place itself is always there in Windows.
     { HKEY k; RegCreateKeyExW(HKEY_CURRENT_USER, PLACE, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &k, NULL); RegCloseKey(k); }

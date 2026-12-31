@@ -17,6 +17,13 @@ Files are reached through `disk.blood`: a few small calls of `native/disk.c` to 
 `inflate.blood` and `deflate.blood` (archives) and `find.blood` (search and sizes) are built on it and run on threads that `native/zip.c` and
 `native/find.c` make. An archive or a page from the internet may hold anything, so what comes from there is checked before it is used.
 
+Small questions to Windows, such as a value of the registry, a drive or the name of a program, go through `system.blood` and
+`native/system.c`. On it stand `bin.blood` (the Recycle Bin), `uses.blood` (who uses the microphone), `opens.blood` (folders open here
+instead of in Explorer) and `gather.blood` (apps, games and files for Start).
+
+`watch.blood` is different: it is one function that runs as long as the bar does, on a thread of `native/watch.c`. It keeps the app history and
+the rules in its own variables, so nothing has to be shared between threads.
+
 `native/layer.c` is the whole drawing layer: windows painted in software, shown by the compositor of Windows, with `glass.c` for the blurred
 background. It was written for this program because it starts faster and needs less memory than a general toolkit.
 

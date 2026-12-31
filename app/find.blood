@@ -29,7 +29,7 @@ fn capitals(mut out: std.bytes.Bytes, s: [u8]) {
     while i < s.len {
         let b = s[i]
         if b < 128 { out.push_byte(if b >= 'a' && b <= 'z' { b - 32 } else { b }); i += 1; continue }
-        let (c, next) = smooth.zip.fold_far(s, i)
+        let (c, next) = smooth.system.fold_far(s, i)
         out.push_u32_le(c)
         i = next
     }

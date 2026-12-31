@@ -1,5 +1,8 @@
 // Undoing and doing again without a window: every operation on throwaway files, there and back twice.
+// Blood: bin
+// With: bin.c
 #include "../app/native/files.c"
+void program_name(const wchar_t *path, wchar_t *out, int cap) { (void)path; (void)cap; *out = 0; }
 static HANDLE done;
 HWND layer_job(void) { return NULL; }
 void layer_job_done(HWND h) { (void)h; SetEvent(done); }
@@ -24,7 +27,7 @@ static void look(Record *r, const char *what) {
 }
 static void back(void) { bool any = sb_undo(0); if (any) ready(); look(redo_top, "to do again"); check("  something to undo", any); }
 static void again(void) { bool any = sb_undo(1); if (any) ready(); look(undo_top, "to undo"); check("  something to do again", any); }
-int main(void) {
+int wmain(int argc, wchar_t **argv) {
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     done = CreateEventW(NULL, FALSE, FALSE, NULL);
     GetTempPathW(MAX_PATH, dir); wcscat(dir, L"bloody-smooth-undo");

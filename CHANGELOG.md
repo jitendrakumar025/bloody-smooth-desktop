@@ -1,5 +1,10 @@
 # Changes
 
+## 0.35.0
+
+- Changed: the Recycle Bin, app history and the rules for apps, the lists of Start with games of Steam and recent files, the sign for microphone and camera, opening folders in Bloody Smooth instead of Explorer, and the list of wallpapers are now written in Blood instead of C. This is the third step of moving the program to Blood.
+- Faster: finding your own files by name in Start and in the quick search.
+
 ## 0.34.0
 
 - Changed: lists of folders, the search in them, folder sizes, ZIP archives, the page of GitHub and the check for updates are now written in Blood instead of C. This is the second step of moving the program to Blood.

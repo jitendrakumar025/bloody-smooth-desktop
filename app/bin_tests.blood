@@ -1,0 +1,24 @@
+namespace smooth.bin
+
+fn note(version: u64, was: str, claim: u32) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_u64_le(version); b.push_u64_le(77); b.push_u64_le(99)
+    let units = std.utf16.utf8_to_utf16(was)
+    if version == 2 { b.push_u32_le(if claim > 0 { claim } else { (units.len() + 1).to_u32() }) }
+    for u in units { b.push_u16_le(u) }
+    b.push_u16_le(0)
+    if version == 1 { while b.len() < 544 { b.push_byte(0) } }
+    b
+}
+fn read(b: std.bytes.Bytes) -> str { let (size, time, was) = parse(b.view_of()) ?? return "-"; "${size} ${time} ${was}" }
+
+test "notes of the bin tell what was where" {
+    assert read(note(2, "C:\\a\\ä日.txt", 0)) == "77 99 C:\\a\\ä日.txt" && read(note(1, "C:\\a\\b.txt", 0)) == "77 99 C:\\a\\b.txt" && read(note(2, "\\\\server\\x", 0)) == "77 99 \\\\server\\x"
+    // It says that it is longer than it is.
+    assert read(note(2, "C:\\a.txt", 60000)) == "77 99 C:\\a.txt"
+}
+test "notes with a place that cannot be are not believed" {
+    for was in ["a.txt", "C:\\", "C:a.txt", "C:\\a\\..\\b", "C:\\a\\", "C:\\a\nb", "C:\\a\tb", ""] { assert read(note(2, was, 0)) == "-" }
+    assert read(note(3, "C:\\a.txt", 0)) == "-" && parse("short") is .None && parse("") is .None
+}
+test "the note is beside the file" { assert note_of("C:\\bin\\$$RAB12.txt") == "C:\\bin\\$$IAB12.txt" && note_of("x") == "" }
