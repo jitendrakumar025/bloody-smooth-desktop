@@ -1,5 +1,9 @@
 # Changes
 
+## 0.32.1
+
+- Fixed: clicks on tray icons were lost when they came quickly one after another. They now wait in line.
+
 ## 0.32.0
 
 - New: panels grow out of the bar and go back into it, and islands glide to their new places when an app or an island comes or goes. The speed is that of *Settings → Appearance*, and nothing glides when Windows is told to show no movement.

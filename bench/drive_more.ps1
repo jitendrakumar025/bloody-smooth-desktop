@@ -1,5 +1,5 @@
-﻿# Drives the tray icons, the arrangement with names and the new islands, and the tone of the timer. -Part tray, row or tone.
-param([string]$Exe, [string]$Dir, [int]$Apps, [ValidateSet('tray', 'row', 'tone')][string]$Part = 'tray', [string]$Sound)
+﻿# Drives the tray icons, the arrangement with names and the new islands, and the tone of the timer. -Part tray, row or tone. -Rush clicks tray icons quickly one after another.
+param([string]$Exe, [string]$Dir, [int]$Apps, [ValidateSet('tray', 'row', 'tone')][string]$Part = 'tray', [string]$Sound, [switch]$Rush)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @'
 using System; using System.Runtime.InteropServices;
@@ -89,14 +89,14 @@ function Pull($x0, $x1, $y, [switch]$Hold) {
 $env:BLOODY_SMOOTH_SILENT = '1'
 function Label { $h = Mine $p.Id 'BloodySmoothName' $none $true; $h -ne $zero }
 function Sounds { @(Files).Count -gt 0 }
-$log = New-Object System.Collections.ArrayList; $icons = @()
+$log = New-Object System.Collections.ArrayList; $raw = New-Object System.Collections.ArrayList; $icons = @()
 $f.Show(); $f.Activate(); Go ($f.Left + 100) ($f.Top + 400); Press 2 4
 if ($Part -eq 'tray') {
   foreach ($n in 'Harbour sync', 'Tide clock') {
     $b = New-Object System.Drawing.Bitmap 32, 32; $g = [System.Drawing.Graphics]::FromImage($b); $g.SmoothingMode = 'AntiAlias'
     $g.FillEllipse($(if ($n -like 'H*') { [System.Drawing.Brushes]::Orange } else { [System.Drawing.Brushes]::DeepSkyBlue }), 2, 2, 28, 28)
     $i = New-Object System.Windows.Forms.NotifyIcon; $i.Icon = [System.Drawing.Icon]::FromHandle($b.GetHicon()); $i.Text = $n; $i.Visible = $true
-    $i.add_MouseClick({ param($s, $e) [void]$log.Add("$($s.Text) $($e.Button)") }); $i.add_MouseDoubleClick({ param($s, $e) [void]$log.Add("$($s.Text) twice") }); $icons += $i
+    $i.add_MouseClick({ param($s, $e) [void]$log.Add("$($s.Text) $($e.Button)") }); $i.add_MouseDown({ param($s, $e) [void]$raw.Add("$($s.Text) $($e.Button) down $($e.Clicks)") }); $i.add_MouseUp({ param($s, $e) [void]$raw.Add("$($s.Text) $($e.Button) up") }); $i.add_MouseDoubleClick({ param($s, $e) [void]$log.Add("$($s.Text) twice") }); $icons += $i
   }
 }
 if (-not (Test-Path $Exe)) { "FAIL  $Exe is not there"; if ($f) { $f.Close() }; exit 1 }
@@ -109,6 +109,20 @@ try {
     Shot 'tray-0'; $w0 = Wide; Go ($q.L + 20 * $k) $y; Press 2 4; Rest 700; Check 'the arrow opens the list' (IsOpen); Shot 'tray-1-list'; $r = Rect (Bar)
     Go ($r.L + 343 * $k) ($r.T + 81 * $k); Press 2 4; Rest 300; Check 'pinned, and remembered' ((Get-Content "$env:BLOODY_SMOOTH_HOME\settings.txt") -match '^tray_shown=.*powershell'); Shot 'tray-2-pinned'
     [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Rest 400; Check 'Escape closes it' (-not (IsOpen)); $q = Rect (Bar); Check "the island is wider ($w0, $(Wide))" ((Wide) -gt $w0); Shot 'tray-3-bar'
+    if ($Rush) {
+      # The names of the two, by place.
+      $at = @{}; foreach ($n in 46, 72) { $log.Clear(); Go ($q.L + $n * $k) $y; Press 2 4; [void](Until 4000 { $log.Count -gt 0 }); $at[$n] = ([string]$log[0]) -replace ' Left$', ''; Rest 1200 }
+      Check "both answer ($($at[46]), $($at[72]))" ($at[46] -and $at[72] -and $at[46] -ne $at[72])
+      # PowerShell lets the next event through while it loads a handler for the first time, and .NET then leaves out the click after it. So the first ones do not count.
+      Go ($q.L + 46 * $k) $y; Press 2 4; Press 2 4; [void](Until 4000 { $log -contains "$($at[46]) twice" }); Rest 1200; Press 2 4; Rest 2000
+      foreach ($gap in 60, 250, 500, 800, 1100) { foreach ($way in @('Left', 'Left'), @('Right', 'Left'), @('twice', 'Right')) {
+        $log.Clear(); $raw.Clear(); $n = 46
+        foreach ($b in $way) { if ($n -eq 72) { <# a hand aims once it sees the pointer where it left it #> [void](Until 600 { [math]::Abs([System.Windows.Forms.Cursor]::Position.Y - $y) -lt 4 }) }; $x = [int]($q.L + $n * $k); [void](Until 1000 { Go $x $y; [math]::Abs([System.Windows.Forms.Cursor]::Position.X - $x) -lt 4 }); if ($b -eq 'Right') { Press 8 16 } else { Press 2 4; if ($b -eq 'twice') { Press 2 4 } }; if ($n -eq 46) { Rest $gap }; $n = 72 }
+        $done = Until 3500 { $log -contains "$($at[46]) $($way[0])" -and $log -contains "$($at[72]) $($way[1])" }
+        Check "$($way -join ', then ') after $gap ms ($($log -join ', '))" $done; if (-not $done -or $gap -eq 60) { "      raw: $($raw -join ', ')" }; Rest 900
+      } }
+      return
+    }
     Go ($q.L + 46 * $k) $y; Check 'a name comes' (Until 1500 { Label }); Shot 'tray-4-name'; $c = [Diagnostics.Stopwatch]::StartNew(); Press 2 4; Check 'a click arrives' (Until 3000 { $log.Count -gt 0 }); "after $($c.ElapsedMilliseconds) ms"; Check 'and it is the left button' ($log[0] -like '* Left'); $A = ([string]$log[0]) -replace ' Left$', ''; $B = @('Harbour sync', 'Tide clock' | Where-Object { $_ -ne $A })[0]
     Rest 400; $m = [System.Windows.Forms.Cursor]::Position; Check 'the pointer is back' ([math]::Abs($m.X - ($q.L + 46 * $k)) -lt 3); Rest 1500; Shot 'tray-5-after'
     Go ($q.L + 46 * $k) $y; Press 8 16; Check 'the right button too' (Until 3000 { $log -contains "$A Right" }); Rest 1500

@@ -22,7 +22,7 @@ extern const ULONG_PTR keys_mark; // on keys that this program presses, see keys
 void program_name(const wchar_t *path, wchar_t *out, int cap);
 void taskbar_lend(bool on);
 
-enum { MOST = 64, ENTRIES = 400, PROGRAMS = 600, SIDE = 64, MSG_TRAY = WM_APP + 11, PAUSE = 20000 };
+enum { MOST = 64, ENTRIES = 400, PROGRAMS = 600, SIDE = 64, WAITING = 8, MSG_TRAY = WM_APP + 11, PAUSE = 20000 };
 enum { USE_LEFT, USE_RIGHT, USE_DOUBLE, USE_MIDDLE };
 
 typedef struct {
@@ -44,7 +44,9 @@ static uint32_t numbers;
 static HANDLE thread, quit, wake;
 static wchar_t (*listed)[64]; // the files of all programs in Windows' list, each once
 static int listed_n;
-static volatile LONG asked, click; // look at everything again; the number of an icon and how it is clicked
+static volatile LONG asked; // look at everything again
+static uint32_t clicks[WAITING]; // the number of an icon and how it is clicked, oldest first
+static int clicks_n;
 
 // In a test only the icons of the test are shown: its number, 0 for all, -1 for none at all.
 static int only(void) {
@@ -236,6 +238,34 @@ static void press(const WORD *keys, int n) {
     SendInput((UINT)(2 * n), in, sizeof *in);
 }
 
+// The oldest click that waits, or 0.
+static uint32_t next_click(void) {
+    AcquireSRWLockExclusive(&lock);
+    uint32_t c = clicks_n ? clicks[0] : 0;
+    if (clicks_n) memmove(clicks, clicks + 1, (size_t)--clicks_n * sizeof *clicks);
+    ReleaseSRWLockExclusive(&lock);
+    return c;
+}
+
+// Whether the next click is this one. Then it is taken.
+static bool next_is(uint32_t c) {
+    AcquireSRWLockExclusive(&lock);
+    bool yes = clicks_n && clicks[0] == c;
+    ReleaseSRWLockExclusive(&lock);
+    return yes && next_click();
+}
+
+// A button that is held down while the pointer goes elsewhere would be let go in the wrong place.
+static void wait_buttons(void) {
+    for (int k = 0; k < 100 && ((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON) | GetAsyncKeyState(VK_MBUTTON)) & 0x8000); k++) Sleep(10);
+}
+
+// The list fades out for a moment after it was closed. A click in that time would be lost.
+static void close_list(HWND list) {
+    press((WORD[]){ VK_ESCAPE }, 1);
+    for (int k = 0; k < 80 && list && IsWindowVisible(list); k++) Sleep(15);
+}
+
 static bool in_front(const wchar_t *kind) {
     wchar_t c[64] = L"";
     GetClassNameW(GetForegroundWindow(), c, 64);
@@ -280,19 +310,25 @@ static void click_on(const Icon *i, uint32_t how) {
     // Nothing else may get the click.
     if (wcscmp(kind, i->promoted ? bar : more)) { if (in_front(bar) || in_front(more)) press((WORD[]){ VK_ESCAPE }, 1); return; }
     // The second half of a double click may have come in the meantime.
-    if (how == USE_LEFT && InterlockedCompareExchange(&click, 0, (LONG)(i->number << 2 | USE_DOUBLE)) == (LONG)(i->number << 2 | USE_DOUBLE)) how = USE_DOUBLE;
+    if (how == USE_LEFT && next_is(i->number << 2 | USE_DOUBLE)) how = USE_DOUBLE;
+    wait_buttons();
     GetCursorPos(&old);
     SetCursorPos(at.x, at.y);
     Sleep(40);
-    INPUT in[4] = { 0 };
-    int n = how == USE_DOUBLE ? 4 : 2;
-    for (int k = 0; k < n; k++) in[k] = (INPUT){ .type = INPUT_MOUSE, .mi = { .dwFlags = down[how] << (k & 1) } };
+    // The way there and the click go together, so that a hand on the mouse cannot come between them.
+    INPUT in[5] = { 0 };
+    int n = how == USE_DOUBLE ? 5 : 3;
+    int x0 = GetSystemMetrics(SM_XVIRTUALSCREEN), y0 = GetSystemMetrics(SM_YVIRTUALSCREEN), wide = GetSystemMetrics(SM_CXVIRTUALSCREEN), high = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    in[0] = (INPUT){ .type = INPUT_MOUSE, .mi = { .dx = MulDiv(at.x - x0, 65536, wide) + 32768 / wide, .dy = MulDiv(at.y - y0, 65536, high) + 32768 / high, .dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK } };
+    for (int k = 1; k < n; k++) in[k] = (INPUT){ .type = INPUT_MOUSE, .mi = { .dwFlags = down[how] << (k + 1 & 1) } };
     SendInput((UINT)n, in, sizeof *in);
     // A menu opens at the pointer, which stays there for it.
     if (how == USE_RIGHT) return;
     Sleep(120);
-    SetCursorPos(old.x, old.y);
-    if (in_front(more)) press((WORD[]){ VK_ESCAPE }, 1);
+    // Back to where it was, unless it has been moved since.
+    POINT now;
+    if (GetCursorPos(&now) && abs(now.x - at.x) < 3 && abs(now.y - at.y) < 3) SetCursorPos(old.x, old.y);
+    if (in_front(more)) close_list(FindWindowW(more, NULL));
 }
 
 static DWORD WINAPI tray_run(void *unused) {
@@ -304,11 +340,10 @@ static DWORD WINAPI tray_run(void *unused) {
     if (!listed) return 0;
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
     for (;;) {
-        LONG c = InterlockedExchange(&click, 0);
-        if (c) {
+        for (uint32_t c; (c = next_click());) {
             Icon i = { 0 };
             AcquireSRWLockShared(&lock);
-            for (int k = 0; k < MOST; k++) if (icons[k].number == (uint32_t)c >> 2 && !icons[k].gone) i = icons[k];
+            for (int k = 0; k < MOST; k++) if (icons[k].number == c >> 2 && !icons[k].gone) i = icons[k];
             ReleaseSRWLockShared(&lock);
             if (i.number) { taskbar_lend(true); click_on(&i, c & 3); taskbar_lend(false); }
         }
@@ -381,6 +416,8 @@ const uint32_t *tray_art(const wchar_t *name) {
 // Clicks on an icon: 0 left, 1 right, 2 twice, 3 with the middle button.
 void sb_tray_use(uint32_t number, uint32_t how) {
     if (!thread || !number || how > USE_MIDDLE) return;
-    InterlockedExchange(&click, (LONG)(number << 2 | how));
+    AcquireSRWLockExclusive(&lock);
+    if (clicks_n < WAITING) clicks[clicks_n++] = number << 2 | how;
+    ReleaseSRWLockExclusive(&lock);
     SetEvent(wake);
 }
