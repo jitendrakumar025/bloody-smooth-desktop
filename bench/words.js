@@ -15,18 +15,11 @@ for (const f of fs.readdirSync(app)) {
   const s = fs.readFileSync(path.join(app, f), 'utf8');
   for (const m of s.matchAll(/\b(t|tr|said)\("((?:[^"\\]|\\.)*)"/g)) if (!m[2].includes('${')) found.add(plain(m[2]));
   for (const m of s.matchAll(/"((?:[^"\\]|\\.)*\{0\}(?:[^"\\]|\\.)*)"/g)) if (!m[1].includes('$') && !m[1].includes('\\u{e}')) found.add(plain(m[1]));
-  // A text between its marks, as in the C files below.
+  // A text between its marks.
   for (const m of s.matchAll(/\\u\{e\}([^"\\$]+)\\u\{(?:f|10)\}/g)) found.add(m[1]);
   for (const m of s.matchAll(/smooth\.keys\("((?:[^"\\]|\\.)*)"\)/g)) for (const k of plain(m[1]).split(/[+]/)) { const w = k.trim(); if (w.length > 1 && !/^(F\d+|1…9)$/.test(w)) found.add(w + '@key'); }
 }
 found.add('{0}%');
-for (const f of fs.readdirSync(path.join(app, 'native'))) {
-  if (!f.endsWith('.c')) continue;
-  const s = fs.readFileSync(path.join(app, 'native', f), 'utf8');
-  for (const m of s.matchAll(/words_wide\("([^"]*)"\)/g)) found.add(m[1]);
-  for (const m of s.matchAll(/\\016([^"\\]*)\\(?:017|020)/g)) if (!/[%"]/.test(m[1])) found.add(m[1]);
-  for (const m of s.matchAll(/\/\* word \*\/ L?"([^"]*)"/g)) found.add(m[1]);
-}
 const days = /const DAYS: \[str; \d+\] = \[([^\]]*)\]/.exec(fs.readFileSync(path.join(app, 'tongue.blood'), 'utf8'))[1];
 for (const m of days.matchAll(/"([^"]*)"/g)) found.add(m[1]);
 

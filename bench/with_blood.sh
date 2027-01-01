@@ -6,8 +6,6 @@ dir=out/bench/$name
 mkdir -p $dir
 rm -f $dir/*.blood $dir/*.c
 for f in os cells disk system calendar $(sed -n 's/^\/\/ Blood: //p' bench/$name.c); do cp app/$f.blood $dir/; done
-native=""
-for f in $(sed -n 's|^// With: ||p' bench/$name.c); do cp app/native/$f $dir/; native="$native, \"$f\""; done
 cat > $dir/go.c <<END
 #define main test_main
 #define wmain test_wmain
@@ -52,7 +50,7 @@ Package {
     ffi: .Some { value: Ffi {
         symbols: ["files_take", $symbols]
         windows: Link {
-            c_sources: ["go.c"$native]
+            c_sources: ["go.c"]
             c_flags: ["-std=c23", "-O2", "-w", "-DUNICODE", "-D_UNICODE", "-DWIN32_LEAN_AND_MEAN", "-D_CRT_SECURE_NO_WARNINGS"]
             libs: [$libs]
         }
