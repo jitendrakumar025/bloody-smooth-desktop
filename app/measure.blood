@@ -1,0 +1,441 @@
+/// What the task manager shows: processes, and the load of processor, memory, disks, networks and graphics cards. It is one
+/// function that runs as long as the task manager does, on a thread of its own, and keeps what it knows in its own variables.
+namespace smooth.measure
+
+extern service Counters {
+    fn query(source: u64, user: u64, mut out: u64) -> u32 = "PdhOpenQueryW";
+    fn add(query: u64, @ptr path: [u16], user: u64, mut out: u64) -> u32 = "PdhAddEnglishCounterW";
+    fn collect(query: u64) -> u32 = "PdhCollectQueryData";
+    fn value(counter: u64, how: u32, kind: u64, @ptr mut out: [u8]) -> u32 = "PdhGetFormattedCounterValue";
+    fn values(counter: u64, how: u32, mut n: u32, mut count: u32, @ptr mut out: [u8]) -> u32 = "PdhGetFormattedCounterArrayW";
+    fn networks(mut table: u64) -> u32 = "GetIfTable2";
+    fn networks_free(table: u64) = "FreeMibTable";
+    fn sessions(server: u64, zero: u32, version: u32, mut out: u64, mut n: u32) -> i32 = "WTSEnumerateSessionsW";
+    fn session(server: u64, id: u32, what: i32, mut out: u64, mut n: u32) -> i32 = "WTSQuerySessionInformationW";
+    fn sessions_free(p: u64) = "WTSFreeMemory";
+    fn cards(@ptr id: [u8], mut out: u64) -> i32 = "CreateDXGIFactory1";
+    fn memory(@ptr mut out: [u8], n: u32) -> i32 = "K32GetPerformanceInfo";
+    fn processors(group: u16) -> u32 = "GetActiveProcessorCount";
+    fn cores(@ptr mut out: [u8], mut n: u32) -> i32 = "GetLogicalProcessorInformation";
+    @c_symbol("smooth_measure")
+    fn thread() -> std.ffi.CFn<fn(u64) -> u32>;
+}
+
+/// `WM_APP` + 6: there is news for the task manager.
+const NEWS: u32 = 0x8006
+
+// ---- What is known ----
+
+/// One process. `cpu` and `gpu` are in tenths of a percent.
+struct Info {
+    pid: u32, created: u64, busy: u64 = 0, bytes: u64 = 0, cpu: u32 = 0, gpu: u32 = 0, rate: u64 = 0
+    seen: bool = false, known: bool = false, window: bool = false, path: str = "", about: str = "", user: str = ""
+}
+struct Disk { name: str, busy: f64, read: f64 = 0.0, write: f64 = 0.0 }
+struct Card { id: u64, name: str, memory: u64 = 0, all: u64, own: bool, busy: f64 = 0.0 }
+/// A part of a graphics card.
+struct Engine { card: u64, number: u64, busy: f64 }
+struct Net { id: u64, came: u64, went: u64 }
+struct Person { sid: Vec<u8>, name: str }
+
+struct State {
+    infos: Vec<Info> = [], place: Map<u32, u64>, all: Vec<u8> = [], items: Vec<u8> = []
+    idle: u64 = 0, total: u64 = 0, before: i64 = 0, seconds: f64 = 0.0, cpu: u32 = 0
+    disks: Vec<Disk> = [], cards: Vec<Card> = [], nets: Vec<Net> = [], people: Vec<Person> = []
+    query: u64 = 0, speed: u64 = 0, disk_idle: u64 = 0, disk_read: u64 = 0, disk_write: u64 = 0, gpu_use: u64 = 0, gpu_own: u64 = 0, gpu_shared: u64 = 0
+    processor: str = "", mhz: u32 = 0, cores: u32 = 0, threads: u32 = 0, windows: str = ""
+}
+
+// ---- Processes ----
+
+fn info_of(mut s: State, pid: u32, created: u64) -> u64 {
+    if s.place.get_cloned(pid) is .Some { value: i } {
+        if s.infos[i].created != created { s.infos[i] = Info { pid: pid, created: created } }
+        return i
+    }
+    let i = s.infos.len()
+    s.infos.push(Info { pid: pid, created: created })
+    s.place.insert(pid, i)
+    i
+}
+
+fn user_of(mut s: State, process: u64) -> str needs { smooth.os.Os } {
+    let t: u64 = 0
+    if smooth.os.Os.token(process, 8, mut t) == 0 { return "" }
+    let b = Vec.filled<u8>(256, 0u8)
+    let n: u32 = 0
+    let ok = smooth.os.Os.token_about(t, 1, mut b.items.slice_mut(0, 256), 256, mut n) != 0
+    let _ = smooth.os.Os.close(t)
+    if !ok { return "" }
+    let at = std.bytes.load_u64_le(b, 0)
+    let sid = smooth.os.bytes_at(at, smooth.os.Os.sid_length(at).to_u64())
+    let name = smooth.os.room(120)
+    let domain = smooth.os.room(120)
+    let k: u32 = 120
+    let m: u32 = 120
+    let kind: u32 = 0
+    let known = false
+    let out = ""
+    for p in s.people { if std.bytes.eq(p.sid, sid) { known = true; out = p.name.clone() } }
+    // Windows may have to ask another computer for a name, so each is only looked up once.
+    if !known {
+        if smooth.os.Os.sid_name(0, at, mut name.items.slice_mut(0, 120), mut k, mut domain.items.slice_mut(0, 120), mut m, mut kind) != 0 { out = smooth.os.first(name, k) }
+        s.people.push(Person { sid: sid, name: out.clone() })
+    }
+    smooth.os.keep(b)
+    out
+}
+
+/// Looks up the file, its description and the user. That reads files, so it is done once for each process.
+fn learn(mut s: State, i: u64) needs { smooth.os.Os } {
+    s.infos[i].known = true
+    let h = smooth.os.Os.process(smooth.process.ASK, 0, s.infos[i].pid)
+    if h == 0 { return }
+    let path = smooth.os.path_of(h)
+    if !path.is_empty() {
+        let about = ""
+        for o in s.infos { if !o.about.is_empty() && smooth.system.same(o.path, path) { about = o.about.clone(); break } }
+        if about.is_empty() { about = smooth.os.told_by(path, "FileDescription") }
+        s.infos[i].about = if about.starts_with(" ") { "" } else { about }
+        s.infos[i].path = path
+    }
+    s.infos[i].user = user_of(mut s, h)
+    let _ = smooth.os.Os.close(h)
+}
+
+/// Marks the programs that have a window which stands in the taskbar.
+fn look_at_windows(mut s: State) needs { smooth.os.Os } {
+    for h in smooth.os.windows(0) {
+        if smooth.os.Os.is_shown(h) == 0 || smooth.os.Os.title_length(h) == 0 { continue }
+        let ex = smooth.os.Os.style(h, -20)
+        if ex & 0x40000 == 0 && (smooth.os.Os.owner(h, 4) != 0 || ex & 0x08000080 != 0) { continue }
+        let hidden: [u8; 4] = [0, 0, 0, 0]
+        let _ = smooth.os.Os.window_about(h, 14, mut hidden, 4)
+        if std.bytes.load_u32_le(hidden, 0) != 0 { continue }
+        let pid = smooth.os.pid_of(h)
+        // An app from the Store lies in a frame that belongs to another program.
+        if smooth.os.class_of(h) == "ApplicationFrameWindow" { for c in smooth.os.windows(h) { let p = smooth.os.pid_of(c); if p != pid { pid = p; break } } }
+        if s.place.get_cloned(pid) is .Some { value: i } { s.infos[i].window = true }
+    }
+}
+
+// ---- Counters ----
+
+const AS_FLOAT: u32 = 0x8200
+const MORE: u32 = 0x800007D2
+
+/// Reads a counter that has many values. Returns how many: each has 24 bytes in `s.items`.
+fn values(mut s: State, counter: u64) -> u64 needs { smooth.os.Os, Counters } {
+    if counter == 0 { return 0 }
+    if s.items.is_empty() { s.items = Vec.filled<u8>(65536, 0u8) }
+    for _ in 0..3 {
+        let room = s.items.len()
+        let n = room.to_u32()
+        let count: u32 = 0
+        let e = Counters.values(counter, AS_FLOAT, mut n, mut count, mut s.items.items.slice_mut(0, room))
+        if e == 0 { return count.to_u64() }
+        if e != MORE { return 0 }
+        s.items = Vec.filled<u8>(n.to_u64() + 4096, 0u8)
+    }
+    0
+}
+fn value_at(s: State, i: u64) -> f64 { std.f64.from_bits(std.bytes.load_u64_le(s.items, i * 24 + 16)) }
+fn name_at(s: State, i: u64) -> str needs { smooth.os.Os } { smooth.os.text_at(std.bytes.load_u64_le(s.items, i * 24)) }
+
+/// The number behind a mark in the name of a counter, such as "pid_4120_luid_0x00000000_0x0000F5E1_phys_0_eng_3".
+fn number_after(s: str, mark: str, radix: u8) -> Option<(u64, str)> {
+    let from = (s.find(mark) ?? return .None) + mark.len()
+    let to = from
+    while to < s.len() && std.enc.hex_nibble(s.byte(to)) is .Some { .. } { to += 1 }
+    if to == from { return .None }
+    .Some((std.num.parse_u64_radix(s[from..to].clone(), radix) ?? return .None, s[to..s.len()].clone()))
+}
+fn card_id(name: str) -> Option<u64> {
+    let (high, rest) = number_after(name, "luid_0x", 16) ?? return .None
+    let (low, _) = number_after(rest, "_0x", 16) ?? return .None
+    .Some(high << 32 | low)
+}
+fn card_of(s: State, name: str) -> Option<u64> {
+    let id = card_id(name) ?? return .None
+    for i in 0..s.cards.len() { if s.cards[i].id == id { return .Some(i) } }
+    .None
+}
+
+fn read_counters(mut s: State) needs { smooth.os.Os, Counters } {
+    let _ = Counters.collect(s.query)
+    s.disks.clear()
+    for i in 0..values(mut s, s.disk_idle) {
+        let name = name_at(s, i)
+        if name != "_Total" && s.disks.len() < 16 { s.disks.push(Disk { name: name, busy: std.f64.clamp(100.0 - value_at(s, i), 0.0, 100.0) }) }
+    }
+    for w in [false, true] {
+        for i in 0..values(mut s, if w { s.disk_write } else { s.disk_read }) {
+            let name = name_at(s, i)
+            let v = value_at(s, i)
+            for k in 0..s.disks.len() { if s.disks[k].name == name { if w { s.disks[k].write = v } else { s.disks[k].read = v } } }
+        }
+    }
+    for i in 0..s.infos.len() { s.infos[i].gpu = 0 }
+    if s.cards.is_empty() { return }
+    for i in 0..s.cards.len() { s.cards[i].busy = 0.0; s.cards[i].memory = 0 }
+    // An engine of a card is as busy as all processes on it together, and a card as its busiest engine.
+    let engines: Vec<Engine> = []
+    for i in 0..values(mut s, s.gpu_use) {
+        let v = value_at(s, i)
+        if v < 0.05 { continue }
+        let name = name_at(s, i)
+        let (pid, _) = number_after(name, "pid_", 10) ?? continue
+        let (engine, _) = number_after(name, "_eng_", 10) ?? continue
+        if s.place.get_cloned(pid.to_u32()) is .Some { value: k } { s.infos[k].gpu = std.num.max(s.infos[k].gpu, (std.f64.min(v, 100.0) * 10.0).to_u32()) }
+        let card = card_of(s, name) ?? continue
+        let at = engines.find_index({ e => e.card == card && e.number == engine })
+        if at is .Some { value: k } { engines[k].busy += v } else { engines.push(Engine { card: card, number: engine, busy: v }) }
+    }
+    for e in engines { s.cards[e.card].busy = std.f64.max(s.cards[e.card].busy, std.f64.min(e.busy, 100.0)) }
+    // A card without memory of its own takes a share of the ordinary memory.
+    for shared in [false, true] {
+        for i in 0..values(mut s, if shared { s.gpu_shared } else { s.gpu_own }) {
+            let c = card_of(s, name_at(s, i)) ?? continue
+            if !(shared && s.cards[c].own) { s.cards[c].memory += value_at(s, i).to_u64() }
+        }
+    }
+}
+
+fn counter(query: u64, path: str) -> u64 needs { Counters } { let c: u64 = 0; if Counters.add(query, smooth.os.wide(path), 0, mut c) == 0 { c } else { 0 } }
+fn open_counters(mut s: State) needs { Counters } {
+    let q: u64 = 0
+    if Counters.query(0, 0, mut q) != 0 { return }
+    s.query = q
+    s.speed = counter(q, "\\Processor Information(_Total)\\% Processor Performance")
+    s.disk_idle = counter(q, "\\PhysicalDisk(*)\\% Idle Time")
+    s.disk_read = counter(q, "\\PhysicalDisk(*)\\Disk Read Bytes/sec")
+    s.disk_write = counter(q, "\\PhysicalDisk(*)\\Disk Write Bytes/sec")
+    s.gpu_use = counter(q, "\\GPU Engine(*)\\Utilization Percentage")
+    s.gpu_own = counter(q, "\\GPU Adapter Memory(*)\\Dedicated Usage")
+    s.gpu_shared = counter(q, "\\GPU Adapter Memory(*)\\Shared Usage")
+    let _ = Counters.collect(q)
+}
+
+/// The graphics cards. What Windows draws itself when there is none does not count.
+fn find_cards(mut s: State) needs { smooth.os.Os, smooth.os.Com, Counters } {
+    let factory: u64 = 0
+    if Counters.cards(smooth.os.guid("770aae78-f26f-4dba-a829-253c83d1b387"), mut factory) < 0 { return }
+    for i in 0u64..16 {
+        let slot = Vec.filled<u8>(8, 0u8)
+        if smooth.os.com2(factory, 12, i, smooth.os.at(mut slot)) != 0 { break }
+        let card = std.bytes.load_u64_le(slot, 0)
+        let d = Vec.filled<u8>(312, 0u8)
+        if smooth.os.com1(card, 10, smooth.os.at(mut d)) >= 0 && std.bytes.load_u32_le(d, 304) & 2 == 0 {
+            let id = std.bytes.load_u64_le(d, 296)
+            let own = std.bytes.load_u64_le(d, 272)
+            let large = own > 536870912
+            if s.cards.find_index({ c => c.id == id }) is .None {
+                s.cards.push(Card { id: id, name: smooth.os.flat(smooth.os.text_in(d, 0, 128)), all: if large { own } else { own + std.bytes.load_u64_le(d, 288) }, own: large })
+            }
+        }
+        smooth.os.release(card)
+    }
+    smooth.os.release(factory)
+}
+
+// ---- One look at everything ----
+
+fn learn_processor(mut s: State) needs { smooth.os.Os, Counters } {
+    let key = "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0"
+    s.processor = smooth.os.flat(smooth.os.reg_text(smooth.os.MACHINE, key, "ProcessorNameString") ?? "")
+    s.mhz = (smooth.os.reg_number(smooth.os.MACHINE, key, "~MHz") ?? 0).to_u32()
+    s.threads = Counters.processors(0xFFFF)
+    s.windows = smooth.os.windows_folder()
+    let b = Vec.filled<u8>(16384, 0u8)
+    let n: u32 = 16384
+    if Counters.cores(mut b.items.slice_mut(0, 16384), mut n) == 0 { return }
+    for i in 0..n.to_u64() / 32 { if std.bytes.load_u32_le(b, i * 32 + 8) == 0 { s.cores += 1 } }
+}
+
+fn look(mut s: State) -> bool needs { smooth.os.Os, Counters } {
+    if !smooth.process.all(mut s.all) { return false }
+    let now: i64 = 0
+    let rate: i64 = 1
+    let _ = smooth.os.Os.counter(mut now)
+    let _ = smooth.os.Os.counter_rate(mut rate)
+    s.seconds = if s.before != 0 { (now - s.before).to_f64() / rate.to_f64() } else { 0.0 }
+    s.before = now
+    let (idle, total) = smooth.process.total()
+    let first = s.total == 0
+    let span = total - s.total
+    s.cpu = if !first && span > 0 { ((span.saturating_sub(idle - s.idle)) * 1000 / span).to_u32() } else { 0 }
+    s.idle = idle
+    s.total = total
+    for i in 0..s.infos.len() { s.infos[i].seen = false; s.infos[i].window = false }
+    let at: u64 = 0
+    loop {
+        let p = smooth.process.read(s.all, at)
+        if p.pid != 0 {
+            let i = info_of(mut s, p.pid, p.created)
+            let known = !first && (s.infos[i].busy > 0 || s.infos[i].bytes > 0)
+            let was = s.infos[i].busy
+            let bytes = s.infos[i].bytes
+            s.infos[i].cpu = if known && span > 0 && p.busy >= was { ((p.busy - was) * 1000 / span).to_u32() } else { 0 }
+            s.infos[i].rate = if known && s.seconds > 0.0 && p.bytes >= bytes { ((p.bytes - bytes).to_f64() / s.seconds).to_u64() } else { 0 }
+            s.infos[i].busy = p.busy
+            s.infos[i].bytes = p.bytes
+            s.infos[i].seen = true
+        }
+        if p.next == 0 { break }
+        at = p.next
+    }
+    let many = s.infos.len()
+    s.infos.retain({ i => i.seen })
+    if s.infos.len() != many {
+        s.place.clear()
+        for i in 0..s.infos.len() { s.place.insert(s.infos[i].pid, i) }
+    }
+    look_at_windows(mut s)
+    if s.query != 0 { read_counters(mut s) }
+    true
+}
+
+const ROW: u64 = 1352
+
+fn per_second(s: State, now: u64, was: u64) -> u64 { if s.seconds > 0.0 && now >= was { ((now - was).to_f64() / s.seconds).to_u64() } else { 0 } }
+
+fn networks(mut s: State, mut out: str) needs { smooth.os.Os, Counters } {
+    let table: u64 = 0
+    if Counters.networks(mut table) != 0 { return }
+    let count = smooth.os.half_at(table).to_u64()
+    let b = smooth.os.bytes_at(table + 8, count * ROW)
+    Counters.networks_free(table)
+    for i in 0..count {
+        let r = i * ROW
+        let kind = std.bytes.load_u32_le(b, r + 1128)
+        // What is up, is a real device and no filter, and is a cable or a wireless one.
+        if std.bytes.load_u32_le(b, r + 1156) != 1 || b[r + 1152] & 3 != 1 || (kind != 6 && kind != 71) { continue }
+        let id = std.bytes.load_u64_le(b, r)
+        let came = std.bytes.load_u64_le(b, r + 1208)
+        let went = std.bytes.load_u64_le(b, r + 1280)
+        let k = s.nets.find_index({ n => n.id == id }) ?? s.nets.len()
+        if k == s.nets.len() { s.nets.push(Net { id: id, came: came, went: went }) }
+        let name = smooth.os.flat(smooth.os.text_in(b, r + 28, 257))
+        let about = smooth.os.flat(smooth.os.text_in(b, r + 542, 257))
+        out.push("n\t${name}\t${about}\t${per_second(s, came, s.nets[k].came)}\t${per_second(s, went, s.nets[k].went)}\t${std.bytes.load_u64_le(b, r + 1200)}\n")
+        s.nets[k].came = came
+        s.nets[k].went = went
+    }
+}
+
+fn users(mut out: str) needs { smooth.os.Os, Counters } {
+    let list: u64 = 0
+    let n: u32 = 0
+    if Counters.sessions(0, 0, 1, mut list, mut n) == 0 { return }
+    let b = smooth.os.bytes_at(list, n.to_u64() * 24)
+    Counters.sessions_free(list)
+    for i in 0..n.to_u64() {
+        let id = std.bytes.load_u32_le(b, i * 24)
+        let at: u64 = 0
+        let k: u32 = 0
+        if Counters.session(0, id, 5, mut at, mut k) == 0 { continue }
+        let name = smooth.os.text_at(at)
+        Counters.sessions_free(at)
+        if !name.is_empty() { out.push("u\t${id}\t${name}\t${if std.bytes.load_u32_le(b, i * 24 + 16) == 0 { smooth.t("Active") } else { smooth.t("Disconnected") }}\n") }
+    }
+}
+
+/// A part of the memory in bytes. Windows counts it in pages.
+fn pages(b: Vec<u8>, at: u64) -> u64 { std.bytes.load_u64_le(b, at) * std.bytes.load_u64_le(b, 80) }
+
+fn whole_line(mut s: State, mut out: str) needs { smooth.os.Os, Counters } {
+    let b = Vec.filled<u8>(104, 0u8)
+    b.put_u32_le(0, 104)
+    let _ = Counters.memory(mut b.items.slice_mut(0, 104), 104)
+    let mhz = s.mhz.to_f64()
+    let v = Vec.filled<u8>(16, 0u8)
+    if s.speed != 0 && Counters.value(s.speed, AS_FLOAT, 0, mut v.items.slice_mut(0, 16)) == 0 {
+        let percent = std.f64.from_bits(std.bytes.load_u64_le(v, 8))
+        if percent > 0.0 { mhz = mhz * percent / 100.0 }
+    }
+    out.push("s\t${s.cpu}\t${mhz.to_u32()}\t${std.bytes.load_u32_le(b, 92)}\t${std.bytes.load_u32_le(b, 96)}\t${std.bytes.load_u32_le(b, 88)}\t${smooth.os.Os.ticks() / 1000}")
+    out.push("\t${pages(b, 32) - pages(b, 40)}\t${pages(b, 32)}\t${pages(b, 8)}\t${pages(b, 16)}\t${pages(b, 48)}\t${pages(b, 64)}\t${pages(b, 72)}\n")
+    out.push("i\t${s.processor}\t${s.mhz}\t${s.cores}\t${s.threads}\n")
+}
+
+fn process_line(s: State, p: smooth.process.Process, mut out: str) needs { smooth.os.Os } {
+    let i = s.place.get_cloned(p.pid) ?? return
+    let name = smooth.os.flat(smooth.process.name_of(p))
+    let e = s.infos.get_view(i) ?? return
+    let w = s.windows.len()
+    let own = e.path.is_empty() || (e.path.len() > w && e.path.byte(w) == '\\' && smooth.system.same(e.path[0..w].clone(), s.windows))
+    let asleep = smooth.process.asleep(s.all, p)
+    out.push("p\t${e.pid}\t${e.created}\t${p.session}\t${e.cpu}\t${p.private_set}\t${e.rate}\t${e.gpu}\t${p.threads}\t${p.handles}\t${if e.window { "a" } else if own { "w" } else { "b" }}\t${if asleep { "1" } else { "0" }}\t${p.parent}")
+    out.push("\t${if !e.user.is_empty() { e.user.clone() } else if p.session == 0 { "SYSTEM" } else { "" }}\t${name}\t${e.about}\t${e.path}\n")
+}
+
+/// Writes down everything that is known now, a line for each thing, as `tasks.blood` reads it.
+fn tell(mut s: State) needs { smooth.os.Os, Counters } {
+    let out = ""
+    whole_line(mut s, mut out)
+    for d in s.disks { out.push("d\t${d.name}\t${(d.busy * 10.0).to_u32()}\t${d.read.to_u64()}\t${d.write.to_u64()}\n") }
+    networks(mut s, mut out)
+    for c in s.cards { out.push("g\t${c.name}\t${(c.busy * 10.0).to_u32()}\t${c.memory}\t${c.all}\n") }
+    users(mut out)
+    let at: u64 = 0
+    loop {
+        let p = smooth.process.read(s.all, at)
+        if p.pid != 0 { process_line(s, p, mut out) }
+        if p.next == 0 { break }
+        at = p.next
+    }
+    smooth.os.with<Shared, ()>(smooth.os.TASKS, new_shared, { mut k => { k.news = out.clone() } })
+    let _ = smooth.os.Os.post(smooth.os.Os.window(), NEWS, 0, 0)
+}
+
+// ---- The thread, and what the window asks of it ----
+
+struct Shared { news: str, wanted: u64 }
+fn new_shared() -> Shared { Shared { news: "", wanted: 0 } }
+impl smooth.os.Kept for Shared {
+    fn store(x: Shared, mut to: smooth.os.Out) { to.text(x.news); to.num(x.wanted) }
+    fn fetch(mut from: smooth.os.In) -> Shared { Shared { news: from.text(), wanted: from.num() } }
+}
+
+fn work(wanted: u64) needs { smooth.os.Os, smooth.os.Com, Counters } {
+    let s = State { place: Map.new() }
+    let ready = false
+    let _ = smooth.os.Os.com_begin(0, 0)
+    learn_processor(mut s)
+    while smooth.os.Os.wait(wanted, smooth.os.FOREVER) == 0 {
+        if !look(mut s) { continue }
+        let more = s.infos.find_index({ i => !i.known }) is .Some { .. }
+        // The first list is there before the names of files are looked up, which takes longer.
+        if more && !ready { tell(mut s) }
+        let began = smooth.os.Os.ticks()
+        if more { for i in 0..s.infos.len() { if !s.infos[i].known { learn(mut s, i) } } }
+        if !ready {
+            // The load is a difference between two looks, so the second one comes at once.
+            let took = smooth.os.Os.ticks() - began
+            if took < 200 { smooth.os.Os.sleep((200 - took).to_u32()) }
+            let _ = look(mut s)
+        }
+        tell(mut s)
+        if !ready { ready = true; find_cards(mut s); open_counters(mut s) }
+    }
+}
+@c_fn("smooth_measure")
+pub fn thread(wanted: u64) -> u32 { provide { smooth.os.Os, Counters, std.Unsafe } { provide { smooth.os.Com } { work(wanted) } }; 0 }
+
+/// Asks for a look at everything. The news comes as an event. While the window is minimised there is none.
+@export("sb_tasks_ask")
+pub fn ask() needs { smooth.os.Os, Counters } {
+    let wanted = smooth.os.with<Shared, u64>(smooth.os.TASKS, new_shared, { mut k => k.wanted })
+    if wanted == 0 {
+        wanted = smooth.os.Os.event(0, 0, 0, .None)
+        smooth.os.with<Shared, ()>(smooth.os.TASKS, new_shared, { mut k => { k.wanted = wanted } })
+        let _ = smooth.os.start(Counters.thread(), wanted)
+    }
+    if smooth.os.Os.is_small(smooth.os.Os.window()) == 0 { let _ = smooth.os.Os.event_set(wanted) }
+}
+
+@export("sb_tasks_news")
+pub fn news(mut out: [u8]) -> u64 needs { smooth.os.Os } {
+    let text = smooth.os.with<Shared, str>(smooth.os.TASKS, new_shared, { mut k => std.mem.replace(mut k.news, "") })
+    smooth.system.give_lines(text, mut out)
+}

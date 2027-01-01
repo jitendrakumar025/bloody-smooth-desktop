@@ -1,0 +1,8 @@
+namespace smooth.taskbar
+
+test "the note about the taskbar is read, and a broken one is not believed" {
+    let a = noted("1234 1\n") ?? (0u32, false)
+    let b = noted("77  0") ?? (0u32, true)
+    assert a.0 == 1234 && a.1 && b.0 == 77 && !b.1
+    assert noted("") is .None && noted("1234") is .None && noted("x 1") is .None && noted("5 y") is .None
+}

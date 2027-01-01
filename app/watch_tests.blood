@@ -36,10 +36,7 @@ test "half of the cores are the first ones" {
 }
 test "a process is found again, also when others came or went" {
     let w = Watcher {}
-    let p = Process { pid: 0, created: 9, busy: 0, bytes: 0, memory: 0, from: 0, to: 0 }
-    for i in 0..5 { p.pid = i.to_u32() * 4; assert seen_at(mut w, p, i) == i }
-    p.pid = 12
-    assert seen_at(mut w, p, 0) == 3 && seen_at(mut w, p, 4) == 3 && seen_at(mut w, p, 90) == 3
-    p.created = 10
-    assert seen_at(mut w, p, 3) == 5 && w.seen.len() == 6
+    for i in 0..5 { assert seen_at(mut w, i.to_u32() * 4, 9, i) == i }
+    assert seen_at(mut w, 12, 9, 0) == 3 && seen_at(mut w, 12, 9, 4) == 3 && seen_at(mut w, 12, 9, 90) == 3
+    assert seen_at(mut w, 12, 10, 3) == 5 && w.seen.len() == 6
 }

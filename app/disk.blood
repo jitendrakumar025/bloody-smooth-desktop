@@ -1,40 +1,204 @@
-/// Files and folders, for code that runs on threads of its own too: `native/disk.c` does what Windows is needed for.
-/// Paths are whole ones. Times are numbers of 100 nanoseconds since 1601, by the clock of this computer.
+/// Files and folders, for code that runs on threads of its own too. Paths are whole ones, and may be longer than old
+/// programs can take. Times are numbers of 100 nanoseconds since 1601, by the clock of this computer.
 namespace smooth.disk
-
-extern service Disk {
-    /// Opens a file: one of READ, READ_BUSY and MAKE. 0 when that is not possible.
-    fn open(path: [u8], how: u32) -> u64 = "sb_disk_open";
-    fn size(f: u64) -> u64 = "sb_disk_size";
-    /// Reads as much as there is room for. Returns how much that was, or -1.
-    fn read(f: u64, at: u64, mut to: [u8]) -> i64 = "sb_disk_read";
-    fn write(f: u64, at: u64, from: [u8]) -> u32 = "sb_disk_write";
-    /// A new file goes again when it is not to be kept (0). With a time it gets that one.
-    fn close(f: u64, keep: u32, time: u64) = "sb_disk_close";
-    /// Attributes, size, time, and time in UTC. 0 when it is not there.
-    fn about(path: [u8], mut out: [u64]) -> u32 = "sb_disk_about";
-    fn whole(path: [u8], mut out: [u8]) -> u64 = "sb_disk_whole";
-    fn make(path: [u8]) -> u32 = "sb_disk_make";
-    fn delete(path: [u8], dir: u32) -> u32 = "sb_disk_delete";
-    /// The mark that Windows puts on files from the internet.
-    fn mark(path: [u8], mut out: [u8]) -> u64 = "sb_disk_mark";
-    fn set_mark(path: [u8], s: [u8]) = "sb_disk_set_mark";
-    fn enter(path: [u8]) -> u64 = "sb_disk_enter";
-    /// Which files are listed though Windows hides them: 1 for those, and 2 for the ones it protects too.
-    fn unhidden() -> u32 = "sb_unhidden";
-    fn next(walk: u64, mut out: [u8]) -> u64 = "sb_disk_next";
-    fn leave(walk: u64) = "sb_disk_leave";
-    fn now() -> u64 = "sb_disk_now";
-    /// The time by the clock of this computer, from one in UTC.
-    fn here(utc: u64) -> u64 = "sb_disk_here";
-    fn far(letter: u32) -> u32 = "sb_disk_far";
-    fn temp(mut out: [u8]) -> u64 = "sb_disk_temp";
-    fn number() -> u64 = "sb_disk_number";
-}
 
 pub const READ: u32 = 0
 pub const READ_BUSY: u32 = 1
 pub const MAKE: u32 = 2
+
+/// A path as Windows takes it whatever its length, with something behind it.
+fn long(path: [u8], end: str) -> Vec<u16> {
+    let s = std.text.from_utf8_lossy(path)
+    let p = if s.starts_with("\\\\?\\") { s } else if s.starts_with("\\\\") { "\\\\?\\UNC\\${s[2..s.len()]}" } else { "\\\\?\\${s}" }
+    if end.starts_with("\\") && p.ends_with("\\") { smooth.os.wide("${p}${end[1..end.len()]}") } else { smooth.os.wide("${p}${end}") }
+}
+
+// ---- One file ----
+
+/// Opens a file: READ when nobody writes to it, READ_BUSY in any case, and MAKE for a new one. 0 when that is not possible.
+pub fn open(path: [u8], how: u32) -> u64 needs { smooth.os.Os } {
+    let p = long(path, "")
+    let f = if how == MAKE { smooth.os.Os.file(p, 0x40010000, 0, 0, 1, 0x80, 0) } else { smooth.os.Os.file(p, 0x80000000, if how == READ { 1 } else { 7 }, 0, 3, 0x08000000, 0) }
+    if f == smooth.os.NONE { 0 } else { f }
+}
+pub fn size(f: u64) -> u64 needs { smooth.os.Os } { let n: u64 = 0; if smooth.os.Os.file_size(f, mut n) != 0 { n } else { 0 } }
+
+/// What Windows is told of the place in a file.
+fn place(at: u64) -> [u8; 32] {
+    let o: [u8; 32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    for i in 0u64..8 { o[16 + i] = (at >> (i * 8).to_u32()).to_u8() }
+    o
+}
+const STEP: u64 = 1048576
+/// Reads as much as there is room for. Returns how much that was, or -1.
+pub fn read(f: u64, at: u64, mut to: [u8]) -> i64 needs { smooth.os.Os } {
+    let all: u64 = 0
+    while all < to.len {
+        let n = std.num.min(to.len - all, STEP)
+        let got: u32 = 0
+        if smooth.os.Os.read_at(f, mut to[all..all + n], n.to_u32(), mut got, place(at + all)) == 0 { if smooth.os.Os.error() == 38 { break }; return -1 }
+        if got == 0 { break }
+        all += got.to_u64()
+    }
+    all.to_i64()
+}
+pub fn write(f: u64, at: u64, from: [u8]) -> u32 needs { smooth.os.Os } {
+    let all: u64 = 0
+    while all < from.len {
+        let n = std.num.min(from.len - all, STEP)
+        let got: u32 = 0
+        if smooth.os.Os.write_at(f, from[all..all + n], n.to_u32(), mut got, place(at + all)) == 0 || got == 0 { return 0 }
+        all += got.to_u64()
+    }
+    1
+}
+/// A new file goes again when it is not to be kept (0). With a time it gets that one.
+pub fn close(f: u64, keep: u32, time: u64) needs { smooth.os.Os } {
+    let own = time
+    let utc: u64 = 0
+    if time != 0 && smooth.os.Os.time_to_utc(mut own, mut utc) != 0 { let _ = smooth.os.Os.file_set_time(f, 0, 0, mut utc) }
+    let gone: [u8; 1] = [1]
+    if keep == 0 { let _ = smooth.os.Os.file_set(f, 4, gone, 1) }
+    let _ = smooth.os.Os.close(f)
+}
+/// Attributes, size, time, and time in UTC. 0 when it is not there.
+pub fn about(path: [u8], mut out: [u64]) -> u32 needs { smooth.os.Os } {
+    let b: [u8; 36] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    if out.len < 4 || smooth.os.Os.file_about(long(path, ""), 0, mut b) == 0 { return 0 }
+    out[0] = std.bytes.load_u32_le(b, 0).to_u64()
+    out[1] = std.bytes.load_u32_le(b, 28).to_u64() << 32 | std.bytes.load_u32_le(b, 32).to_u64()
+    out[3] = std.bytes.load_u64_le(b, 20)
+    out[2] = here(out[3])
+    1
+}
+/// The whole path of a folder that somebody typed, such as "C:\a\..\b".
+pub fn whole(path: [u8]) -> str needs { smooth.os.Os } {
+    if path.len == 0 { return "" }
+    let s = std.text.from_utf8_lossy(path)
+    let b = smooth.os.room(32768)
+    // With a backslash at its end, no name of a folder is taken for a device.
+    let n = smooth.os.Os.path_whole(smooth.os.wide(if s.ends_with("\\") { s } else { "${s}\\" }), 32768, mut b.slice_mut(0, 32768), 0)
+    if n < 32768 { smooth.os.first(b, n) } else { "" }
+}
+pub fn make(path: [u8]) -> u32 needs { smooth.os.Os } { if smooth.os.Os.folder_make(long(path, ""), 0) != 0 { 1 } else { 0 } }
+/// Deletes a file (0) or an empty folder (1).
+pub fn delete(path: [u8], dir: u32) -> u32 needs { smooth.os.Os } { if (if dir != 0 { smooth.os.Os.folder_delete(long(path, "")) } else { smooth.os.Os.file_delete(long(path, "")) }) != 0 { 1 } else { 0 } }
+
+/// All that is in a file, unless it is longer than `most`.
+pub fn all_of(path: str, most: u64) -> Option<Vec<u8>> needs { smooth.os.Os } { all_at(smooth.os.wide(path), most) }
+fn all_at(path: Vec<u16>, most: u64) -> Option<Vec<u8>> needs { smooth.os.Os } {
+    let f = smooth.os.Os.file(path, 0x80000000, 7, 0, 3, 0, 0)
+    if f == smooth.os.NONE { return .None }
+    let n = std.num.min(size(f), most)
+    let b = Vec.filled<u8>(n, 0u8)
+    let got = read(f, 0, mut b.slice_mut(0, n))
+    let _ = smooth.os.Os.close(f)
+    if got < 0 { return .None }
+    b.truncate(got.to_u64())
+    .Some(b)
+}
+/// Writes a file anew. It is not whole when this says no.
+pub fn put(path: str, s: [u8]) -> bool needs { smooth.os.Os } { put_at(smooth.os.wide(path), s) }
+fn put_at(path: Vec<u16>, s: [u8]) -> bool needs { smooth.os.Os } {
+    let f = smooth.os.Os.file(path, 0x40000000, 0, 0, 2, 0x80, 0)
+    if f == smooth.os.NONE { return false }
+    let ok = write(f, 0, s) == 1
+    let _ = smooth.os.Os.close(f)
+    ok
+}
+/// Writes behind what a file has already.
+pub fn add(path: str, s: [u8]) needs { smooth.os.Os } {
+    let f = smooth.os.Os.file(smooth.os.wide(path), 0x40000000, 1, 0, 4, 0x80, 0)
+    if f == smooth.os.NONE { return }
+    let _ = write(f, size(f), s)
+    let _ = smooth.os.Os.close(f)
+}
+
+/// The mark that Windows puts on files from the internet, which is a small text beside them.
+pub fn mark(path: [u8]) -> Vec<u8> needs { smooth.os.Os } { all_at(long(path, ":Zone.Identifier"), 4096) ?? [] }
+pub fn set_mark(path: [u8], s: [u8]) needs { smooth.os.Os } { let _ = put_at(long(path, ":Zone.Identifier"), s) }
+
+// ---- What is in a folder ----
+
+/// Files that Windows hides are listed all the same (1), and also those that it protects (2).
+@export("sb_unhide")
+pub fn unhide(which: u32) needs { smooth.os.Os } { let _ = smooth.os.Os.cell(smooth.os.UNHIDDEN); smooth.os.Os.cell_close(smooth.os.UNHIDDEN, which.to_u64()) }
+fn unhidden() -> u32 needs { smooth.os.Os } { let n = smooth.os.Os.cell(smooth.os.UNHIDDEN); smooth.os.Os.cell_close(smooth.os.UNHIDDEN, n); n.to_u32() }
+
+/// A folder that is gone through. `f` is the next thing in it, as Windows tells of it.
+pub struct Walk { h: u64, f: Vec<u8>, more: bool = true }
+pub fn nowhere() -> Walk { Walk { h: smooth.os.NONE, f: [], more: false } }
+pub fn is_open(w: Walk) -> bool { w.h != smooth.os.NONE }
+
+/// "." and ".." are no things in a folder.
+fn step(mut w: Walk) needs { smooth.os.Os } {
+    loop {
+        w.more = smooth.os.Os.find_next(w.h, mut w.f.slice_mut(0, 592)) != 0
+        if !w.more || !dots(w.f) { return }
+    }
+}
+fn dots(f: Vec<u8>) -> bool {
+    std.bytes.load_u16_le(f, 44) == 46 && (std.bytes.load_u16_le(f, 46) == 0 || (std.bytes.load_u16_le(f, 46) == 46 && std.bytes.load_u16_le(f, 48) == 0))
+}
+/// Begins with a folder. It `is_open` unless it cannot be read, and then Windows still knows why.
+pub fn enter(path: [u8]) -> Walk needs { smooth.os.Os } {
+    let w = Walk { h: 0, f: Vec.filled<u8>(592, 0u8) }
+    w.h = smooth.os.Os.find_first(long(path, "\\*"), 1, mut w.f.slice_mut(0, 592), 0, 0, 2)
+    if w.h == smooth.os.NONE { return nowhere() }
+    if dots(w.f) { step(mut w) }
+    w
+}
+const HEAD: u64 = 28
+/// Writes the next ones as `thing` reads them: attributes, kind of link, size, time, length of the name, and the name. 0 after the last one.
+pub fn next(mut w: Walk, mut out: [u8]) -> u64 needs { smooth.os.Os } {
+    let at: u64 = 0
+    while w.more && at + HEAD + 780 <= out.len {
+        let a = std.bytes.load_u32_le(w.f, 0)
+        std.bytes.store_u32_le_slice(mut out, at, a)
+        std.bytes.store_u32_le_slice(mut out, at + 4, if a & LINK != 0 { std.bytes.load_u32_le(w.f, 36) } else { 0 })
+        std.bytes.store_u64_le_slice(mut out, at + 8, std.bytes.load_u32_le(w.f, 28).to_u64() << 32 | std.bytes.load_u32_le(w.f, 32).to_u64())
+        std.bytes.store_u64_le_slice(mut out, at + 16, here(std.bytes.load_u64_le(w.f, 20)))
+        let k = narrow(w.f, 44, mut out, at + HEAD)
+        std.bytes.store_u32_le_slice(mut out, at + 24, k.to_u32())
+        at += HEAD + k
+        step(mut w)
+    }
+    at
+}
+/// Writes the letters from a place in a structure, up to the 0 behind them. Returns how many bytes that made.
+fn narrow(f: [u8], from: u64, mut out: [u8], at: u64) -> u64 {
+    let k = at
+    for i in 0u64..260 {
+        let c = std.bytes.load_u16_le(f, from + i * 2)
+        if c == 0 { break }
+        // Most names are plain letters.
+        if c > 127 {
+            let s = std.bytes.of_str(smooth.os.text_in(f, from, 260))
+            for j in 0..s.len() { out[at + j] = s[j] }
+            return s.len()
+        }
+        out[k] = c.to_u8()
+        k += 1
+    }
+    k - at
+}
+pub fn leave(w: Walk) needs { smooth.os.Os } { let _ = smooth.os.Os.find_close(w.h) }
+
+// ---- Beside them ----
+
+pub fn now() -> u64 needs { smooth.os.Os } { let t: u64 = 0; smooth.os.Os.now(mut t); here(t) }
+/// The time by the clock of this computer, from one in UTC.
+pub fn here(utc: u64) -> u64 needs { smooth.os.Os } { let t = utc; let l: u64 = 0; if smooth.os.Os.time_to_here(mut t, mut l) != 0 { l } else { 0 } }
+/// What kind of drive "C:\" is: 2 can be taken out, 3 stays in the computer, 4 is a folder on another one, 5 is for discs.
+pub fn drive(root: str) -> u32 needs { smooth.os.Os } { smooth.os.Os.drive_kind(smooth.os.wide(root)) }
+pub fn far(letter: u32) -> u32 needs { smooth.os.Os } { if drive("${std.text.from_utf8_lossy([letter.to_u8()])}:\\") == 4 { 1 } else { 0 } }
+/// The folder for files that are only needed for a while, and a number that no other call and no other program gets now.
+pub fn temp() -> str needs { smooth.os.Os } { let b = smooth.os.room(262); let n = smooth.os.Os.temp_folder(260, mut b.slice_mut(0, 262)); if n <= 260 { smooth.os.first(b, n) } else { "" } }
+pub fn number() -> u64 needs { smooth.os.Os } {
+    let n = smooth.os.Os.cell(smooth.os.NUMBERS) + 1
+    smooth.os.Os.cell_close(smooth.os.NUMBERS, n)
+    smooth.os.Os.pid().to_u64() << 32 | n & 0xFFFFFFFF
+}
 
 pub const HIDDEN: u32 = 2
 pub const SYSTEM: u32 = 4
@@ -66,7 +230,7 @@ pub fn shows(attributes: u32, unhidden: u32) -> bool {
     attributes & HIDDEN == 0 || (unhidden & 1 != 0 && (attributes & SYSTEM == 0 || unhidden & 2 != 0))
 }
 
-/// The thing at a place in what `Disk.next` wrote. The next one follows its name.
+/// The thing at a place in what `next` wrote. The next one follows its name.
 pub fn thing(b: [u8], at: u64) -> Thing {
     let from = at + 28
     Thing {
@@ -91,34 +255,34 @@ pub fn above(path: str) -> str {
     if i <= 2 { path[0..i + 1].clone() } else { path[0..i].clone() }
 }
 
-pub fn is_there(path: str) -> bool needs { Disk } {
-    let about: [u64; 4] = [0, 0, 0, 0]
-    Disk.about(path, mut about) == 1
+pub fn is_there(path: str) -> bool needs { smooth.os.Os } {
+    let b: [u64; 4] = [0, 0, 0, 0]
+    about(path, mut b) == 1
 }
 
 /// All that is in a folder, with the names. The folder is not open any more then.
-pub fn things(dir: str) -> Vec<(Thing, str)> needs { Disk } {
+pub fn things(dir: str) -> Vec<(Thing, str)> needs { smooth.os.Os } {
     let out: Vec<(Thing, str)> = []
-    let walk = Disk.enter(dir)
-    if walk == 0 { return out }
+    let walk = enter(dir)
+    if !is_open(walk) { return out }
     let buf = Vec.filled<u8>(PIECE, 0u8)
     loop {
-        let n = Disk.next(walk, mut buf.items.slice_mut(0, PIECE))
+        let n = next(mut walk, mut buf.items.slice_mut(0, PIECE))
         if n == 0 { break }
         let at: u64 = 0
         while at < n { let t = thing(buf.view_of(), at); at = t.to; out.push((t, std.text.from_utf8_lossy(buf.view_of()[t.from..t.to]))) }
     }
-    Disk.leave(walk)
+    leave(walk)
     out
 }
 
 /// Deletes a folder with all that is in it. Links are deleted themselves, never what they lead to.
-pub fn delete_tree(dir: str) needs { Disk } {
+pub fn delete_tree(dir: str) needs { smooth.os.Os } {
     for (t, name) in things(dir) {
         let path = join(dir, name)
-        if !is_dir(t) { let _ = Disk.delete(path, 0) } else if t.attributes & LINK != 0 { let _ = Disk.delete(path, 1) } else { delete_tree(path) }
+        if !is_dir(t) { let _ = delete(path, 0) } else if t.attributes & LINK != 0 { let _ = delete(path, 1) } else { delete_tree(path) }
     }
-    let _ = Disk.delete(dir, 1)
+    let _ = delete(dir, 1)
 }
 
 // ---- Lists ----
@@ -126,7 +290,7 @@ pub fn delete_tree(dir: str) needs { Disk } {
 /// What the dates of a list need to be written.
 pub struct Dates { today: u64, months: Vec<str> }
 
-pub fn dates() -> Dates needs { Disk } { dates_on(Disk.now() / DAY) }
+pub fn dates() -> Dates needs { smooth.os.Os } { dates_on(now() / DAY) }
 pub fn dates_on(today: u64) -> Dates {
     Dates {
         today: today
@@ -200,37 +364,39 @@ pub fn dated(list: [u8], d: Dates) -> std.bytes.Bytes {
 }
 
 /// What is in a folder, a line for each, after an empty line. Nothing when it cannot be read.
-pub fn list(dir: [u8]) -> std.bytes.Bytes needs { Disk } {
+pub fn list(dir: [u8]) -> std.bytes.Bytes needs { smooth.os.Os } {
     let out = std.bytes.Bytes.new()
     let buf = Vec.filled<u8>(PIECE * 2, 0u8)
-    let n = Disk.whole(dir, mut buf.items.slice_mut(0, PIECE * 2))
-    let walk = Disk.enter(buf.view_of()[0..n])
-    if walk == 0 { return out }
+    let walk = enter(whole(dir))
+    if !is_open(walk) { return out }
     let d = dates()
-    let unhidden = Disk.unhidden()
+    let all = unhidden()
     out.push_byte('\n')
     loop {
-        let n = Disk.next(walk, mut buf.items.slice_mut(0, PIECE))
+        let n = next(mut walk, mut buf.items.slice_mut(0, PIECE))
         if n == 0 { break }
         let b: [u8] = buf.view_of()
         let at: u64 = 0
         while at < n {
             let t = thing(b, at)
             at = t.to
-            if !shows(t.attributes, unhidden) { continue }
+            if !shows(t.attributes, all) { continue }
             let kind: u8 = if is_dir(t) { 'D' } else { 'F' }
             line(mut out, d, if t.attributes & HIDDEN != 0 { kind | 32 } else { kind }, t.size, t.time, b[t.from..t.to])
         }
     }
-    Disk.leave(walk)
+    leave(walk)
     out
 }
 
 /// The same for `native/far.c`, which asks other computers on a thread of its own. Returns the bytes that the whole list
-/// needs. When that is more than there is room for, nothing was written.
+/// needs. When that is more than there is room for, nothing was written. After 0, Windows still knows why it could not be read.
 @export("sb_disk_list")
-pub fn list_out(dir: [u8], mut out: [u8]) -> u64 needs { Disk } {
+pub fn list_out(dir: [u8], mut out: [u8]) -> u64 needs { smooth.os.Os } {
     let all = list(dir)
-    if all.len() <= out.len { let _ = out.copy_from(all.view_of()) }
-    all.len()
+    let why = smooth.os.Os.error()
+    let n = all.len()
+    if n <= out.len { let _ = out.copy_from(all.view_of()) }
+    if n == 0 { smooth.os.Os.set_error(why) }
+    n
 }

@@ -1,0 +1,260 @@
+/// New versions of the program: asks GitHub for the latest release, loads it next to the program file, and puts it in place.
+/// Nothing is replaced before size and SHA-256 are those that GitHub names and the new file has started once and told its
+/// version. The change itself is made by a second copy of the old program, which waits for the bar to end, and which puts
+/// the old file back when the new bar does not come up.
+namespace smooth.swap
+
+extern service Swap {
+    fn end(code: u32) = "ExitProcess";
+    fn quiet_errors(how: u32) -> u32 = "SetErrorMode";
+    fn touched(@ptr mut out: [u8]) -> i32 = "GetLastInputInfo";
+    fn busy(mut out: i32) -> i32 = "SHQueryUserNotificationState";
+    fn flush(f: u64) -> i32 = "FlushFileBuffers";
+    @c_symbol("smooth_update")
+    fn thread() -> std.ffi.CFn<fn(u64) -> u32>;
+}
+
+const LATEST: str = "/repos/jitendrakumar025/bloody-smooth-desktop/releases/latest"
+const PAGE: u64 = 1048576
+/// What came of asking, as in `update.blood`. LOAD is only what `release.blood` says when there is one to load.
+const LOAD: u32 = 0
+const NEWEST: u32 = 2
+const READY: u32 = 3
+const NO_ANSWER: u32 = 4
+const WRONG: u32 = 5
+const NO_ROOM: u32 = 6
+
+/// `found` is the version that was found, `mine` that of this program, and `ready` one that waits next to the program already.
+struct Asked { asking: bool = false, answer: u32 = 0, found: u32 = 0, mine: u32 = 0, ready: u32 = 0 }
+fn nothing() -> Asked { Asked {} }
+impl smooth.os.Kept for Asked {
+    fn store(x: Asked, mut to: smooth.os.Out) { to.num(if x.asking { 1 } else { 0 }); to.num(x.answer.to_u64()); to.num(x.found.to_u64()); to.num(x.mine.to_u64()); to.num(x.ready.to_u64()) }
+    fn fetch(mut from: smooth.os.In) -> Asked { Asked { asking: from.num() != 0, answer: from.num().to_u32(), found: from.num().to_u32(), mine: from.num().to_u32(), ready: from.num().to_u32() } }
+}
+
+/// The sample that a test looks at instead of GitHub. With "github" it is the real release after all.
+fn chosen() -> str needs { smooth.os.Os } { smooth.os.env("BLOODY_SMOOTH_TEST_RELEASE") }
+fn sample() -> str needs { smooth.os.Os } { let s = chosen(); if s == "github" { "" } else { s } }
+fn is_there(path: str) -> bool needs { smooth.os.Os } { smooth.os.Os.attributes(smooth.os.wide(path)) != 0xFFFFFFFF }
+
+// ---- The version that did not start ----
+
+fn skip_file() -> str needs { smooth.os.Os } { let dir = smooth.store.folder(true); if dir.is_empty() { "" } else { "${dir}\\update.txt" } }
+fn skipped() -> u32 needs { smooth.os.Os } {
+    let path = skip_file()
+    if path.is_empty() { return 0 }
+    (std.num.parse_u64(std.text.from_utf8_lossy(smooth.disk.all_of(path, 19) ?? []).trim()) ?? 0).to_u32()
+}
+fn skip(version: u32) needs { smooth.os.Os } { let path = skip_file(); if !path.is_empty() { let _ = smooth.disk.put(path, "${version}") } }
+
+// ---- Loading it ----
+
+/// Lets the new file start and say its version, which it does with the number it ends with.
+fn says(file: str, version: u32) -> bool needs { smooth.os.Os, Swap } {
+    let was = Swap.quiet_errors(3)
+    let started = smooth.os.run(file, "\"${file}\" --version", true)
+    let _ = Swap.quiet_errors(was)
+    let (_, h) = started ?? return false
+    let code: u32 = 0
+    if smooth.os.Os.wait(h, 20000) != 0 { let _ = smooth.os.Os.process_end(h, 0) } else { let _ = smooth.os.Os.process_code(h, mut code) }
+    let _ = smooth.os.Os.close(h)
+    code == version
+}
+
+/// Writes the new file, and waits until it is on the disk.
+fn put_whole(path: str, b: [u8]) -> bool needs { smooth.os.Os, Swap } {
+    let f = smooth.os.Os.file(smooth.os.wide(path), 0x40000000, 0, 0, 2, 0, 0)
+    if f == smooth.os.NONE { return false }
+    let k: u32 = 0
+    let ok = smooth.os.Os.write(f, b, b.len.to_u32(), mut k, 0) != 0 && k.to_u64() == b.len && Swap.flush(f) != 0
+    let _ = smooth.os.Os.close(f)
+    ok
+}
+
+/// What came of asking, the version it is about, and the one that waits now if there is one.
+fn get(mine: u32, ready: u32) -> (u32, u32, u32) needs { smooth.os.Os, Swap, smooth.pages.Web } {
+    let me = smooth.os.me()
+    if me.is_empty() { return (NO_ANSWER, 0, ready) }
+    let test_page = sample()
+    let (code, b) = if test_page.is_empty() { smooth.pages.page("api.github.com", LATEST, PAGE - 1) } else { from_disk(test_page, PAGE - 1) }
+    // Without a release there is nothing newer.
+    if code == 404 { return (NEWEST, 0, ready) }
+    if code != 200 { return (NO_ANSWER, 0, ready) }
+    let (is, r) = smooth.release.read(b, mine, skipped())
+    if is != LOAD { return (is, r.version, ready) }
+    let fresh = "${me}.new"
+    if ready == r.version && is_there(fresh) { return (READY, r.version, ready) }
+    let (code_2, file) = if test_page.is_empty() { smooth.pages.page("github.com", r.path, r.size + 1) } else { from_disk("${test_page[0..test_page.rfind("\\") ?? 0]}\\bloody-smooth.exe", r.size + 1) }
+    if code_2 != 200 { return (NO_ANSWER, r.version, ready) }
+    if file.len() != r.size || !right(file, r.sum) { return (WRONG, r.version, ready) }
+    let end = if !put_whole(fresh, file) { NO_ROOM } else if says(fresh, r.version) { READY } else { WRONG }
+    if end == READY { return (READY, r.version, r.version) }
+    let _ = smooth.os.Os.file_delete(smooth.os.wide(fresh))
+    (end, r.version, ready)
+}
+fn from_disk(path: str, most: u64) -> (u32, Vec<u8>) needs { smooth.os.Os } {
+    let none: Vec<u8> = []
+    let b = smooth.disk.all_of(path, most) ?? return (0u32, none)
+    (200u32, b)
+}
+/// Whether the bytes have the checksum that GitHub names.
+fn right(b: [u8], sum: [u8]) -> bool {
+    let is = std.crypto.sha256(b)
+    if sum.len != 32 { return false }
+    for i in 0..32 { if is[i] != sum[i] { return false } }
+    true
+}
+
+@c_fn("smooth_update")
+pub fn thread(_x: u64) -> u32 {
+    provide { smooth.os.Os, Swap, std.Unsafe } { provide { smooth.pages.Web } {
+        let (mine, ready) = smooth.os.with<Asked, (u32, u32)>(smooth.os.SWAP, nothing, { mut a => (a.mine, a.ready) })
+        let (is, version, waits) = get(mine, ready)
+        smooth.os.with<Asked, ()>(smooth.os.SWAP, nothing, { mut a => {
+            if version != 0 { a.found = version }
+            a.ready = waits
+            a.answer = is
+            a.asking = false
+        } })
+        let _ = smooth.os.Os.post(smooth.os.Os.window(), smooth.pages.NEWS, 0, 0)
+    } }
+    0
+}
+
+/// Looks for a new version than this one, on a thread. Returns 0 when that is not possible now. In a test, which has a folder
+/// of its own, only a sample is looked at, so that no test ever changes itself.
+@export("sb_update_ask")
+pub fn ask(version: [u8]) -> u32 needs { smooth.os.Os, Swap } {
+    if chosen().is_empty() && !smooth.os.env("BLOODY_SMOOTH_HOME").is_empty() { return 0 }
+    let mine = smooth.release.number(version)
+    if mine == 0 || smooth.os.with<Asked, bool>(smooth.os.SWAP, nothing, { mut a => a.mine = mine; std.mem.replace(mut a.asking, true) }) { return 0 }
+    if smooth.os.start(Swap.thread(), 0) { return 1 }
+    smooth.os.with<Asked, ()>(smooth.os.SWAP, nothing, { mut a => { a.asking = false } })
+    0
+}
+
+/// What came of it, once, and the version it is about.
+@export("sb_update_news")
+pub fn news(mut version: u32) -> u32 needs { smooth.os.Os } {
+    let (came, found) = smooth.os.with<Asked, (u32, u32)>(smooth.os.SWAP, nothing, { mut a => (std.mem.replace(mut a.answer, 0u32), a.found) })
+    version = found
+    came
+}
+
+/// Whether nobody would notice a change now: two minutes without a key or the mouse, and nothing over the whole screen.
+@export("sb_update_quiet")
+pub fn quiet() -> u32 needs { smooth.os.Os, Swap } {
+    let t: [u8; 8] = [8, 0, 0, 0, 0, 0, 0, 0]
+    let own = smooth.os.env("BLOODY_SMOOTH_TEST_IDLE")
+    let least = if own.is_empty() { 120u64 } else { std.num.parse_u64(own) ?? 0 }
+    if Swap.touched(mut t) == 0 || smooth.os.Os.ticks().to_u32().wrapping_sub(std.bytes.load_u32_le(t, 4)).to_u64() < least * 1000 { return 0 }
+    // 1 is nobody there, 5 all as always, 6 a quiet time.
+    let now: i32 = 0
+    if Swap.busy(mut now) >= 0 && (now == 1 || now == 5 || now == 6) { 1 } else { 0 }
+}
+
+// ---- Putting it in place ----
+
+/// For trying the program beside the taskbar: settings of its own, and at first no keys, so that nothing of Windows or of
+/// the installed one is touched. With a folder of its own the program also leaves updates and tray icons alone.
+@export("sb_try")
+pub fn try_out() needs { smooth.os.Os } {
+    let dir = smooth.os.env("LOCALAPPDATA")
+    if dir.is_empty() { return }
+    dir = "${dir}\\Bloody Smooth"
+    let _ = smooth.os.Os.folder_make(smooth.os.wide(dir), 0)
+    dir = "${dir}\\try"
+    let _ = smooth.os.Os.folder_make(smooth.os.wide(dir), 0)
+    let _ = smooth.os.Os.set_env(smooth.os.wide("BLOODY_SMOOTH_HOME"), .Some(smooth.os.wide(dir)))
+    let file = "${dir}\\settings.txt"
+    if !is_there(file) { let _ = smooth.disk.put(file, "win_key=0\nalt_tab=0\nalt_space=0\nwin_v=0\nvolume_keys=0\nwin_e=0\nown_tasks=0\n") }
+}
+
+/// Asks the bar that runs to end, as Quit in the settings does, and waits for that.
+@export("sb_quit")
+pub fn quit_other() needs { smooth.os.Os } {
+    let bar = smooth.os.Os.window_named(smooth.os.wide("BloodySmooth"), .Some(smooth.os.wide("Bloody Smooth bar")))
+    if bar == 0 { return }
+    let _ = smooth.os.Os.post(bar, 0x10, 0, 0)
+    for _ in 0..100 { if smooth.os.Os.is_window(bar) == 0 { return }; smooth.os.Os.sleep(50) }
+}
+
+/// Ends the program with its version as a number. A file that was just loaded is asked this way.
+@export("sb_update_say")
+pub fn say(version: [u8]) needs { Swap } { Swap.end(smooth.release.number(version)) }
+
+/// Starts the copy that makes the change. After that this program has to end.
+@export("sb_update_take")
+pub fn take() -> u32 needs { smooth.os.Os } {
+    let me = smooth.os.me()
+    let found = smooth.os.with<Asked, u32>(smooth.os.SWAP, nothing, { mut a => a.found })
+    if !me.is_empty() && smooth.os.run(me, "\"${me}\" --swap ${smooth.os.Os.pid()} ${found}", false) is .Some { value: _ } { 1 } else { 0 }
+}
+
+/// A program that checks files for viruses may hold them for a moment.
+fn move_it(from: str, to: str) -> bool needs { smooth.os.Os } {
+    for _ in 0..50 { if smooth.os.Os.file_move(smooth.os.wide(from), smooth.os.wide(to), 0) != 0 { return true }; smooth.os.Os.sleep(100) }
+    false
+}
+fn begin(file: str) needs { smooth.os.Os } { let _ = smooth.os.run(file, "\"${file}\"", false) }
+
+/// "PID VERSION": waits for the bar to end, changes the files, and starts the new one.
+@export("sb_update_swap")
+pub fn swap(what: [u8]) needs { smooth.os.Os } {
+    let s = std.text.from_utf8_lossy(what)
+    let me = smooth.os.me()
+    let cut = s.find(" ") ?? return
+    let pid = std.num.parse_u64(s[0..cut]) ?? return
+    let version = std.num.parse_u64(s[cut + 1..s.len()]) ?? return
+    if me.is_empty() { return }
+    let bar = smooth.os.Os.process(0x100000, 0, pid.to_u32())
+    if bar != 0 { let _ = smooth.os.Os.wait(bar, smooth.os.FOREVER); let _ = smooth.os.Os.close(bar) }
+    let fresh = "${me}.new"
+    // A folder window may still run from the file that was put aside the last time.
+    let old = ""
+    for i in 1..10 {
+        old = "${me}.old${i}"
+        if smooth.os.Os.file_delete(smooth.os.wide(old)) != 0 || smooth.os.Os.error() == 2 { break }
+    }
+    if !is_there(fresh) || !move_it(me, old) { begin(me); return }
+    if !move_it(fresh, me) { let _ = move_it(old, me); begin(me); return }
+    let name = "Local\\Bloody Smooth up ${smooth.os.Os.pid()}"
+    let up = smooth.os.Os.event(0, 1, 0, .Some(smooth.os.wide(name)))
+    let _ = smooth.os.Os.set_env(smooth.os.wide("BLOODY_SMOOTH_UP"), .Some(smooth.os.wide(name)))
+    let (_, proc) = smooth.os.run(me, "\"${me}\"", true) ?? (0u32, 0u64)
+    let _ = smooth.os.Os.set_env(smooth.os.wide("BLOODY_SMOOTH_UP"), .None)
+    // It has to tell that its bar is there, and then still be running a moment later.
+    let both = Vec.filled<u8>(16, 0u8)
+    both.put_u64_le(0, up)
+    both.put_u64_le(8, proc)
+    if proc == 0 || up == 0 || smooth.os.Os.wait_any(2, both, 0, 20000) != 0 || smooth.os.Os.wait(proc, 4000) != 258 {
+        if proc != 0 { let _ = smooth.os.Os.process_end(proc, 1); let _ = smooth.os.Os.wait(proc, 5000) }
+        skip(version.to_u32())
+        for _ in 0..50 { if smooth.os.Os.file_delete(smooth.os.wide(me)) != 0 || smooth.os.Os.error() == 2 { break }; smooth.os.Os.sleep(100) }
+        if move_it(old, me) { begin(me) }
+    }
+    if proc != 0 { let _ = smooth.os.Os.close(proc) }
+    if up != 0 { let _ = smooth.os.Os.close(up) }
+}
+
+/// The bar is there. Returns 1 when it is the first start of a new version.
+@export("sb_update_up")
+pub fn up() -> u32 needs { smooth.os.Os } {
+    let name = smooth.os.env("BLOODY_SMOOTH_UP")
+    if name.is_empty() || name.len() >= 60 { return 0 }
+    // Programs that are started from the bar need not know.
+    let _ = smooth.os.Os.set_env(smooth.os.wide("BLOODY_SMOOTH_UP"), .None)
+    let e = smooth.os.Os.event_open(2, 0, smooth.os.wide(name))
+    if e == 0 { return 0 }
+    let _ = smooth.os.Os.event_set(e)
+    let _ = smooth.os.Os.close(e)
+    1
+}
+
+/// Deletes the files of earlier versions, unless one still runs.
+@export("sb_update_tidy")
+pub fn tidy() needs { smooth.os.Os } {
+    let me = smooth.os.me()
+    if me.is_empty() { return }
+    for i in 1..10 { let _ = smooth.os.Os.file_delete(smooth.os.wide("${me}.old${i}")) }
+}

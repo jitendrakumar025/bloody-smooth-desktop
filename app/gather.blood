@@ -1,21 +1,70 @@
 /// What Start and the search find: installed apps, games of Steam, files opened lately, and the names of the user's own files.
-/// `native/start.c` calls `work` on a thread of its own.
+/// That is looked up on a thread of its own, which ends by itself.
 namespace smooth.gather
 
 extern service Gather {
-    /// Folders, a line for each: first the one with links to the files opened lately, then those with the user's own files.
-    fn folders(mut out: [u8]) -> u64 = "sb_gather_folders";
-    /// The file that a link leads to.
-    fn target(link: [u8], mut out: [u8]) -> u64 = "sb_gather_target";
-    /// All apps that Windows lists, a line for each with what starts it and its name.
-    fn apps(mut out: [u8]) -> u64 = "sb_gather_apps";
-    /// Bytes that order names as Windows orders files.
-    fn order(name: [u8], mut out: [u8]) -> u64 = "sb_gather_order";
-    fn tell(lines: [u8]) = "sb_gather_tell";
-    /// Whether the user's own files are asked for, and none of them are known yet.
-    fn wanted() -> u32 = "sb_gather_wanted";
-    /// Keeps names of files. Returns 0 when nobody wants them any more.
-    fn keep(names: [u8]) -> u32 = "sb_gather_keep";
+    fn folder_item(@ptr id: [u8], flags: u32, token: u64, @ptr kind: [u8], mut out: u64) -> i32 = "SHGetKnownFolderItem";
+    /// Bytes that order names as Windows orders files, so that 2 comes before 10.
+    fn order(locale: u64, how: u32, @ptr name: [u16], n: i32, @ptr mut out: [u8], room: i32, a: u64, b: u64, c: i64) -> i32 = "LCMapStringEx";
+    @c_symbol("smooth_gather")
+    fn thread() -> std.ffi.CFn<fn(u64) -> u32>;
+}
+
+/// `WM_APP` + 4: there is news for Start.
+const NEWS: u32 = 0x8004
+
+// ---- What is known, and what the bar asks of it ----
+
+/// Lines of kind, key and name until the bar fetches them, and the names of the user's own files if they are wanted.
+/// The names are many, so they are kept apart from the rest.
+struct Known { news: str = "", wants: bool = false, busy: bool = false }
+fn nothing() -> Known { Known {} }
+impl smooth.os.Kept for Known {
+    fn store(x: Known, mut to: smooth.os.Out) { to.text(x.news); to.num(if x.wants { 1 } else { 0 }); to.num(if x.busy { 1 } else { 0 }) }
+    fn fetch(mut from: smooth.os.In) -> Known { Known { news: from.text(), wants: from.num() != 0, busy: from.num() != 0 } }
+}
+struct Files { names: Vec<u8> = [] }
+fn no_files() -> Files { Files {} }
+impl smooth.os.Kept for Files {
+    fn store(x: Files, mut to: smooth.os.Out) { to.bytes(x.names) }
+    fn fetch(mut from: smooth.os.In) -> Files { Files { names: from.bytes() } }
+}
+
+fn forget_files() needs { smooth.os.Os } {
+    smooth.os.with<Known, ()>(smooth.os.GATHER, nothing, { mut k => { k.wants = false } })
+    if smooth.os.begun(smooth.os.FILES) { smooth.os.with<Files, ()>(smooth.os.FILES, no_files, { mut f => { f.names = [] } }) }
+}
+fn wanted() -> bool needs { smooth.os.Os } { smooth.os.with<Known, bool>(smooth.os.GATHER, nothing, { mut k => k.wants }) }
+@export("sb_files_forget")
+pub fn files_forget() needs { smooth.os.Os } { forget_files() }
+
+@export("sb_find_files")
+pub fn find_files(words: [u8], mut out: [u8]) -> u64 needs { smooth.os.Os } {
+    smooth.system.give_lines(smooth.os.with<Files, std.bytes.Bytes>(smooth.os.FILES, no_files, { mut f => seek(f.names, words) }).view_of(), mut out)
+}
+
+/// Looks for apps and recent files, and with `files` for the user's own files too. News comes as an event.
+@export("sb_gather")
+pub fn gather(files: u32) needs { smooth.os.Os, Gather } {
+    if files == 0 { forget_files() }
+    let busy = smooth.os.with<Known, bool>(smooth.os.GATHER, nothing, { mut k => if files != 0 { k.wants = true }; std.mem.replace(mut k.busy, true) })
+    if !busy && !smooth.os.start(Gather.thread(), 0) { smooth.os.with<Known, ()>(smooth.os.GATHER, nothing, { mut k => { k.busy = false } }) }
+}
+@export("sb_gathered")
+pub fn gathered(mut out: [u8]) -> u64 needs { smooth.os.Os } {
+    let s = smooth.os.with<Known, str>(smooth.os.GATHER, nothing, { mut k => std.mem.replace(mut k.news, "") })
+    if s.len() > out.len { 0 } else { smooth.system.give(s, mut out) }
+}
+
+@c_fn("smooth_gather")
+pub fn thread(_x: u64) -> u32 {
+    provide { smooth.os.Os, Gather, std.Unsafe } { provide { smooth.os.Com } {
+        let _ = smooth.os.Os.com_begin(0, 6)
+        work()
+        smooth.os.Os.com_end()
+        smooth.os.with<Known, ()>(smooth.os.GATHER, nothing, { mut k => { k.busy = false } })
+    } }
+    0
 }
 
 // ---- Apps ----
@@ -24,8 +73,8 @@ struct App { key: str, name: str, order: Vec<u8> }
 
 fn new_app(move key: str, move name: str) -> App needs { Gather } {
     let buf = Vec.filled<u8>(1500, 0u8)
-    let n = Gather.order(name, mut buf.items.slice_mut(0, 1500))
-    buf.truncate(std.num.min(n, 1500))
+    let n = Gather.order(0, 0x418, smooth.os.wide(name), -1, mut buf.slice_mut(0, 1500), 1500, 0, 0, 0)
+    buf.truncate(std.num.max(n, 0).to_u64())
     App { key: key, name: name, order: buf }
 }
 
@@ -34,35 +83,47 @@ fn compare(a: [u8], b: [u8]) -> std.Ordering {
     if i < a.len && i < b.len { if a[i] < b[i] { .Less } else { .Greater } } else if a.len < b.len { .Less } else if a.len > b.len { .Greater } else { .Equal }
 }
 
-fn windows_apps() -> Vec<App> needs { Gather } {
+/// All apps that Windows lists.
+fn windows_apps() -> Vec<App> needs { smooth.os.Os, smooth.os.Com, Gather } {
     let out: Vec<App> = []
-    let room: u64 = 262144
-    let buf = Vec.filled<u8>(room, 0u8)
-    let n = Gather.apps(mut buf.items.slice_mut(0, room))
-    for l in std.text.from_utf8_lossy(buf.view_of()[0..std.num.min(n, room)]).lines() {
-        let cut = l.find("\t") ?? continue
-        let id = l[0..cut].clone()
-        out.push(new_app(if id == "Microsoft.Windows.Explorer" { "explorer" } else { "shell:AppsFolder\\${id}" }, l[cut + 1..l.len()].clone()))
+    let folder: u64 = 0
+    if Gather.folder_item(smooth.os.guid("1e87508d-89c2-42f0-8a7e-645a0f50ca58"), 0, 0, smooth.os.guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), mut folder) < 0 { return out }
+    let how = smooth.os.guid("94f60519-2850-4924-aa5a-d15e84868039")
+    let kind = smooth.os.guid("70629033-e363-4a28-a567-0db78006e6d7")
+    let slot = Vec.filled<u8>(8, 0u8)
+    if smooth.os.com4(folder, 3, 0, smooth.os.at(mut how), smooth.os.at(mut kind), smooth.os.at(mut slot)) >= 0 {
+        let all = std.bytes.load_u64_le(slot, 0)
+        while smooth.os.com3(all, 3, 1, smooth.os.at(mut slot), 0) == 0 {
+            let it = std.bytes.load_u64_le(slot, 0)
+            let name = smooth.os.name_in(it, 0)
+            let id = smooth.os.name_in(it, 0x80018001)
+            if !name.is_empty() && !id.is_empty() { out.push(new_app(if id == "Microsoft.Windows.Explorer" { "explorer" } else { "shell:AppsFolder\\${id}" }, smooth.os.flat(name))) }
+            smooth.os.release(it)
+        }
+        smooth.os.release(all)
     }
+    smooth.os.keep(how)
+    smooth.os.keep(kind)
+    smooth.os.release(folder)
     out
 }
 
 // ---- Steam ----
 
 /// Where Steam is. A test has a folder of its own.
-fn steam_folder() -> str needs { smooth.system.System } {
+fn steam_folder() -> str needs { smooth.os.Os } {
     let own = smooth.system.env("BLOODY_SMOOTH_TEST_STEAM")
     if own.is_empty() { (smooth.system.text("Software\\Valve\\Steam", "SteamPath") ?? "").replace("/", "\\") } else { own }
 }
 
-fn small_file(path: str) -> str needs { smooth.disk.Disk } {
-    let f = smooth.disk.Disk.open(path, smooth.disk.READ_BUSY)
+fn small_file(path: str) -> str needs { smooth.os.Os } {
+    let f = smooth.disk.open(path, smooth.disk.READ_BUSY)
     if f == 0 { return "" }
-    let n = smooth.disk.Disk.size(f)
+    let n = smooth.disk.size(f)
     if n > 1048575 { n = 0 }
     let buf = Vec.filled<u8>(n, 0u8)
-    let got = smooth.disk.Disk.read(f, 0, mut buf.items.slice_mut(0, n))
-    smooth.disk.Disk.close(f, 1, 0)
+    let got = smooth.disk.read(f, 0, mut buf.items.slice_mut(0, n))
+    smooth.disk.close(f, 1, 0)
     if got < 0 { "" } else { std.text.from_utf8_lossy(buf.view_of()[0..got.to_u64()]) }
 }
 
@@ -94,7 +155,7 @@ fn game(s: str) -> Option<(str, str)> {
 }
 
 /// The folders with games.
-fn libraries(dir: str) -> Vec<str> needs { smooth.disk.Disk } {
+fn libraries(dir: str) -> Vec<str> needs { smooth.os.Os } {
     let out: Vec<str> = []
     let own = false
     let s = small_file("${dir}\\steamapps\\libraryfolders.vdf")
@@ -110,7 +171,7 @@ fn libraries(dir: str) -> Vec<str> needs { smooth.disk.Disk } {
 }
 
 /// Adds the games that are installed. Those that Windows lists too are left out.
-fn add_games(mut apps: Vec<App>) needs { smooth.system.System, smooth.disk.Disk, Gather } {
+fn add_games(mut apps: Vec<App>) needs { smooth.os.Os, Gather } {
     let dir = steam_folder()
     if dir.is_empty() { return }
     let games: Vec<App> = []
@@ -127,7 +188,7 @@ fn add_games(mut apps: Vec<App>) needs { smooth.system.System, smooth.disk.Disk,
 }
 
 /// The file with the icon of a game: the one Windows has for uninstalling it, or the small picture that Steam keeps.
-fn steam_icon(app: str) -> str needs { smooth.system.System, smooth.disk.Disk } {
+fn steam_icon(app: str) -> str needs { smooth.os.Os } {
     let id = app[(app.rfind("/") ?? return "") + 1..app.len()].clone()
     if id.len() > 19 { return "" }
     if smooth.system.text_of_all("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Steam App ${id}", "DisplayIcon") is .Some { value: path } {
@@ -142,28 +203,32 @@ fn steam_icon(app: str) -> str needs { smooth.system.System, smooth.disk.Disk } 
     for (_, name) in smooth.disk.things("${cache}\\${id}") { if name.len() == 44 && name.ends_with(".jpg") { return "${cache}\\${id}\\${name}" } }
     "${dir}\\steam.exe"
 }
-@export("sb_steam_icon")
-pub fn steam_icon_of(app: [u8], mut out: [u8]) -> u64 needs { smooth.system.System, smooth.disk.Disk } { smooth.system.give(steam_icon(std.text.from_utf8_lossy(app)), mut out) }
+/// For the icons of windows. There is room for 1024 letters.
+@export("steam_icon")
+pub fn steam_icon_to(app: u64, out: u64) -> bool needs { smooth.os.Os } {
+    let u = smooth.os.wide(steam_icon(smooth.os.text_at(app)))
+    if u.len() < 2 || u.len() > 1024 { return false }
+    smooth.os.Os.copy_to(out, u, u.len() * 2)
+    true
+}
 
 // ---- Files opened lately ----
 
 const LAST: u64 = 40
 const SHOWN: u32 = 6
 
-fn add_recent(mut out: str, dir: str) needs { smooth.disk.Disk, Gather } {
+fn add_recent(mut out: str, dir: str) needs { smooth.os.Os, smooth.os.Com } {
     let links: Vec<(u64, str)> = []
     for (t, name) in smooth.disk.things(dir) { if name.len() > 4 && smooth.system.same(name[name.len() - 4..name.len()].clone(), ".lnk") { links.push((t.time, name.clone())) } }
     links.sort_by({ a, b => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { .Equal } })
     links.truncate(LAST)
-    let buf = Vec.filled<u8>(1000, 0u8)
     let about: [u64; 4] = [0, 0, 0, 0]
     let shown: u32 = 0
     for (_, name) in links {
         if shown == SHOWN { return }
-        let n = Gather.target("${dir}\\${name}", mut buf.items.slice_mut(0, 1000))
-        if n < 4 || n > 1000 { continue }
-        let to = std.text.from_utf8_lossy(buf.view_of()[0..n])
-        if to.byte(1) != ':' || smooth.disk.Disk.about(to, mut about) == 0 || about[0] & smooth.disk.FOLDER.to_u64() != 0 || !to.contains("\\") { continue }
+        let to = smooth.os.leads_to("${dir}\\${name}")
+        if to.len() < 4 || to.len() > 1000 { continue }
+        if to.byte(1) != ':' || smooth.disk.about(to, mut about) == 0 || about[0] & smooth.disk.FOLDER.to_u64() != 0 || !to.contains("\\") { continue }
         out.push("r\t${to}\t${smooth.disk.last_part(to)}\n")
         shown += 1
     }
@@ -176,23 +241,37 @@ fn add_recent(mut out: str, dir: str) needs { smooth.disk.Disk, Gather } {
 const MOST: u32 = 40000
 const DEEP: u32 = 8
 
-fn walk(dir: str, deep: u32, mut left: u32) -> bool needs { smooth.disk.Disk, Gather } {
+/// Names that were found but not kept yet, and since when.
+struct Row { b: std.bytes.Bytes, since: u64 }
+
+/// Keeps the names now and then, because the whole row is written anew each time. Returns whether anybody still wants them.
+fn put(mut row: Row, now: u64) -> bool needs { smooth.os.Os } {
+    if row.b.len() > 0 && wanted() { smooth.os.with<Files, ()>(smooth.os.FILES, no_files, { mut f => { f.names.push_bytes(row.b.view_of()) } }) }
+    row.b.clear()
+    row.since = now
+    if wanted() { return true }
+    forget_files()
+    false
+}
+
+fn walk(dir: str, deep: u32, mut left: u32, mut all: Row) -> bool needs { smooth.os.Os } {
     if dir.len() > 900 || left == 0 { return true }
-    let row = std.bytes.Bytes.new()
     let deeper: Vec<str> = []
-    row.push_byte(1)
-    row.push_str(dir)
-    row.push_byte(0)
+    all.b.push_byte(1)
+    all.b.push_str(dir)
+    all.b.push_byte(0)
     for (t, name) in smooth.disk.things(dir) {
         if left == 0 { break }
         if name.starts_with(".") || t.attributes & (smooth.disk.HIDDEN | smooth.disk.SYSTEM | smooth.disk.LINK) != 0 { continue }
-        row.push_str(name)
-        row.push_byte(0)
+        all.b.push_str(name)
+        all.b.push_byte(0)
         left -= 1
         if smooth.disk.is_dir(t) && deep > 0 && !smooth.system.same(name, "node_modules") { deeper.push(name.clone()) }
     }
-    if Gather.keep(row.view_of()) == 0 { return false }
-    for name in deeper { if !walk(smooth.disk.join(dir, name), deep - 1, mut left) { return false } }
+    // Nobody may want them any more.
+    let now = smooth.os.Os.ticks()
+    if if now - all.since > 200 { !put(mut all, now) } else { !wanted() } { return false }
+    for name in deeper { if !walk(smooth.disk.join(dir, name), deep - 1, mut left, mut all) { return false } }
     true
 }
 
@@ -219,20 +298,19 @@ fn fits(name: [u8], words: Vec<std.bytes.Bytes>) -> u32 {
     score
 }
 
-@export("sb_files_seek")
-pub fn seek_in(row: [u8], query: [u8], mut to: [u8]) -> u64 { seek(row, query, mut to) }
 
 /// The files whose names hold all the words, the best six first: path and name in each line.
-fn seek(row: [u8], query: [u8], mut to: [u8]) -> u64 {
+fn seek(row: [u8], query: [u8]) -> std.bytes.Bytes {
     let words: Vec<std.bytes.Bytes> = []
-    if query.len > 250 { return 0 }
+    let out = std.bytes.Bytes.new()
+    if query.len > 250 { return out }
     for w in std.text.from_utf8_lossy(query).split(" ") {
         if w.is_empty() || words.len() == 8 { continue }
         let b = std.bytes.Bytes.new()
         small(mut b, std.bytes.of_str(w))
         words.push(b)
     }
-    if words.is_empty() { return 0 }
+    if words.is_empty() { return out }
     // Score, and where the folder and the name begin.
     let best: Vec<(u32, u64, u64)> = []
     let name = std.bytes.Bytes.new()
@@ -250,7 +328,6 @@ fn seek(row: [u8], query: [u8], mut to: [u8]) -> u64 {
         }
         at = end + 1
     }
-    let out = std.bytes.Bytes.new()
     for (_, d, n) in best {
         let folder = row[d..row.find_byte(d, row.len, 0)]
         let file = row[n..row.find_byte(n, row.len, 0)]
@@ -261,23 +338,26 @@ fn seek(row: [u8], query: [u8], mut to: [u8]) -> u64 {
         out.push_bytes(file)
         out.push_byte('\n')
     }
-    smooth.system.give_lines(out.view_of(), mut to)
+    out
 }
 
+/// The user's own folders: the desktop, documents, downloads, pictures, music and videos.
+const OWN: [str; 6] = ["b4bfcc3a-db2c-424c-b029-7fe99a87c641", "fdd39ad0-238f-46af-adb4-6c85480369c7", "374de290-123f-4565-9164-39c4925e467b", "33e28130-4e1e-4676-835a-98395c3bc3bb", "4bd8d571-6d19-48d3-be97-422220080e43", "18989b1d-99b5-455b-841c-ab7c74e4ddfc"]
+
 /// Looks for apps and files opened lately, tells them, and then for the user's own files if they are asked for.
-@export("sb_gather_work")
-pub fn work() needs { smooth.system.System, smooth.disk.Disk, Gather } {
-    let buf = Vec.filled<u8>(12000, 0u8)
-    let n = Gather.folders(mut buf.items.slice_mut(0, 12000))
-    let folders = std.text.from_utf8_lossy(buf.view_of()[0..n]).split("\n")
+fn work() needs { smooth.os.Os, smooth.os.Com, Gather } {
     let out = ""
-    if !folders[0].is_empty() { add_recent(mut out, folders[0]) }
+    let links = smooth.os.known("ae50c081-ebd2-438a-8655-8a092e34987a")
+    if !links.is_empty() { add_recent(mut out, links) }
     let apps = windows_apps()
     add_games(mut apps)
     apps.sort_by({ a, b => compare(a.order, b.order) })
     for a in apps { out.push("a\t${a.key}\t${a.name}\n") }
-    Gather.tell(out)
-    if Gather.wanted() == 0 { return }
+    smooth.os.with<Known, ()>(smooth.os.GATHER, nothing, { mut k => { k.news = out.clone() } })
+    let _ = smooth.os.Os.post(smooth.os.Os.window(), NEWS, 0, 0)
+    if !wanted() || !smooth.os.with<Files, bool>(smooth.os.FILES, no_files, { mut f => f.names.is_empty() }) { return }
     let left = MOST
-    for i in 1..folders.len() { if !folders[i].is_empty() && !walk(folders[i], DEEP, mut left) { return } }
+    let all = Row { b: std.bytes.Bytes.new(), since: smooth.os.Os.ticks() }
+    for id in OWN { let dir = smooth.os.known(id); if !dir.is_empty() && !walk(dir, DEEP, mut left, mut all) { return } }
+    let _ = put(mut all, 0)
 }

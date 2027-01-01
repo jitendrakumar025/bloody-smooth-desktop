@@ -195,7 +195,7 @@ fn many_close(mut s: State) needs { smooth.Layer } {
     all_of()
 }
 
-fn many_run(mut s: State) needs { smooth.Layer, smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
+fn many_run(mut s: State) needs { smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
     if !s.many.wrong.is_empty() { return }
     if many_count(s.many) == 0 { many_close(mut s); return }
     let all = many_order(s.many)
@@ -208,7 +208,7 @@ fn many_run(mut s: State) needs { smooth.Layer, smooth.Files, smooth.disk.Disk, 
 }
 
 /// The text field tells: 0 given up, 1 entered, 2 different, 3 the focus is gone, 4 on to the next field, 5 to the one before.
-fn many_typed(mut s: State, how: i32) needs { smooth.Layer, smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
+fn many_typed(mut s: State, how: i32) needs { smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
     if how == 0 { many_close(mut s); return }
     let text = typed()
     let i = s.many.field
@@ -219,7 +219,7 @@ fn many_typed(mut s: State, how: i32) needs { smooth.Layer, smooth.Files, smooth
     else if how == 5 { many_type(mut s, (i + 2) % 3) }
 }
 
-fn many_click(mut s: State, x: i32, y: i32, how: i32) needs { smooth.Layer, smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
+fn many_click(mut s: State, x: i32, y: i32, how: i32) needs { smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
     if how & smooth.RIGHT != 0 { return }
     if s.typing == .Many { many_typed(mut s, 3) }
     match many_hit(s, x, y) {
@@ -231,7 +231,7 @@ fn many_click(mut s: State, x: i32, y: i32, how: i32) needs { smooth.Layer, smoo
 }
 
 /// Keys that come while no field has the keyboard, for example after another program was used.
-fn many_key(mut s: State, code: i32) needs { smooth.Layer, smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
+fn many_key(mut s: State, code: i32) needs { smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
     if code == 27 { many_close(mut s) } else if code == 13 { many_run(mut s) } else { let i = s.many.field; many_type(mut s, i) }
 }
 

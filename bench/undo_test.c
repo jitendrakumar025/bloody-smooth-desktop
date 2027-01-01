@@ -2,7 +2,6 @@
 // Blood: bin
 // With: bin.c
 #include "../app/native/files.c"
-void program_name(const wchar_t *path, wchar_t *out, int cap) { (void)path; (void)cap; *out = 0; }
 static HANDLE done;
 HWND layer_job(void) { return NULL; }
 void layer_job_done(HWND h) { (void)h; SetEvent(done); }

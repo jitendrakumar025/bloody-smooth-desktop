@@ -1,0 +1,17 @@
+namespace smooth.apps
+
+test "only a window that reaches into the bar is in its way" {
+    let bar: [i32; 4] = [0, 1000, 1920, 1048]
+    assert meet(bar, [0, 0, 1920, 1001]) && !meet(bar, [0, 0, 1920, 1000]) && meet(bar, [100, 900, 200, 1080])
+    // Another screen to the left has numbers below 0.
+    assert !meet(bar, [-1920, 0, 0, 1080]) && meet(bar, [-1920, 0, 1, 1080])
+}
+test "a lively colour is found, and grey has none" {
+    let grey = Vec.filled<u8>(400, 90u8)
+    assert lively(grey) == 0
+    let blue: Vec<u8> = []
+    for _ in 0..50 { for c in [220u8, 90, 30, 255] { blue.push(c) } }
+    let c = lively(blue)
+    assert c != 0 && (c & 255) > (c >> 16 & 255)
+    assert lively(blue[0..3]) == 0
+}

@@ -1,0 +1,227 @@
+/// Programs that start with Windows, and services, for the task manager.
+namespace smooth.starts
+
+// ---- Programs that start with Windows ----
+
+const RUN: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+const APPROVED: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\"
+const PACKAGES: str = "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\SystemAppData"
+
+/// Where such a program can stand: in a key of the registry, or as a file in a folder. `approved` is where Windows notes that one is off.
+struct Place { id: str, root: u64, approved: str, view: u32 = 0, folder: str = "" }
+fn places() -> Vec<Place> {
+    [
+        Place { id: "u", root: smooth.os.USER, approved: "Run" }
+        Place { id: "m", root: smooth.os.MACHINE, approved: "Run", view: 0x100 }
+        Place { id: "w", root: smooth.os.MACHINE, approved: "Run32", view: 0x200 }
+        Place { id: "f", root: smooth.os.USER, approved: "StartupFolder", folder: "b97d20bb-f46a-4c97-ba10-5e3608430854" }
+        Place { id: "c", root: smooth.os.MACHINE, approved: "StartupFolder", folder: "82a5ea35-d9cd-47c5-9629-e15d2f714e6e" }
+    ]
+}
+
+fn is_on(p: Place, name: str) -> bool needs { smooth.os.Os } {
+    // Bytes, in the part of the registry for 64 bits.
+    let b = smooth.os.reg_bytes(p.root, "${APPROVED}${p.approved}", name, 0x00010008) ?? return true
+    b.is_empty() || b[0] & 1 == 0
+}
+
+/// The program file in a command line. Without quotes it may have spaces, so the first part that is a file counts.
+fn file_of(command: str) -> str needs { smooth.os.Os } {
+    let b = smooth.os.room(1024)
+    let n = smooth.os.Os.expand(smooth.os.wide(command), mut b.items.slice_mut(0, 1024), 1024)
+    if n == 0 || n > 1024 { return "" }
+    let s = smooth.os.upto_end(b)
+    if s.starts_with("\"") { let rest = s[1..s.len()].clone(); return rest[0..rest.find("\"") ?? rest.len()].clone() }
+    for i in 0..s.len() {
+        if s.byte(i) != ' ' { continue }
+        let part = s[0..i].clone()
+        if part.contains(".") && smooth.os.Os.attributes(smooth.os.wide(part)) != 0xFFFFFFFF { return part }
+    }
+    s
+}
+
+fn line(mut out: str, p: Place, name: str, file: str) needs { smooth.os.Os } {
+    let about = smooth.os.told_by(file, "FileDescription")
+    if about.is_empty() || about.starts_with(" ") { about = smooth.os.flat(name) }
+    out.push("${p.id}\t${smooth.os.flat(name)}\t${if is_on(p, name) { "1" } else { "0" }}\t${about}\t${smooth.os.told_by(file, "CompanyName")}\t${smooth.os.flat(file)}\n")
+}
+
+fn of_key(mut out: str, p: Place) needs { smooth.os.Os } {
+    let key: u64 = 0
+    if smooth.os.Os.reg_open(p.root, smooth.os.wide(RUN), 0, smooth.os.READ | p.view, mut key) != 0 { return }
+    let i: u32 = 0
+    loop {
+        let name = smooth.os.room(300)
+        let data = Vec.filled<u8>(2048, 0u8)
+        let n: u32 = 300
+        let size: u32 = 2048
+        let kind: u32 = 0
+        let e = smooth.os.Os.reg_value(key, i, mut name.items.slice_mut(0, 300), mut n, 0, mut kind, mut data.items.slice_mut(0, 2048), mut size)
+        i += 1
+        if e == 234 { continue }
+        if e != 0 { break }
+        if n > 0 && (kind == 1 || kind == 2) { line(mut out, p, smooth.os.first(name, n), file_of(smooth.os.text_in(data, 0, (size / 2).to_u64()))) }
+    }
+    let _ = smooth.os.Os.reg_close(key)
+}
+
+fn of_folder(mut out: str, p: Place) needs { smooth.os.Os } {
+    let at: u64 = 0
+    if smooth.os.Os.known_folder(smooth.os.guid(p.folder), 0, 0, mut at) != 0 { return }
+    let dir = smooth.os.text_taken(at)
+    for (t, name) in smooth.disk.things(dir) {
+        if t.attributes & (smooth.disk.FOLDER | smooth.disk.HIDDEN) == 0 && !smooth.system.same(name, "desktop.ini") { line(mut out, p, name, "${dir}\\${name}") }
+    }
+}
+
+/// Apps from the Store: each has a key, and in it one for each thing that it may start.
+fn of_store(mut out: str) needs { smooth.os.Os } {
+    let all: u64 = 0
+    if smooth.os.Os.reg_open(smooth.os.USER, smooth.os.wide(PACKAGES), 0, smooth.os.READ, mut all) != 0 { return }
+    for package in smooth.os.reg_names(all) {
+        let key: u64 = 0
+        if smooth.os.Os.reg_open(all, smooth.os.wide(package), 0, smooth.os.READ, mut key) != 0 { continue }
+        for task in smooth.os.reg_names(key) {
+            let state = smooth.os.reg_number(key, task, "State") ?? continue
+            if state > 4 { continue }
+            // "Maker.Name_8wekyb3d8bbwe": the name is what stands before the line, without the maker.
+            let whole = package[0..package.rfind("_") ?? package.len()].clone()
+            let dot = whole.find(".") ?? whole.len()
+            let name = if dot < whole.len() { whole[dot + 1..whole.len()].clone() } else { whole }
+            out.push("x\t${package}\\${task}\t${if state == 2 || state == 4 { "1" } else { "0" }}\t${name}\t\t\n")
+        }
+        let _ = smooth.os.Os.reg_close(key)
+    }
+    let _ = smooth.os.Os.reg_close(all)
+}
+
+/// Lines of place, name, whether it starts, description, maker and file. The place x is an app from the Store.
+@export("sb_startup")
+pub fn startup(mut to: [u8]) -> u64 needs { smooth.os.Os } {
+    let out = ""
+    for p in places() { if p.folder.is_empty() { of_key(mut out, p) } else { of_folder(mut out, p) } }
+    of_store(mut out)
+    smooth.system.give_lines(out, mut to)
+}
+
+/// Names go into a command line, so those with anything unusual are refused there.
+fn plain(s: str) -> bool {
+    for i in 0..s.len() { let c = s.byte(i); if c < 32 || c == '"' || c == '%' || c == '^' || c == '&' || c == '|' || c == '<' || c == '>' || c == '\\' { return false } }
+    true
+}
+/// Runs a tool of Windows as administrator. Returns 2 when it is on its way, 1 when the person said no.
+fn as_admin(tool: str, how: str) -> u32 needs { smooth.os.Os } { if smooth.os.run_as_admin("${smooth.os.system_folder()}\\${tool}", how) { 2 } else { 1 } }
+
+/// "place name" is turned on or off. Returns 0 when it is done, 1 when not, 2 when it goes on as administrator.
+@export("sb_startup_set")
+pub fn startup_set(what: [u8], on: u32) -> u32 needs { smooth.os.Os } {
+    let s = std.text.from_utf8_lossy(what)
+    if s.len() < 3 || s.len() > 1700 { return 1 }
+    let id = s[0..1].clone()
+    let name = s[2..s.len()].clone()
+    if id == "x" {
+        let state: Vec<u8> = [if on != 0 { 2 } else { 1 }, 0, 0, 0]
+        return if smooth.os.Os.reg_set(smooth.os.USER, smooth.os.wide("${PACKAGES}\\${name}"), .Some(smooth.os.wide("State")), 4, state, 4) == 0 { 0 } else { 1 }
+    }
+    let all = places()
+    let i = all.find_index({ p => p.id == id }) ?? return 1
+    // Windows' own form: 2 or 3, and the time when it was turned off.
+    let data = Vec.filled<u8>(12, 0u8)
+    data[0] = if on != 0 { 2 } else { 3 }
+    if on == 0 { let now: u64 = 0; smooth.os.Os.now(mut now); data.put_u64_le(4, now) }
+    let path = "${APPROVED}${all[i].approved}"
+    let key: u64 = 0
+    let e = smooth.os.Os.reg_create(all[i].root, smooth.os.wide(path), 0, 0, 0, 0x102, 0, mut key, 0)
+    if e == 0 {
+        e = smooth.os.Os.reg_set_in(key, smooth.os.wide(name), 0, 3, data, 12)
+        let _ = smooth.os.Os.reg_close(key)
+        return if e == 0 { 0 } else { 1 }
+    }
+    if e != 5 || !plain(name) { return 1 }
+    as_admin("reg.exe", "add \"HKLM\\${path}\" /v \"${name}\" /t REG_BINARY /d ${std.enc.hex_str(data)} /f /reg:64")
+}
+
+// ---- Services ----
+
+extern service Services {
+    fn manager(computer: u64, database: u64, rights: u32) -> u64 = "OpenSCManagerW";
+    fn all(m: u64, level: i32, kind: u32, state: u32, @ptr mut out: [u8], n: u32, mut need: u32, mut count: u32, mut from: u32, group: u64) -> i32 = "EnumServicesStatusExW";
+    fn open(m: u64, @ptr name: [u16], rights: u32) -> u64 = "OpenServiceW";
+    fn about(h: u64, @ptr mut out: [u8], n: u32, mut need: u32) -> i32 = "QueryServiceConfigW";
+    fn begin(h: u64, n: u32, words: u64) -> i32 = "StartServiceW";
+    fn tell(h: u64, what: u32, @ptr mut now: [u8]) -> i32 = "ControlService";
+    fn close(h: u64) -> i32 = "CloseServiceHandle";
+}
+
+const PIECE: u64 = 262144
+
+/// How services start, which takes a call for each, so it is only asked once.
+struct Known { how: Map<str, u32> }
+fn nothing() -> Known { Known { how: Map.new() } }
+impl smooth.os.Kept for Known {
+    fn store(x: Known, mut to: smooth.os.Out) { to.num(x.how.len()); for i in 0..x.how.len() { to.text(x.how.keys_view()[i]); to.num(x.how.values_view()[i].to_u64()) } }
+    fn fetch(mut from: smooth.os.In) -> Known {
+        let x = Known { how: Map.new() }
+        for _ in 0..from.num() { let k = from.text(); x.how.insert(k, from.num().to_u32()) }
+        x
+    }
+}
+
+fn how_it_starts(m: u64, name: str) -> u32 needs { smooth.os.Os, Services } {
+    let h = Services.open(m, smooth.os.wide(name), 1)
+    if h == 0 { return 9 }
+    let b = Vec.filled<u8>(8192, 0u8)
+    let need: u32 = 0
+    let ok = Services.about(h, mut b.items.slice_mut(0, 8192), 8192, mut need) != 0
+    let _ = Services.close(h)
+    if ok { std.bytes.load_u32_le(b, 4) } else { 9 }
+}
+
+/// Lines of name, shown name, whether it runs (1) or changes (2), process, and how it starts.
+@export("sb_services")
+pub fn services(mut to: [u8]) -> u64 needs { smooth.os.Os, Services } {
+    let m = Services.manager(0, 0, 5)
+    if m == 0 { return 0 }
+    let known = smooth.os.with<Known, Map<str, u32>>(smooth.os.SERVICES, nothing, { mut k => std.mem.replace(mut k.how, Map.new()) })
+    let out = ""
+    let from: u32 = 0
+    loop {
+        let b = Vec.filled<u8>(PIECE, 0u8)
+        let need: u32 = 0
+        let count: u32 = 0
+        let done = Services.all(m, 0, 0x30, 3, mut b.items.slice_mut(0, PIECE), PIECE.to_u32(), mut need, mut count, mut from, 0) != 0
+        let more = !done && smooth.os.Os.error() == 234 && count > 0
+        if !done && !more { break }
+        for i in 0..count.to_u64() {
+            let at = i * 56
+            let name = smooth.os.text_at(std.bytes.load_u64_le(b, at))
+            let how = known.get_cloned(name) ?? 99
+            if how == 99 { how = how_it_starts(m, name); known.insert(name.clone(), how) }
+            let state = std.bytes.load_u32_le(b, at + 20)
+            let word = if how == 2 { smooth.t("Automatic") } else if how == 3 { smooth.t("Manual") } else if how == 4 { smooth.t("Disabled") } else { "" }
+            out.push("${name}\t${smooth.os.flat(smooth.os.text_at(std.bytes.load_u64_le(b, at + 8)))}\t${if state == 4 { "1" } else if state == 1 { "0" } else { "2" }}\t${std.bytes.load_u32_le(b, at + 44)}\t${word}\n")
+        }
+        smooth.os.keep(b)
+        if done { break }
+    }
+    let _ = Services.close(m)
+    smooth.os.with<Known, ()>(smooth.os.SERVICES, nothing, { mut k => { std.mem.swap(mut k.how, mut known) } })
+    smooth.system.give_lines(out, mut to)
+}
+
+/// Starts (1) or stops (0) a service. Returns 0 when Windows does it, 1 when not, 2 when it goes on as administrator.
+@export("sb_service_do")
+pub fn service_do(what: [u8], start: u32) -> u32 needs { smooth.os.Os, Services } {
+    if what.len == 0 || what.len >= 300 { return 1 }
+    let name = std.text.from_utf8_lossy(what)
+    let m = Services.manager(0, 0, 1)
+    let h = if m == 0 { 0 } else { Services.open(m, smooth.os.wide(name), if start != 0 { 0x10 } else { 0x20 }) }
+    let why = if h == 0 { smooth.os.Os.error() } else { 0 }
+    let now: [u8; 28] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let ok = h != 0 && (if start != 0 { Services.begin(h, 0, 0) } else { Services.tell(h, 1, mut now) }) != 0
+    if h != 0 { let _ = Services.close(h) }
+    if m != 0 { let _ = Services.close(m) }
+    if ok { return 0 }
+    if why != 5 || !plain(name) { return 1 }
+    as_admin("sc.exe", "${if start != 0 { "start" } else { "stop" }} \"${name}\"")
+}

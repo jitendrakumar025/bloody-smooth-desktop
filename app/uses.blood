@@ -11,7 +11,7 @@ fn app_name(key: str) -> str {
 }
 
 /// The programs in one key. Those with a file have its path as the name of their key, with # for each backslash.
-fn look(mut out: str, path: str, kind: str, files: bool, booted: u64) needs { smooth.system.System } {
+fn look(mut out: str, path: str, kind: str, files: bool, booted: u64) needs { smooth.os.Os } {
     for key in smooth.system.keys(path) {
         let at = "${path}\\${key}"
         if (smooth.system.number(at, "LastUsedTimeStop") ?? 1) != 0 { continue }
@@ -19,20 +19,46 @@ fn look(mut out: str, path: str, kind: str, files: bool, booted: u64) needs { sm
         if (smooth.system.number(at, "LastUsedTimeStart") ?? 0) < booted { continue }
         if !files { out.push("${kind}\t${app_name(key)}\n"); continue }
         let file = key.replace("#", "\\")
-        if smooth.system.System.runs(smooth.disk.last_part(file)) == 1 { out.push("${kind}\t${smooth.system.name(file)}\n") }
+        if smooth.system.runs(smooth.disk.last_part(file)) { out.push("${kind}\t${smooth.system.name(file)}\n") }
     }
 }
 
 /// Lines of m or c, and the name of a program that uses it.
 @export("sb_uses")
-pub fn uses(mut to: [u8]) -> u64 needs { smooth.system.System } {
+pub fn uses(mut to: [u8]) -> u64 needs { smooth.os.Os } {
     let own = smooth.system.env("BLOODY_SMOOTH_TEST_USES")
     let root = if own.is_empty() { STORE } else { own }
-    let booted = smooth.system.System.now() - smooth.system.System.clock() * 10000
+    let booted = smooth.system.now() - smooth.system.clock() * 10000
     let out = ""
     look(mut out, "${root}\\microphone", "m", false, booted)
     look(mut out, "${root}\\microphone\\NonPackaged", "m", true, booted)
     look(mut out, "${root}\\webcam", "c", false, booted)
     look(mut out, "${root}\\webcam\\NonPackaged", "c", true, booted)
     smooth.system.give_lines(out, mut to)
+}
+
+/// The key that is listened to, and the bell that Windows rings.
+struct Ears { root: u64 = 0, bell: u64 = 0 }
+fn no_ears() -> Ears { Ears {} }
+impl smooth.os.Kept for Ears {
+    fn store(x: Ears, mut to: smooth.os.Out) { to.num(x.root); to.num(x.bell) }
+    fn fetch(mut from: smooth.os.In) -> Ears { Ears { root: from.num(), bell: from.num() } }
+}
+
+/// Whether something may be different since the last time. Windows tells when it has written down that a program began or ended
+/// to use them, so nothing is looked at while nothing happens.
+@export("sb_uses_changed")
+pub fn changed() -> u32 needs { smooth.os.Os } {
+    let (root, bell) = smooth.os.with<Ears, (u64, u64)>(smooth.os.USES, no_ears, { mut e => (e.root, e.bell) })
+    if root == 0 {
+        if bell != 0 { return 0 }
+        bell = smooth.os.Os.event(0, 0, 0, .None)
+        let own = smooth.system.env("BLOODY_SMOOTH_TEST_USES")
+        let ok = smooth.os.Os.reg_open(smooth.os.USER, smooth.os.wide(if own.is_empty() { STORE } else { own }), 0, smooth.os.READ, mut root) == 0
+        if !ok { root = 0 }
+        smooth.os.with<Ears, ()>(smooth.os.USES, no_ears, { mut e => { e.root = root; e.bell = bell } })
+        if !ok { return 0 }
+    } else if smooth.os.Os.wait(bell, 0) != 0 { return 0 }
+    let _ = smooth.os.Os.reg_tell(root, 1, 5, bell, 1)
+    1
 }

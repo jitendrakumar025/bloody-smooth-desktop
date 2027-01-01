@@ -1,5 +1,9 @@
 # Changes
 
+## 0.36.0
+
+- Changed: the task manager, updates, tray icons, hiding the taskbar of Windows, and all that the bar asks of Windows, such as open windows, pinned apps, battery and network, are now written in Blood instead of C. They call Windows directly. This is the fourth step of moving the program to Blood, and with it a third of the C code is gone.
+
 ## 0.35.0
 
 - Changed: the Recycle Bin, app history and the rules for apps, the lists of Start with games of Steam and recent files, the sign for microphone and camera, opening folders in Bloody Smooth instead of Explorer, and the list of wallpapers are now written in Blood instead of C. This is the third step of moving the program to Blood.

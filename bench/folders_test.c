@@ -10,9 +10,9 @@
 #include <string.h>
 #include <wchar.h>
 
-void program_name(const wchar_t *path, wchar_t *out, int cap) { (void)path; (void)cap; *out = 0; }
 #define MARK L"BloodySmooth"
 uint32_t sb_folders(uint32_t on);
+HWND layer_window(void) { return NULL; }
 static bool there(const wchar_t *p) { HKEY k; if (RegOpenKeyExW(HKEY_CURRENT_USER, p, 0, KEY_READ, &k)) return false; RegCloseKey(k); return true; }
 static bool word(const wchar_t *p, const wchar_t *name, wchar_t *out, DWORD cap) { DWORD n = cap * 2; return !RegGetValueW(HKEY_CURRENT_USER, p, name, RRF_RT_REG_SZ, NULL, out, &n); }
 

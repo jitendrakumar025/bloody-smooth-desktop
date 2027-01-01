@@ -1,0 +1,92 @@
+/// What the bar remembers: small files in a folder of its own, and whether it starts with Windows.
+namespace smooth.store
+
+const RUN: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+const NAME: str = "Bloody Smooth"
+/// Until 0.12 the program was called that.
+const OLD_NAME: str = "Smooth Blood"
+
+/// 0 is the list of apps, 1 what the home panel keeps, 2 the kept clips, 3 the settings, 4 the screen time, 5 how folders are shown,
+/// 6 the rules for programs, 7 what they used, 8 how large the folder window was, 9 what is pinned to Quick access.
+fn file_of(which: u32) -> str {
+    match which {
+        0 => "apps.txt", 2 => "clips.txt", 3 => "settings.txt", 4 => "screen.txt", 5 => "folders.txt"
+        6 => "rules.txt", 7 => "history.txt", 8 => "window.txt", 9 => "pins.txt", _ => "home.txt"
+    }
+}
+
+/// The folder where the bar keeps its things. A test names one of its own.
+pub fn folder(make: bool) -> str needs { smooth.os.Os } {
+    let dir = smooth.os.env("BLOODY_SMOOTH_HOME")
+    if dir.is_empty() || dir.len() >= 260 {
+        let local = smooth.os.known("f1b32785-6fba-4fcf-9d55-7b8e7f157091")
+        if local.is_empty() { return "" }
+        dir = "${local}\\${NAME}"
+        take_over(local, dir)
+    }
+    if make { let _ = smooth.os.Os.folder_make(smooth.os.wide(dir), 0) }
+    dir
+}
+/// For the C code. There is room for 260 letters.
+@export("bar_folder")
+pub fn folder_to(out: u64, make: bool) -> bool needs { smooth.os.Os } {
+    let u = smooth.os.wide(folder(make))
+    if u.len() < 2 || u.len() > 260 { return false }
+    smooth.os.Os.copy_to(out, u, u.len() * 2)
+    true
+}
+
+/// What was kept under the old name moves over, once, and so does its start with Windows, which then begins this program.
+fn take_over(local: str, dir: str) needs { smooth.os.Os } {
+    let done = smooth.os.Os.cell(smooth.os.TAKEN_OVER)
+    smooth.os.Os.cell_close(smooth.os.TAKEN_OVER, 1)
+    if done != 0 { return }
+    let old = smooth.os.wide("${local}\\${OLD_NAME}")
+    if smooth.os.Os.attributes(smooth.os.wide(dir)) == 0xFFFFFFFF && smooth.os.Os.attributes(old) != 0xFFFFFFFF { let _ = smooth.os.Os.file_move(old, smooth.os.wide(dir), 2) }
+    if smooth.system.text(RUN, OLD_NAME) is .Some { .. } {
+        let _ = autostart(1)
+        smooth.system.drop_value(RUN, OLD_NAME)
+    }
+}
+
+/// All that is in one of the files, which may be nothing.
+pub fn kept(which: u32) -> str needs { smooth.os.Os } {
+    let dir = folder(false)
+    if dir.is_empty() { return "" }
+    std.text.from_utf8_lossy(smooth.disk.all_of("${dir}\\${file_of(which)}", 0x7FFFFFFF) ?? [])
+}
+/// The same into a buffer, as much as there is room for.
+@export("sb_recall")
+pub fn recall(which: u32, mut out: [u8]) -> u64 needs { smooth.os.Os } {
+    let dir = folder(false)
+    if dir.is_empty() { return 0 }
+    let b = smooth.disk.all_of("${dir}\\${file_of(which)}", out.len) ?? return 0
+    out.copy_from(b.view_of())
+}
+
+/// The new file takes the place of the old one only when it is whole.
+@export("sb_remember")
+pub fn remember_these(which: u32, s: [u8]) needs { smooth.os.Os } { remember(which, s) }
+pub fn remember(which: u32, s: [u8]) needs { smooth.os.Os } {
+    let dir = folder(true)
+    if dir.is_empty() { return }
+    let path = "${dir}\\${file_of(which)}"
+    let fresh = smooth.os.wide("${path}.new")
+    if smooth.disk.put("${path}.new", s) {
+        for _ in 0..5 { if smooth.os.Os.file_move(fresh, smooth.os.wide(path), 1) != 0 { return }; smooth.os.Os.sleep(10) }
+    }
+    let _ = smooth.os.Os.file_delete(fresh)
+}
+
+/// Whether this program starts when the user signs in: 1 yes, 0 no. With 1 or 0 for `set` it is changed first.
+@export("sb_autostart")
+pub fn autostart_now(set: u32) -> u32 needs { smooth.os.Os } { autostart(set) }
+fn autostart(set: u32) -> u32 needs { smooth.os.Os } {
+    if set == 1 { let _ = smooth.system.put(RUN, NAME, "\"${smooth.os.me()}\"") }
+    if set == 0 { smooth.system.drop_value(RUN, NAME) }
+    if smooth.system.text(RUN, NAME) is .Some { .. } { 1 } else { 0 }
+}
+
+/// Shows the folder with what the bar remembers.
+@export("sb_data_open")
+pub fn data_open() needs { smooth.os.Os } { let dir = folder(true); if !dir.is_empty() { smooth.shell.window_on(dir) } }

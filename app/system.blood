@@ -1,90 +1,145 @@
-/// Small questions to Windows, on any thread: `native/system.c` asks them. Keys of the registry are those of the user.
+/// Small questions to Windows, on any thread. Keys of the registry are those of the user.
 namespace smooth.system
 
-extern service System {
-    fn reg_text(all: u32, path: [u8], name: [u8], mut out: [u8]) -> i64 = "sb_reg_text";
-    fn reg_number(path: [u8], name: [u8], mut out: [u64]) -> u32 = "sb_reg_number";
-    fn reg_key(path: [u8]) -> u32 = "sb_reg_key";
-    fn reg_value(path: [u8], name: [u8]) -> u32 = "sb_reg_value";
-    fn reg_keys(path: [u8], mut out: [u8]) -> u64 = "sb_reg_keys";
-    fn reg_put(path: [u8], name: [u8], text: [u8]) -> u32 = "sb_reg_put";
-    fn reg_put_number(path: [u8], name: [u8], v: u32) -> u32 = "sb_reg_put_number";
-    fn reg_drop(path: [u8], name: [u8]) = "sb_reg_drop";
-    fn reg_drop_tree(path: [u8]) = "sb_reg_drop_tree";
-    fn reg_drop_empty(path: [u8]) = "sb_reg_drop_empty";
-    fn reg_copy(from: [u8], to: [u8]) -> u32 = "sb_reg_copy";
-    fn env(name: [u8], mut out: [u8]) -> u64 = "sb_sys_env";
-    fn user(mut out: [u8]) -> u64 = "sb_sys_user";
-    /// A is 1, B is 2, C is 4 and so on: the drives that are in this computer or plugged into it.
-    fn drives() -> u32 = "sb_sys_drives";
-    /// The path of this program.
-    fn me(mut out: [u8]) -> u64 = "sb_sys_me";
-    fn runs(file: [u8]) -> u32 = "sb_sys_runs";
-    fn name(path: [u8], mut out: [u8]) -> u64 = "sb_sys_name";
-    /// Now in UTC, in 100 nanoseconds since 1601.
-    fn now() -> u64 = "sb_sys_now";
-    /// Milliseconds since the computer was started.
-    fn clock() -> u64 = "sb_sys_clock";
+/// Whether there is a key, or a value of any kind. An empty name is the value without one.
+pub fn reg_key(path: str) -> bool needs { smooth.os.Os } {
+    let key: u64 = 0
+    if smooth.os.Os.reg_open(smooth.os.USER, smooth.os.wide(path), 0, smooth.os.READ, mut key) != 0 { return false }
+    let _ = smooth.os.Os.reg_close(key)
+    true
+}
+pub fn reg_value(path: str, name: str) -> bool needs { smooth.os.Os } { smooth.os.reg_bytes(smooth.os.USER, path, name, 0xFFFF) is .Some { value: _ } }
+
+pub fn put(path: str, name: str, value: str) -> bool needs { smooth.os.Os } {
+    let b = smooth.os.wide_bytes(value)
+    smooth.os.Os.reg_set(smooth.os.USER, smooth.os.wide(path), .Some(smooth.os.wide(name)), 1, b, b.len().to_u32()) == 0
+}
+pub fn put_number(path: str, name: str, v: u32) -> bool needs { smooth.os.Os } {
+    let b: Vec<u8> = [0, 0, 0, 0]
+    b.put_u32_le(0, v)
+    smooth.os.Os.reg_set(smooth.os.USER, smooth.os.wide(path), .Some(smooth.os.wide(name)), 4, b, 4) == 0
+}
+pub fn drop_value(path: str, name: str) needs { smooth.os.Os } { let _ = smooth.os.Os.reg_drop(smooth.os.USER, smooth.os.wide(path), .Some(smooth.os.wide(name))) }
+/// Deletes a key with all that is in it. An empty path deletes nothing.
+pub fn drop_tree(path: str) needs { smooth.os.Os } { if !path.is_empty() { let _ = smooth.os.Os.reg_drop_tree(smooth.os.USER, smooth.os.wide(path)) } }
+/// Deletes a key that has nothing in it.
+pub fn drop_empty(path: str) needs { smooth.os.Os } {
+    let key: u64 = 0
+    if path.is_empty() || smooth.os.Os.reg_open(smooth.os.USER, smooth.os.wide(path), 0, smooth.os.READ, mut key) != 0 { return }
+    let keys: u32 = 1
+    let values: u32 = 1
+    let _ = smooth.os.Os.reg_about(key, 0, 0, 0, mut keys, 0, 0, mut values, 0, 0, 0, 0)
+    let _ = smooth.os.Os.reg_close(key)
+    if keys == 0 && values == 0 { let _ = smooth.os.Os.reg_drop_key(smooth.os.USER, smooth.os.wide(path)) }
+}
+/// Copies a key with all that is in it.
+pub fn copy_key(from: str, to: str) -> bool needs { smooth.os.Os } {
+    let a: u64 = 0
+    let b: u64 = 0
+    if smooth.os.Os.reg_open(smooth.os.USER, smooth.os.wide(from), 0, smooth.os.READ, mut a) != 0 { return false }
+    let ok = smooth.os.Os.reg_create(smooth.os.USER, smooth.os.wide(to), 0, 0, 0, 0xF003F, 0, mut b, 0) == 0
+    if ok { ok = smooth.os.Os.reg_copy(a, 0, b) == 0; let _ = smooth.os.Os.reg_close(b) }
+    let _ = smooth.os.Os.reg_close(a)
+    ok
 }
 
-const ROOM: u64 = 12300
-
-fn taken(buf: Vec<u8>, n: u64) -> str { if n > buf.len() { "" } else { std.text.from_utf8_lossy(buf.view_of()[0..n]) } }
-
-/// A text of the registry, of the whole computer with `all`.
-fn text_in(all: u32, path: str, name: str) -> Option<str> needs { System } {
-    let buf = Vec.filled<u8>(ROOM, 0u8)
-    let n = System.reg_text(all, path, name, mut buf.items.slice_mut(0, ROOM))
-    if n < 0 { .None } else { .Some(taken(buf, n.to_u64())) }
-}
-pub fn text(path: str, name: str) -> Option<str> needs { System } { text_in(0, path, name) }
-pub fn text_of_all(path: str, name: str) -> Option<str> needs { System } { text_in(1, path, name) }
-pub fn number(path: str, name: str) -> Option<u64> needs { System } {
-    let v: [u64; 1] = [0]
-    if System.reg_number(path, name, mut v) == 1 { .Some(v[0]) } else { .None }
-}
-pub fn put(path: str, name: str, value: str) -> bool needs { System } { System.reg_put(path, name, value) == 1 }
+/// A text of the registry, of the whole computer with `text_of_all`.
+pub fn text(path: str, name: str) -> Option<str> needs { smooth.os.Os } { smooth.os.reg_text(smooth.os.USER, path, name) }
+pub fn text_of_all(path: str, name: str) -> Option<str> needs { smooth.os.Os } { smooth.os.reg_text(smooth.os.MACHINE, path, name) }
+pub fn number(path: str, name: str) -> Option<u64> needs { smooth.os.Os } { smooth.os.reg_number(smooth.os.USER, path, name) }
 
 /// The names of the keys in one.
-pub fn keys(path: str) -> Vec<str> needs { System } {
-    let out: Vec<str> = []
-    let room: u64 = 16384
-    loop {
-        let buf = Vec.filled<u8>(room, 0u8)
-        let n = System.reg_keys(path, mut buf.items.slice_mut(0, room))
-        if n > room { room = n + 4096; continue }
-        let at: u64 = 0
-        while at < n {
-            let end = buf.view_of().find_byte(at, n, 0)
-            out.push(std.text.from_utf8_lossy(buf.view_of()[at..end]))
-            at = end + 1
-        }
-        return out
-    }
+pub fn keys(path: str) -> Vec<str> needs { smooth.os.Os } {
+    let key: u64 = 0
+    if smooth.os.Os.reg_open(smooth.os.USER, smooth.os.wide(path), 0, smooth.os.READ, mut key) != 0 { return [] }
+    let out = smooth.os.reg_names(key)
+    let _ = smooth.os.Os.reg_close(key)
+    out
 }
 
 /// A variable of the environment, or nothing. The tests name places of their own with them.
-pub fn env(name: str) -> str needs { System } {
-    let buf = Vec.filled<u8>(4000, 0u8)
-    let n = System.env(name, mut buf.items.slice_mut(0, 4000))
-    taken(buf, n)
+pub fn env(name: str) -> str needs { smooth.os.Os } { smooth.os.env(name) }
+/// The number by which Windows knows this user, "S-1-5-...".
+pub fn user() -> str needs { smooth.os.Os } {
+    let t: u64 = 0
+    if smooth.os.Os.token(smooth.os.Os.process_me(), 8, mut t) == 0 { return "" }
+    let b = Vec.filled<u8>(256, 0u8)
+    let n: u32 = 0
+    let s: u64 = 0
+    let out = ""
+    if smooth.os.Os.token_about(t, 1, mut b.slice_mut(0, 256), 256, mut n) != 0 && smooth.os.Os.sid_text(std.bytes.load_u64_le(b, 0), mut s) != 0 { out = smooth.os.text_at(s); let _ = smooth.os.Os.local_free(s) }
+    smooth.os.keep(b)
+    let _ = smooth.os.Os.close(t)
+    out
 }
-pub fn user() -> str needs { System } {
-    let buf = Vec.filled<u8>(300, 0u8)
-    let n = System.user(mut buf.items.slice_mut(0, 300))
-    taken(buf, n)
+/// The drives that are in this computer or plugged into it: A is 1, B is 2, C is 4 and so on.
+pub fn drives() -> u32 needs { smooth.os.Os } {
+    let all = smooth.os.Os.drives()
+    let own: u32 = 0
+    for i in 0u32..26 {
+        if all >> i & 1 == 0 { continue }
+        let kind = smooth.disk.drive("${std.text.from_utf8_lossy(['A' + i.to_u8()])}:\\")
+        if kind == 2 || kind == 3 { own |= 1u32 << i }
+    }
+    own
 }
-pub fn me() -> str needs { System } {
-    let buf = Vec.filled<u8>(1000, 0u8)
-    let n = System.me(mut buf.items.slice_mut(0, 1000))
-    taken(buf, n)
+/// The path of this program.
+pub fn me() -> str needs { smooth.os.Os } { smooth.os.me() }
+
+/// The programs that run now, with their numbers and the names of their files. Nothing when Windows does not tell.
+pub fn running() -> Vec<(u32, str)> needs { smooth.os.Os } {
+    let out: Vec<(u32, str)> = []
+    let all = smooth.os.Os.snapshot(2, 0)
+    if all == smooth.os.NONE { return out }
+    let e = Vec.filled<u8>(568, 0u8)
+    e.put_u32_le(0, 568)
+    let more = smooth.os.Os.first_process(all, mut e.slice_mut(0, 568)) != 0
+    while more { out.push((std.bytes.load_u32_le(e, 8), smooth.os.text_in(e, 44, 260))); more = smooth.os.Os.next_process(all, mut e.slice_mut(0, 568)) != 0 }
+    let _ = smooth.os.Os.close(all)
+    out
 }
-/// The name that a program gives itself.
-pub fn name(path: str) -> str needs { System } {
-    let buf = Vec.filled<u8>(700, 0u8)
-    let n = System.name(path, mut buf.items.slice_mut(0, 700))
-    taken(buf, n)
+/// Whether a program with this file name runs. When Windows does not tell, it counts as a yes.
+pub fn runs(file: str) -> bool needs { smooth.os.Os } { let all = running(); all.is_empty() || all.any({ p => same(p.1, file) }) }
+
+struct Names { of: Map<str, str> }
+fn no_names() -> Names { Names { of: Map.new() } }
+impl smooth.os.Kept for Names {
+    fn store(x: Names, mut to: smooth.os.Out) { to.num(x.of.len()); for i in 0..x.of.len() { to.text(x.of.keys_view()[i]); to.text(x.of.values_view()[i]) } }
+    fn fetch(mut from: smooth.os.In) -> Names {
+        let x = Names { of: Map.new() }
+        for _ in 0..from.num() { let k = from.text(); x.of.insert(k, from.text()) }
+        x
+    }
 }
+/// The name that a program gives itself. Reading it takes a while, so it is only done once for each.
+pub fn name(path: str) -> str needs { smooth.os.Os } {
+    let known = smooth.os.with<Names, Option<str>>(smooth.os.NAMES, no_names, { mut n => n.of.get_cloned(path) })
+    if known is .Some { value: v } { return v }
+    let v = smooth.os.flat(own_name(path))
+    smooth.os.with<Names, ()>(smooth.os.NAMES, no_names, { mut n => { if n.of.len() < 1000 { n.of.insert(path.clone(), v.clone()) } } })
+    v
+}
+
+/// The name a program gives itself in its file, or else the name of the file.
+fn own_name(path: str) -> str needs { smooth.os.Os } {
+    let said = smooth.os.told_by(path, "FileDescription")
+    if !said.is_empty() { return said }
+    let file = smooth.disk.last_part(path)
+    file[0..file.rfind(".") ?? file.len()].clone()
+}
+/// For `native/quick.c`.
+@export("program_name")
+pub fn name_to(path: u64, out: u64, room: i32) needs { smooth.os.Os } {
+    let u = smooth.os.wide(name(smooth.os.text_at(path)))
+    let n = u.len()
+    if n > room.to_u64() { n = room.to_u64(); u[n - 1] = 0 }
+    smooth.os.Os.copy_to(out, u, n * 2)
+}
+
+/// Now in UTC, in 100 nanoseconds since 1601.
+pub fn now() -> u64 needs { smooth.os.Os } { let t: u64 = 0; smooth.os.Os.now(mut t); t }
+/// Milliseconds since the computer was started.
+pub fn clock() -> u64 needs { smooth.os.Os } { smooth.os.Os.ticks() }
 
 /// Writes a text to where the caller wants it. Returns the bytes it needs: with too little room nothing is written.
 pub fn give(text: [u8], mut out: [u8]) -> u64 {

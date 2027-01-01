@@ -1,4 +1,4 @@
-/// The public page of somebody at GitHub: how much they did on each day of the last year. `native/fetch.c` fetches it.
+/// The public page of somebody at GitHub: how much they did on each day of the last year. `pages.blood` fetches it.
 namespace smooth.hub
 
 /// The address without "https://", or nothing when this cannot be a name there.

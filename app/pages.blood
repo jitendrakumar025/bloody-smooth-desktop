@@ -1,0 +1,165 @@
+/// Pages from the internet: each kind is fetched on a thread that ends by itself, and read there by `fetched.blood`. The part
+/// of Windows for it is only loaded when something is asked, and nothing is asked before somebody types a town or a name at
+/// GitHub, or adds a calendar in the settings.
+namespace smooth.pages
+
+extern service Pages {
+    @c_symbol("smooth_pages")
+    fn thread() -> std.ffi.CFn<fn(u64) -> u32>;
+}
+/// What `winhttp.dll` has: each function gets as many of the numbers as it takes.
+pub extern service Web { @indirect fn call(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64, h: u64) -> u64; }
+
+/// `WM_APP` + 13: there is news.
+pub const NEWS: u32 = 0x800D
+const KINDS: u64 = 4
+/// How long to wait for another letter before a town is asked for.
+const PAUSE: u32 = 400
+const PIECE: u64 = 65536
+
+/// How big a page of a kind may be, and what is read out of all of them.
+fn page_room(which: u32) -> u64 { if which == smooth.fetched.CALENDARS { 8388608 } else if which == smooth.fetched.HUB { 4194304 } else { 262144 } }
+fn news_room(which: u32) -> u64 { if which == smooth.fetched.CALENDARS { 4194304 } else if which == smooth.fetched.HUB { 20000 } else { 8192 } }
+
+// ---- One page ----
+
+/// Reads a page. Returns the answer of the server, 0 when there was none, and as much of the page as there may be.
+pub fn page(host: str, path: str, most: u64) -> (u32, Vec<u8>) needs { smooth.os.Os, Web } {
+    let http = smooth.os.Os.library(smooth.os.wide("winhttp.dll"), 0, 0x800)
+    let out: Vec<u8> = []
+    if http == 0 { return (0, out) }
+    let agent = smooth.os.wide("Mozilla/5.0 (compatible; desktop bar)")
+    let h = smooth.os.wide(host)
+    let p = smooth.os.wide(path)
+    let get = smooth.os.wide("GET")
+    defer smooth.os.keep(agent)
+    defer smooth.os.keep(h)
+    defer smooth.os.keep(p)
+    defer smooth.os.keep(get)
+    let close = smooth.os.of_library(http, "WinHttpCloseHandle")
+    let code: u32 = 0
+    // With the proxy that Windows has for it.
+    let session = Web.call(smooth.os.of_library(http, "WinHttpOpen"), smooth.os.at_wide(mut agent), 4, 0, 0, 0, 0, 0)
+    if session == 0 { return (0, out) }
+    let _ = Web.call(smooth.os.of_library(http, "WinHttpSetTimeouts"), session, 8000, 8000, 10000, 15000, 0, 0)
+    let place = Web.call(smooth.os.of_library(http, "WinHttpConnect"), session, smooth.os.at_wide(mut h), 443, 0, 0, 0, 0)
+    // Only ever with https.
+    let ask = if place == 0 { 0 } else { Web.call(smooth.os.of_library(http, "WinHttpOpenRequest"), place, smooth.os.at_wide(mut get), smooth.os.at_wide(mut p), 0, 0, 0, 0x00800000) }
+    if ask != 0 { code = answer(http, ask, most, mut out) }
+    for it in [ask, place, session] { if it != 0 { let _ = Web.call(close, it, 0, 0, 0, 0, 0, 0) } }
+    (code, out)
+}
+fn yes(r: u64) -> bool { r & 0xFFFFFFFF != 0 }
+fn answer(http: u64, ask: u64, most: u64, mut out: Vec<u8>) -> u32 needs { smooth.os.Os, Web } {
+    if !yes(Web.call(smooth.os.of_library(http, "WinHttpSendRequest"), ask, 0, 0, 0, 0, 0, 0)) || !yes(Web.call(smooth.os.of_library(http, "WinHttpReceiveResponse"), ask, 0, 0, 0, 0, 0, 0)) { return 0 }
+    let b = Vec.filled<u8>(PIECE, 0u8)
+    let n = Vec.filled<u8>(8, 0u8)
+    n.put_u32_le(0, 4)
+    // The number that the server answered with, as a number.
+    if !yes(Web.call(smooth.os.of_library(http, "WinHttpQueryHeaders"), ask, 0x20000013, 0, smooth.os.at(mut b), smooth.os.at(mut n), 0, 0)) { return 0 }
+    let code = std.bytes.load_u32_le(b, 0)
+    let read = smooth.os.of_library(http, "WinHttpReadData")
+    while out.len() < most {
+        let k = std.num.min(PIECE, most - out.len())
+        if !yes(Web.call(read, ask, smooth.os.at(mut b), k, smooth.os.at(mut n), 0, 0, 0)) { return 0 }
+        let got = std.bytes.load_u32_le(n, 0).to_u64()
+        if got == 0 { break }
+        out.push_bytes(b.view_range(0, std.num.min(got, k)))
+    }
+    code
+}
+
+// ---- Several pages for the bar ----
+
+struct Kind { asking: bool = false, text: Vec<u8> = [] }
+struct Boxes { kinds: Vec<Kind>, turn: u32 }
+fn nothing() -> Boxes { Boxes { kinds: [Kind {}, Kind {}, Kind {}, Kind {}], turn: 0 } }
+
+struct Ask { which: u32, turn: u32, key: Vec<u8>, pages: str }
+impl smooth.os.Kept for Ask {
+    fn store(x: Ask, mut to: smooth.os.Out) { to.num(x.which.to_u64()); to.num(x.turn.to_u64()); to.bytes(x.key); to.text(x.pages) }
+    fn fetch(mut from: smooth.os.In) -> Ask { Ask { which: from.num().to_u32(), turn: from.num().to_u32(), key: from.bytes(), pages: from.text() } }
+}
+impl smooth.os.Kept for Boxes {
+    fn store(x: Boxes, mut to: smooth.os.Out) { to.num(x.turn.to_u64()); for k in x.kinds { to.num(if k.asking { 1 } else { 0 }); to.bytes(k.text) } }
+    fn fetch(mut from: smooth.os.In) -> Boxes {
+        let x = Boxes { kinds: [], turn: from.num().to_u32() }
+        for _ in 0..4 { x.kinds.push(Kind { asking: from.num() != 0, text: from.bytes() }) }
+        x
+    }
+}
+
+/// A test has files of its own and leaves the internet alone.
+fn sample(which: u32) -> str needs { smooth.os.Os } {
+    let at = smooth.os.env(if which == smooth.fetched.CALENDARS { "BLOODY_SMOOTH_TEST_CAL" } else if which == smooth.fetched.HUB { "BLOODY_SMOOTH_TEST_HUB" } else { "BLOODY_SMOOTH_TEST_SKY" })
+    if at.is_empty() { "" } else if which == smooth.fetched.SKY { "${at}\\forecast.json" } else if which == smooth.fetched.TOWNS { "${at}\\towns.json" } else { at }
+}
+
+fn page_of(which: u32, address: str) -> (u32, Vec<u8>) needs { smooth.os.Os, Web } {
+    let none: Vec<u8> = []
+    let file = sample(which)
+    if !file.is_empty() { let b = smooth.disk.all_of(file, page_room(which) - 1) ?? return (404u32, none); return (200u32, b) }
+    let cut = address.find("/") ?? return (0, none)
+    if cut > 255 { return (0, none) }
+    page(address[0..cut].clone(), address[cut..address.len()].clone(), page_room(which) - 1)
+}
+
+fn turn_now() -> u32 needs { smooth.os.Os } { smooth.os.with<Boxes, u32>(smooth.os.PAGES, nothing, { mut b => b.turn }) }
+
+@c_fn("smooth_pages")
+pub fn thread(ask: u64) -> u32 {
+    provide { smooth.os.Os, smooth.calendar.Zones, std.Unsafe } { provide { Web } { fetch_all(smooth.os.taken<Ask>(ask)) } }
+    0
+}
+fn fetch_all(a: Ask) needs { smooth.os.Os, smooth.calendar.Zones, Web } {
+    let towns = a.which == smooth.fetched.TOWNS
+    // Only the last of several letters typed in a row is worth asking for.
+    if towns { smooth.os.Os.sleep(PAUSE); if turn_now() != a.turn { return } }
+    let out: Vec<u8> = []
+    let i: i32 = 0
+    for line in a.pages.lines() {
+        if line.is_empty() { continue }
+        let (code, b) = page_of(a.which, line)
+        let none: [u8] = []
+        smooth.fetched.page_read(a.which, i, code.to_i32(), a.key, if code == 200 { b.view_of() } else { none }, news_room(a.which), mut out)
+        i += 1
+    }
+    let news = !out.is_empty() && (!towns || turn_now() == a.turn)
+    smooth.os.with<Boxes, ()>(smooth.os.PAGES, nothing, { mut b => { let k = a.which.to_u64(); if news { b.kinds[k].text = out.clone() }; b.kinds[k].asking = false } })
+    if news { let _ = smooth.os.Os.post(smooth.os.Os.window(), NEWS, 0, 0) }
+}
+
+/// Fetches the pages at these addresses, one in each line without "https://", for `key`. Of towns the newest question
+/// counts, and one without a page only calls off the last. Of the others only one is asked at a time. Returns 0 when
+/// nothing was asked.
+@export("sb_fetch")
+pub fn fetch(which: u32, key: [u8], pages: [u8]) -> u32 needs { smooth.os.Os, Pages } {
+    if which.to_u64() >= KINDS { return 0 }
+    let towns = which == smooth.fetched.TOWNS
+    let some = pages.len > 0 && key.len <= 128
+    let k = which.to_u64()
+    let (turn, busy) = smooth.os.with<Boxes, (u32, bool)>(smooth.os.PAGES, nothing, { mut b =>
+        if towns { b.turn = b.turn.wrapping_add(1) }
+        let busy = !towns && b.kinds[k].asking
+        if some && !towns { b.kinds[k].asking = true }
+        (b.turn, busy)
+    })
+    if !some || busy { return 0 }
+    if smooth.os.start(Pages.thread(), smooth.os.hand<Ask>(Ask { which: which, turn: turn, key: key.to_vec(), pages: std.text.from_utf8_lossy(pages) })) { return 1 }
+    smooth.os.with<Boxes, ()>(smooth.os.PAGES, nothing, { mut b => { b.kinds[k].asking = false } })
+    0
+}
+
+/// How long the news of a kind are. With room for them they are taken.
+@export("sb_fetched")
+pub fn fetched(which: u32, mut out: [u8]) -> u64 needs { smooth.os.Os } {
+    if which.to_u64() >= KINDS { return 0 }
+    let room = out.len
+    let (n, text) = smooth.os.with<Boxes, (u64, Vec<u8>)>(smooth.os.PAGES, nothing, { mut b =>
+        let n = b.kinds[which.to_u64()].text.len()
+        let none: Vec<u8> = []
+        if n == 0 || n > room { (n, none) } else { (n, std.mem.replace(mut b.kinds[which.to_u64()].text, none)) }
+    })
+    if !text.is_empty() { let _ = out.copy_from(text.view_of()) }
+    n
+}

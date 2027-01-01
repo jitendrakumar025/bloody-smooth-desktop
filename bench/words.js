@@ -13,7 +13,7 @@ const plain = s => s.replace(/\\u\{([0-9a-fA-F]+)\}/g, (_, h) => String.fromCode
 for (const f of fs.readdirSync(app)) {
   if (!f.endsWith('.blood') || ['words.blood', 'tongue.blood', 'words_table.blood'].includes(f) || f.endsWith('_tests.blood')) continue;
   const s = fs.readFileSync(path.join(app, f), 'utf8');
-  for (const m of s.matchAll(/\b(t|tr)\("((?:[^"\\]|\\.)*)"/g)) if (!m[2].includes('${')) found.add(plain(m[2]));
+  for (const m of s.matchAll(/\b(t|tr|said)\("((?:[^"\\]|\\.)*)"/g)) if (!m[2].includes('${')) found.add(plain(m[2]));
   for (const m of s.matchAll(/"((?:[^"\\]|\\.)*\{0\}(?:[^"\\]|\\.)*)"/g)) if (!m[1].includes('$') && !m[1].includes('\\u{e}')) found.add(plain(m[1]));
   // A text between its marks, as in the C files below.
   for (const m of s.matchAll(/\\u\{e\}([^"\\$]+)\\u\{(?:f|10)\}/g)) found.add(m[1]);

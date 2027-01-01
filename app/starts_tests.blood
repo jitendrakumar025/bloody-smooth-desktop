@@ -1,0 +1,15 @@
+namespace smooth.starts
+
+test "names that would change a command are refused" {
+    assert plain("Harbour Sample (2)") && plain("Müller") && plain("")
+    for bad in ["a\"b", "a%b", "a&b", "a|b", "a>b", "a<b", "a^b", "a\\b", "a\nb"] { assert !plain(bad) }
+}
+test "the program is found in a command line" {
+    provide { smooth.os.Os } {
+        assert file_of("\"C:\\Program Files\\Harbour\\h.exe\" --quiet") == "C:\\Program Files\\Harbour\\h.exe"
+        assert file_of("\"C:\\no end") == "C:\\no end"
+        let dir = smooth.os.system_folder()
+        assert file_of("${dir}\\notepad.exe /p file.txt") == "${dir}\\notepad.exe"
+        assert file_of("C:\\not there\\x.exe /a") == "C:\\not there\\x.exe /a" && file_of("") == ""
+    }
+}

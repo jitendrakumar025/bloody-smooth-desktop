@@ -18,7 +18,6 @@ HWND layer_window(void);
 HANDLE layer_watching(const wchar_t *dir);
 void layer_watch(HANDLE w);
 uint64_t sb_disk_list(const uint8_t *dir, size_t n, uint8_t *out, size_t cap);
-DWORD disk_trouble(void);
 enum { MSG_FEED = WM_APP + 13 };
 enum { FINE, SILENT, DENIED, GIVEN_UP };
 
@@ -169,7 +168,7 @@ static int folder(const wchar_t *path, Lines *l) {
         if (!more) return SILENT;
         l->text = more;
         uint64_t n = sb_disk_list(dir, (size_t)k, l->text, cap);
-        if (!n) return meaning(disk_trouble());
+        if (!n) return meaning(GetLastError());
         if (n <= cap) { l->n = n; return FINE; }
         cap = n + 65536;
     }

@@ -1,0 +1,7 @@
+namespace smooth.acts
+
+test "a list of processes is read, whatever else stands in it" {
+    let l = listed(std.bytes.of_str("12 133\n\n7\nx 5\n 40 9 \n"))
+    assert l.len() == 3 && l[0].0 == 12 && l[0].1 == 133 && l[1].0 == 0 && l[1].1 == 5 && l[2].0 == 40 && l[2].1 == 9
+    assert listed(std.bytes.of_str("")).is_empty()
+}

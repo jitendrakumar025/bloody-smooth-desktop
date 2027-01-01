@@ -7,7 +7,7 @@ fn row(parts: Vec<str>) -> std.bytes.Bytes {
 }
 fn found(r: std.bytes.Bytes, query: str, room: u64) -> str {
     let buf = Vec.filled<u8>(room, 0u8)
-    let n = seek(r.view_of(), query, mut buf.items.slice_mut(0, room))
+    let n = smooth.system.give_lines(seek(r.view_of(), query).view_of(), mut buf.items.slice_mut(0, room))
     std.text.from_utf8_lossy(buf.view_of()[0..n])
 }
 

@@ -1,5 +1,5 @@
 /// Reads what GitHub says about the newest version. Nothing in it is trusted: the file has to be one of this repository,
-/// with a size and a checksum. `native/update.c` calls this on its thread.
+/// with a size and a checksum. `swap.blood` calls this on its thread.
 namespace smooth.release
 
 /// What comes of it, as `update.blood` counts it. LOAD means that there is a newer one to load.
@@ -34,10 +34,10 @@ pub fn number(s: [u8]) -> u32 {
 }
 
 /// Which version it is about, how large its file is, its checksum, and the address behind "https://github.com".
-struct Newer { version: u32 = 0, size: u64 = 0, sum: Vec<u8> = [], path: str = "" }
+pub struct Newer { version: u32 = 0, size: u64 = 0, sum: Vec<u8> = [], path: str = "" }
 
 /// Reads the page, for a program of the version `mine`, when `skipped` did not start here.
-fn read(page: [u8], mine: u32, skipped: u32) -> (u32, Newer) {
+pub fn read(page: [u8], mine: u32, skipped: u32) -> (u32, Newer) {
     let none = Newer {}
     let r = std.json.decode_bytes<Release>(page) ?? return (NO_ANSWER, none)
     let version = number(r.tag_name ?? "")
@@ -54,22 +54,4 @@ fn read(page: [u8], mine: u32, skipped: u32) -> (u32, Newer) {
     if size < 1024 || size > BIGGEST || !digest.starts_with("sha256:") || digest.len() != 71 || !url.starts_with(PLACE) || url.len() > 299 || url.contains("..") { return (WRONG, none) }
     let sum = std.enc.hex_decode_vec(digest[7..71]) ?? return (WRONG, none)
     (LOAD, Newer { version: version, size: size, sum: sum, path: url[18..url.len()].clone() })
-}
-
-@export("sb_release_number")
-pub fn number_of(s: [u8]) -> u32 { number(s) }
-
-/// `facts` gets the version and the size, `sum` 32 bytes, and `path` a text with a 0 at its end.
-@export("sb_release_read")
-pub fn read_page(page: [u8], mine: u32, skipped: u32, mut facts: [u64], mut sum: [u8], mut path: [u8]) -> u32 {
-    let (is, r) = read(page, mine, skipped)
-    if facts.len < 2 || sum.len != 32 || path.len <= r.path.len() { return WRONG }
-    facts[0] = r.version.to_u64()
-    facts[1] = r.size
-    if is != LOAD { return is }
-    if r.sum.len() != 32 { return WRONG }
-    let _ = sum.copy_from(r.sum.view_of())
-    let n = path.copy_from(std.bytes.of_str(r.path))
-    path[n] = 0
-    LOAD
 }

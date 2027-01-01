@@ -1,0 +1,11 @@
+namespace smooth.tray
+
+test "a pixel is found again on all screens together" {
+    let screens: Vec<(i32, i32)> = [(0i32, 1920i32), (-1920i32, 3840i32), (0i32, 1366i32), (-2560i32, 6400i32)]
+    for (from, size) in screens {
+        for x in [from, from + 1, from + size / 3, from + size - 1] {
+            // Windows turns it back like this.
+            assert (part_of(x, from, size).to_i64() * size.to_i64() / 65536).to_i32() + from == x
+        }
+    }
+}

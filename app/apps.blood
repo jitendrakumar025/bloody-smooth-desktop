@@ -1,0 +1,250 @@
+/// Open windows and pinned apps, as a taskbar shows them, what can be done with them, and the colour that goes with the wallpaper.
+namespace smooth.apps
+
+pub extern service Desk {
+    /// Whether a window is one of ours, and on which screen a window is.
+    fn ours(h: u64) -> bool = "layer_ours";
+    fn side(h: u64) -> i32 = "layer_side";
+    /// Where the bar is when it is not hidden: left, top, right, bottom.
+    fn home(@ptr mut out: [i32]) = "layer_home";
+    fn to_front(h: u64) = "layer_front";
+    fn changed() = "layer_windows_changed";
+    fn look() = "desk_look";
+    fn watch(from: u32, to: u32, library: u64, f: std.ffi.CFn<fn(u64, u32, u64, i32, i32, u32, u32)>, pid: u32, thread: u32, how: u32) -> u64 = "SetWinEventHook";
+    fn unwatch(h: u64) -> i32 = "UnhookWinEvent";
+    @c_symbol("smooth_window_moved")
+    fn moved() -> std.ffi.CFn<fn(u64, u32, u64, i32, i32, u32, u32)>;
+    fn store(h: u64, @ptr id: [u8], mut out: u64) -> i32 = "SHGetPropertyStoreForWindow";
+    fn value_done(@ptr mut v: [u8]) -> i32 = "PropVariantClear";
+    fn parameter(what: u32, n: u32, @ptr mut out: [u16], how: u32) -> i32 = "SystemParametersInfoW";
+    /// A picture of a file, 64 by 64 pixels, and the one of the cover: `native/bar.c` and `native/home.c`.
+    fn picture(@ptr path: [u16], size: i32, how: i32, @ptr mut px: [u8]) -> bool = "bar_picture";
+    fn cover() -> u64 = "home_art";
+}
+
+// ---- Which windows count ----
+
+const NO_ACTIVATE: i32 = 0x8000000
+const APP_WINDOW: i32 = 0x40000
+const TOOL_WINDOW: i32 = 0x80
+
+/// The number of a process that a test names. Then only its windows are there.
+fn only(name: str) -> u32 needs { smooth.os.Os } { (std.num.parse_u64(smooth.os.env(name)) ?? 0).to_u32() }
+
+/// Whether a window is one that a taskbar shows.
+fn is_app(h: u64, tried: u32) -> bool needs { smooth.os.Os, Desk } {
+    if smooth.os.Os.is_shown(h) == 0 || Desk.ours(h) || (tried != 0 && smooth.os.pid_of(h) != tried) { return false }
+    let ex = smooth.os.Os.style(h, -20)
+    if ex & APP_WINDOW == 0 && (smooth.os.Os.owner(h, 4) != 0 || ex & (TOOL_WINDOW | NO_ACTIVATE) != 0) { return false }
+    let cloaked: [u8; 4] = [0, 0, 0, 0]
+    let _ = smooth.os.Os.window_about(h, 14, mut cloaked, 4)
+    cloaked == [0u8, 0, 0, 0] && smooth.os.Os.title_length(h) != 0
+}
+
+const STORE: str = "886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"
+const APP_KEY: str = "9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3"
+/// The name of a value that a window has for the taskbar.
+fn key(n: u32) -> Vec<u8> { let k = smooth.os.guid(APP_KEY); k.push_u32_le(n); k }
+
+/// The name by which Windows knows an app from the Store.
+fn app_id(h: u64) -> str needs { smooth.os.Os, smooth.os.Com, Desk } {
+    let s: u64 = 0
+    if Desk.store(h, smooth.os.guid(STORE), mut s) < 0 { return "" }
+    let k = key(5)
+    let v = Vec.filled<u8>(24, 0u8)
+    defer smooth.os.keep(k)
+    let ok = smooth.os.com2(s, 5, smooth.os.at(mut k), smooth.os.at(mut v)) >= 0 && std.bytes.load_u16_le(v, 0) == 31
+    let id = if ok { smooth.os.text_at(std.bytes.load_u64_le(v, 8)) } else { "" }
+    let _ = Desk.value_done(mut v.slice_mut(0, 24))
+    smooth.os.release(s)
+    id
+}
+
+/// The program of a window, by its file. Apps from the Store that share one are told apart by their own name.
+pub fn program(h: u64) -> str needs { smooth.os.Os, smooth.os.Com, Desk } {
+    let p = smooth.os.Os.process(0x1000, 0, smooth.os.pid_of(h))
+    if p == 0 { return "" }
+    let path = smooth.os.path_of(p)
+    let _ = smooth.os.Os.close(p)
+    if path.is_empty() { return "" }
+    let file = smooth.disk.last_part(path)
+    // Our own windows count as those of Windows whose place they take: the task manager and Explorer. They are known
+    // by their kind, so that one of another version, under another file name, does not show up with our icon.
+    if smooth.os.Os.window_prop(h, smooth.os.wide("BloodySmoothTasks")) != 0 { return "${smooth.os.system_folder()}\\Taskmgr.exe" }
+    if smooth.os.class_of(h) == "BloodySmooth" || smooth.system.same(file, "explorer.exe") { return "explorer" }
+    if smooth.system.same(file, "ApplicationFrameHost.exe") { let id = app_id(h); return if id.is_empty() { "" } else { "shell:AppsFolder\\${id}" } }
+    path
+}
+/// The windows a taskbar shows, the front one first: number, app, whether it has the focus, title, screen.
+@export("sb_windows")
+pub fn windows(mut out: [u8]) -> u64 {
+    provide { smooth.os.Os, Desk, std.Unsafe } { provide { smooth.os.Com } {
+        let s = list()
+        Desk.look()
+        smooth.system.give_lines(s, mut out)
+    } }
+}
+fn list() -> str needs { smooth.os.Os, smooth.os.Com, Desk } {
+    let front = smooth.os.Os.front()
+    let tried = only("BLOODY_SMOOTH_TEST_APPS")
+    let out = ""
+    for h in smooth.os.windows(0) {
+        if !is_app(h, tried) { continue }
+        let t = smooth.os.room(290)
+        let n = smooth.os.Os.title(h, mut t.slice_mut(0, 290), 290)
+        if n <= 0 { continue }
+        let app = program(h)
+        if !app.is_empty() { out.push("${h}\t${app}\t${if h == front { "1" } else { "0" }}\t${smooth.os.flat(smooth.os.first(t, n.to_u32()))}\t${Desk.side(h)}\n") }
+    }
+    out
+}
+
+/// The taskbar of Windows keeps windows of one program together and shows the icon of its file. So ours have names of
+/// their own there, with the icon, the name and the command for a pinned one.
+@export("taskbar_as")
+pub fn shown_as(h: u64, tasks: bool) {
+    provide { smooth.os.Os, Desk, std.Unsafe } { provide { smooth.os.Com } {
+        let s: u64 = 0
+        if Desk.store(h, smooth.os.guid(STORE), mut s) < 0 { return }
+        let me = smooth.os.me()
+        set(s, 2, if tasks { "\"${me}\" --tasks" } else { "\"${me}\" --files \"\"" })
+        set(s, 4, smooth.os.said(if tasks { "Task Manager" } else { "File Explorer" }))
+        set(s, 3, if tasks { "%SystemRoot%\\System32\\Taskmgr.exe,0" } else { "%SystemRoot%\\explorer.exe,0" })
+        set(s, 5, if tasks { "BloodySmooth.Tasks" } else { "BloodySmooth.Folders" })
+        let _ = smooth.os.com0(s, 7)
+        smooth.os.release(s)
+    } }
+}
+fn set(s: u64, n: u32, value: str) needs { smooth.os.Os, smooth.os.Com } {
+    let k = key(n)
+    let u = smooth.os.wide(value)
+    defer smooth.os.keep(k)
+    defer smooth.os.keep(u)
+    let v = Vec.filled<u8>(24, 0u8)
+    defer smooth.os.keep(v)
+    v.put_u16_le(0, 31)
+    v.put_u64_le(8, smooth.os.at_wide(mut u))
+    let _ = smooth.os.com2(s, 6, smooth.os.at(mut k), smooth.os.at(mut v))
+}
+
+// ---- Windows in the way of the bar ----
+
+/// Whether a window of an app reaches into the place of the bar.
+@export("sb_in_way")
+pub fn in_way() -> u32 needs { smooth.os.Os, Desk } {
+    let bar: [i32; 4] = [0, 0, 0, 0]
+    Desk.home(mut bar)
+    let apps = only("BLOODY_SMOOTH_TEST_APPS")
+    // A test has windows of its own to go by, whatever else is open.
+    let tried = only("BLOODY_SMOOTH_TEST_PID")
+    for h in smooth.os.windows(0) {
+        if smooth.os.Os.is_small(h) != 0 || !is_app(h, apps) || (tried != 0 && smooth.os.pid_of(h) != tried) { continue }
+        // The frame as it is seen, without the invisible border that windows are resized with.
+        let r: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        if smooth.os.Os.window_about(h, 9, mut r, 16) < 0 { continue }
+        if meet(bar, [std.bytes.load_i32_le(r, 0), std.bytes.load_i32_le(r, 4), std.bytes.load_i32_le(r, 8), std.bytes.load_i32_le(r, 12)]) { return 1 }
+    }
+    0
+}
+fn meet(a: [i32; 4], b: [i32; 4]) -> bool {
+    std.num.max(a[0], b[0]) < std.num.min(a[2], b[2]) && std.num.max(a[1], b[1]) < std.num.min(a[3], b[3])
+}
+
+@c_fn("smooth_window_moved")
+pub fn moved(_k: u64, _what: u32, _h: u64, _object: i32, _child: i32, _thread: u32, _ms: u32) { provide { Desk } { Desk.changed() } }
+
+/// Tells when a window was moved, too, for as long as the bar goes out of the way of windows.
+@export("sb_dodge")
+pub fn dodge(on: u32) needs { smooth.os.Os, Desk } {
+    let hook = smooth.os.Os.cell(smooth.os.DODGE)
+    if on != 0 && hook == 0 { hook = Desk.watch(0x000B, 0x000B, 0, Desk.moved(), 0, 0, 2) } else if on == 0 && hook != 0 { let _ = Desk.unwatch(hook); hook = 0 }
+    smooth.os.Os.cell_close(smooth.os.DODGE, hook)
+}
+
+@export("sb_show")
+pub fn show(h: u64) needs { smooth.os.Os, Desk } { if smooth.os.Os.is_small(h) != 0 { let _ = smooth.os.Os.window_show(h, 9) }; Desk.to_front(h) }
+@export("sb_minimize")
+pub fn minimize(h: u64) needs { smooth.os.Os } { let _ = smooth.os.Os.window_show(h, 6) }
+@export("sb_end")
+pub fn end(h: u64) needs { smooth.os.Os } { let _ = smooth.os.Os.post(h, 0x10, 0, 0) }
+
+// ---- Pinned apps ----
+
+const PINS: u64 = 40
+
+/// Where a pinned shortcut stands in the order of the taskbar, which Windows keeps as a list of file names among other data.
+fn pin_place(data: [u8], name: str) -> u64 {
+    let b = smooth.os.wide_bytes(name)
+    let i = std.bytes.find(data, 0, data.len, b.view_of()[0..b.len() - 2])
+    if i >= data.len { 65536 } else { i }
+}
+
+/// The apps pinned to the taskbar of Windows: shortcut, app, name.
+@export("sb_pins")
+pub fn pins(mut out: [u8]) -> u64 { provide { smooth.os.Os, std.Unsafe } { provide { smooth.os.Com } { smooth.system.give_lines(pinned(), mut out) } } }
+fn pinned() -> str needs { smooth.os.Os, smooth.os.Com } {
+    let out = "explorer\texplorer\t${smooth.os.said("File Explorer")}\t\n"
+    let dir = "${smooth.os.known("3eb685db-65f9-4cf6-a03a-e3ef65729f3d")}\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar"
+    let order = smooth.os.reg_bytes(smooth.os.USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Taskband", "Favorites", 8) ?? []
+    let all: Vec<(u64, str)> = []
+    for (t, name) in smooth.disk.things(dir) {
+        if !smooth.disk.is_dir(t) && all.len() < PINS && name.len() > 4 && smooth.system.same(name[name.len() - 4..name.len()], ".lnk") { all.push((pin_place(order, name), name.clone())) }
+    }
+    all.sort_by({ a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } })
+    for (_, name) in all {
+        let link = "${dir}\\${name}"
+        let to = smooth.os.leads_to(link)
+        if !to.is_empty() && !smooth.system.same(smooth.disk.last_part(to), "explorer.exe") { out.push("${link}\t${to}\t${name[0..name.len() - 4]}\t\n") }
+    }
+    out
+}
+
+// ---- Colours ----
+
+const SIDE: u64 = 64
+
+/// A lively colour that goes with a picture, or 0 when there is hardly any colour in it.
+fn lively(px: [u8]) -> u32 {
+    let sum = Vec.filled<f64>(24, 0.0)
+    let i: u64 = 0
+    while i + 4 <= px.len {
+        let b = px[i].to_i32()
+        let g = px[i + 1].to_i32()
+        let r = px[i + 2].to_i32()
+        i += 4
+        let hi = std.num.max(r, std.num.max(g, b))
+        let d = hi - std.num.min(r, std.num.min(g, b))
+        if d < 24 { continue }
+        let by = d.to_f64()
+        let h = if hi == r { (g - b).to_f64() / by } else if hi == g { 2.0 + (b - r).to_f64() / by } else { 4.0 + (r - g).to_f64() / by }
+        if h < 0.0 { h += 6.0 }
+        sum[(h * 4.0).to_u64() % 24] += by * by / hi.to_f64()
+    }
+    let best = 0.0
+    let at: u64 = 24
+    for k in 0u64..24 { let s = sum[k] + (sum[(k + 1) % 24] + sum[(k + 23) % 24]) / 2.0; if s > best { best = s; at = k } }
+    if at == 24 || best < 2000.0 { return 0 }
+    let h = (at.to_f64() + 0.5) / 4.0
+    let c = 0.66 * 0.96
+    let m = 0.96 - c
+    let x = h - 2.0 * (h / 2.0).to_u64().to_f64() - 1.0
+    x = c * (1.0 - if x < 0.0 { -x } else { x })
+    let o: f64 = 0.0
+    let (r, g, b) = match h.to_u64() % 6 { 0 => (c, x, o), 1 => (x, c, o), 2 => (o, c, x), 3 => (o, x, c), 4 => (x, o, c), _ => (c, o, x) }
+    0xFF000000u32 | ((r + m) * 255.0).to_u32() << 16 | ((g + m) * 255.0).to_u32() << 8 | ((b + m) * 255.0).to_u32()
+}
+
+/// The colour that goes with the wallpaper (0), or the accent colour of Windows (1), also when the wallpaper is grey.
+/// 2 is the colour of the cover of what plays, or 0 when it has none.
+@export("sb_accent")
+pub fn accent(of: u32) -> u32 needs { smooth.os.Os, Desk } {
+    if of == 2 { let art = Desk.cover(); return if art == 0 { 0 } else { lively(smooth.os.bytes_at(art, SIDE * SIDE * 4)) } }
+    if of == 0 {
+        let path = smooth.os.room(260)
+        let _ = Desk.parameter(0x73, 260, mut path.slice_mut(0, 260), 0)
+        let px = Vec.filled<u8>(SIDE * SIDE * 4, 0u8)
+        if path[0] != 0 && Desk.picture(path, SIDE.to_i32(), 8, mut px.slice_mut(0, SIDE * SIDE * 4)) { let found = lively(px); if found != 0 { return found } }
+    }
+    let c = (smooth.system.number("Software\\Microsoft\\Windows\\DWM", "AccentColor") ?? 0xFFD77800).to_u32()
+    0xFF000000u32 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255)
+}

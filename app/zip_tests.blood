@@ -1,17 +1,17 @@
 /// Archives and folders, tried on real files in a folder of their own that is deleted afterwards.
 namespace smooth.zip
 
-fn put(path: str, text: [u8]) needs { smooth.disk.Disk } {
-    let f = smooth.disk.Disk.open(path, smooth.disk.MAKE)
-    assert f != 0 && smooth.disk.Disk.write(f, 0, text) == 1
-    smooth.disk.Disk.close(f, 1, 133801632000000000)
+fn put(path: str, text: [u8]) needs { smooth.os.Os } {
+    let f = smooth.disk.open(path, smooth.disk.MAKE)
+    assert f != 0 && smooth.disk.write(f, 0, text) == 1
+    smooth.disk.close(f, 1, 133801632000000000)
 }
-fn got(path: str) -> Vec<u8> needs { smooth.disk.Disk } {
-    let f = smooth.disk.Disk.open(path, smooth.disk.READ_BUSY)
+fn got(path: str) -> Vec<u8> needs { smooth.os.Os } {
+    let f = smooth.disk.open(path, smooth.disk.READ_BUSY)
     if f == 0 { return [] }
-    let n = smooth.disk.Disk.size(f)
+    let n = smooth.disk.size(f)
     let all = read_all(f, 0, n) ?? []
-    smooth.disk.Disk.close(f, 1, 0)
+    smooth.disk.close(f, 1, 0)
     all
 }
 fn is_same(a: [u8], b: [u8]) -> bool { a.len == b.len && std.bytes.common_prefix_len(a, b) == a.len }
@@ -55,13 +55,13 @@ test "times of DOS go both ways" {
     assert to_dos_time(0) == (0x21, 0) && to_dos_time(0xFFFFFFFFFFFFFFFF) == (0x21, 0)
 }
 test "a folder is packed, listed, unpacked, searched and weighed" {
-    provide { smooth.disk.Disk, Desk } {
+    provide { smooth.os.Os, Desk } {
         let root = temp_folder()
         assert !root.is_empty()
         let dir = "${root}\\Tree"
-        let _ = smooth.disk.Disk.make(dir)
-        let _ = smooth.disk.Disk.make("${dir}\\Inner")
-        let _ = smooth.disk.Disk.make("${dir}\\empty")
+        let _ = smooth.disk.make(dir)
+        let _ = smooth.disk.make("${dir}\\Inner")
+        let _ = smooth.disk.make("${dir}\\empty")
         put("${dir}\\text.txt", sample(0, 300000))
         put("${dir}\\Äpfel.bin", sample(1, 70000))
         put("${dir}\\Inner\\far.dat", sample(2, 400000))
@@ -90,10 +90,10 @@ test "a folder is packed, listed, unpacked, searched and weighed" {
     }
 }
 test "broken archives do no harm" {
-    provide { smooth.disk.Disk, Desk } {
+    provide { smooth.os.Os, Desk } {
         let root = temp_folder()
         let dir = "${root}\\s"
-        let _ = smooth.disk.Disk.make(dir)
+        let _ = smooth.disk.make(dir)
         put("${dir}\\a.txt", sample(0, 3000))
         put("${dir}\\b.dat", sample(1, 200))
         put("${dir}\\c.dat", sample(2, 90000))

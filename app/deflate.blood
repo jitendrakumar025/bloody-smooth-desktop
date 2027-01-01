@@ -24,13 +24,13 @@ pub fn pack(f: u64) -> Pack { Pack { f: f, out: std.bytes.Bytes.with_capacity(80
 /// How long the archive is by now.
 pub fn total(p: Pack) -> u64 { p.written + p.out.len() }
 
-pub fn flush(mut p: Pack) needs { smooth.disk.Disk } {
+pub fn flush(mut p: Pack) needs { smooth.os.Os } {
     if p.out.len() == 0 { return }
-    if smooth.disk.Disk.write(p.f, p.written, p.out.view_of()) == 0 { p.bad = true }
+    if smooth.disk.write(p.f, p.written, p.out.view_of()) == 0 { p.bad = true }
     p.written += p.out.len()
     p.out.clear()
 }
-pub fn bytes(mut p: Pack, b: [u8]) needs { smooth.disk.Disk } {
+pub fn bytes(mut p: Pack, b: [u8]) needs { smooth.os.Os } {
     p.out.push_bytes(b)
     if p.out.len() >= 65536 { flush(mut p) }
 }
@@ -156,7 +156,7 @@ fn rows(all: [u8]) -> Vec<(u32, u32)> {
 }
 
 /// One block: what was found in a chunk as single bytes and as repetitions (away << 9 | length).
-fn block(mut p: Pack, s: Slots, token: [u32], raw: [u8], last: bool) needs { smooth.disk.Disk } {
+fn block(mut p: Pack, s: Slots, token: [u32], raw: [u8], last: bool) needs { smooth.os.Os } {
     let fl: [u32; 286] = [0; 286]
     let fd: [u32; 30] = [0; 30]
     let fc: [u32; 19] = [0; 19]
@@ -297,7 +297,7 @@ fn tokens(mut q: Squeeze, kept: u64, end: u64) -> u64 {
 }
 
 /// Packs all of the file `f`, or only copies it with `store`. Gives its size and checksum, and whether it could be read to its end.
-pub fn file(mut p: Pack, mut q: Squeeze, s: Slots, f: u64, store: bool) -> (u64, u32, bool) needs { smooth.disk.Disk, smooth.zip.Desk } {
+pub fn file(mut p: Pack, mut q: Squeeze, s: Slots, f: u64, store: bool) -> (u64, u32, bool) needs { smooth.os.Os, smooth.zip.Desk } {
     let kept: u64 = 0
     let size: u64 = 0
     let crc: u32 = 0
@@ -305,7 +305,7 @@ pub fn file(mut p: Pack, mut q: Squeeze, s: Slots, f: u64, store: bool) -> (u64,
     p.bits = 0
     p.held = 0
     loop {
-        let got = smooth.disk.Disk.read(f, size, mut q.buf.items.slice_mut(kept, kept + CHUNK))
+        let got = smooth.disk.read(f, size, mut q.buf.items.slice_mut(kept, kept + CHUNK))
         if got < 0 { return (size, crc, false) }
         let n = got.to_u64()
         let last = n < CHUNK

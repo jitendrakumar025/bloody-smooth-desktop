@@ -1,4 +1,4 @@
-/// What `native/fetch.c` calls on its threads when a page has come: each kind of page is read by its own part here.
+/// What `pages.blood` calls on its threads when a page has come: each kind of page is read by its own part here.
 namespace smooth.fetched
 
 pub const SKY: u32 = 0
@@ -10,22 +10,21 @@ pub const HUB: u32 = 3
 const BEFORE: i32 = 31
 const AHEAD: i32 = 400
 
-/// Takes the page that came for `key`, which is the `i`th of several, and the answer of the server. Returns how long
-/// the lines are that it writes about it.
-@export("sb_page_read")
-pub fn page_read(which: u32, i: i32, code: i32, key: [u8], page: [u8], mut out: [u8]) -> u64 needs { smooth.calendar.Zones } {
+/// Takes the page that came for `key`, which is the `i`th of several, and the answer of the server. Adds
+/// the lines about it.
+pub fn page_read(which: u32, i: i32, code: i32, key: [u8], page: [u8], room: u64, mut out: Vec<u8>) needs { smooth.calendar.Zones } {
     let who = std.text.from_utf8_lossy(key)
     if which == CALENDARS {
         let today = (std.num.parse_i64(who) ?? 0).to_i32()
-        return whole_lines(smooth.calendar.read(page, today - BEFORE, today + AHEAD, i, code), mut out)
+        whole_lines(smooth.calendar.read(page, today - BEFORE, today + AHEAD, i, code), room, mut out); return
     }
     let lines = if code != 200 { "" } else if which == HUB { smooth.hub.days(page) } else if which == SKY { smooth.sky.forecast(page) } else { smooth.sky.towns(page) }
-    whole_lines("${code}\t${who}\n${lines}", mut out)
+    whole_lines("${code}\t${who}\n${lines}", room, mut out)
 }
 
-/// As many lines as there is room for.
-fn whole_lines(s: [u8], mut out: [u8]) -> u64 {
-    if s.len <= out.len { return out.copy_from(s) }
-    let n = (s[0..out.len].rfind_byte('\n') ?? return 0) + 1
-    out.copy_from(s[0..n])
+/// Adds as many lines as there is room for in all.
+fn whole_lines(s: [u8], room: u64, mut out: Vec<u8>) {
+    let left = room - std.num.min(room, out.len())
+    if s.len <= left { out.push_bytes(s); return }
+    out.push_bytes(s[0..(s[0..left].rfind_byte('\n') ?? return) + 1])
 }

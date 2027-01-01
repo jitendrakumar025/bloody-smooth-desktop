@@ -1,0 +1,99 @@
+/// Processes: all of them at once, as Windows tells of them with one call and without opening any, and what may be changed of one.
+namespace smooth.process
+
+/// One process in what `all` wrote. Its threads follow at `threads_at`.
+@derive(Copy)
+pub struct Process {
+    next: u64, threads: u32, private_set: u64, created: u64, busy: u64, name_bytes: u32, name_at: u64, pid: u32, parent: u32
+    handles: u32, session: u32, bytes: u64, threads_at: u64
+}
+
+pub fn read(b: [u8], at: u64) -> Process {
+    let next = std.bytes.load_u32_le(b, at).to_u64()
+    Process {
+        next: if next == 0 { 0 } else { at + next }, threads: std.bytes.load_u32_le(b, at + 4), private_set: std.bytes.load_u64_le(b, at + 8)
+        created: std.bytes.load_u64_le(b, at + 32), busy: std.bytes.load_u64_le(b, at + 40) + std.bytes.load_u64_le(b, at + 48)
+        name_bytes: std.bytes.load_u16_le(b, at + 56).to_u32(), name_at: std.bytes.load_u64_le(b, at + 64), pid: std.bytes.load_u32_le(b, at + 80)
+        parent: std.bytes.load_u32_le(b, at + 88), handles: std.bytes.load_u32_le(b, at + 96), session: std.bytes.load_u32_le(b, at + 100)
+        bytes: std.bytes.load_u64_le(b, at + 232) + std.bytes.load_u64_le(b, at + 240), threads_at: at + 256
+    }
+}
+
+const MORE: i32 = -1073741820
+
+/// Fills the buffer with all processes, and makes it larger when it has to be. Returns whether there is something in it.
+pub fn all(mut b: Vec<u8>) -> bool needs { smooth.os.Os } {
+    if b.is_empty() { b = Vec.filled<u8>(524288, 0u8) }
+    loop {
+        let n = b.len()
+        let need: u32 = 0
+        let e = smooth.os.Os.system(5, mut b.items.slice_mut(0, n), n.to_u32(), mut need)
+        if e == MORE { b = Vec.filled<u8>(need.to_u64() + 65536, 0u8); continue }
+        return e >= 0
+    }
+}
+
+pub fn name_of(p: Process) -> str needs { smooth.os.Os } { smooth.os.letters_at(p.name_at, (p.name_bytes / 2).to_u64()) }
+
+/// Whether all threads of a process wait because Windows stopped them.
+pub fn asleep(b: [u8], p: Process) -> bool {
+    if p.threads == 0 { return false }
+    for i in 0..p.threads.to_u64() {
+        let t = p.threads_at + i * 80
+        if std.bytes.load_u32_le(b, t + 68) != 5 || std.bytes.load_u32_le(b, t + 72) != 5 { return false }
+    }
+    true
+}
+
+/// The time that all cores together did nothing, and that they had.
+pub fn total() -> (u64, u64) needs { smooth.os.Os } {
+    let idle: u64 = 0
+    let kernel: u64 = 0
+    let user: u64 = 0
+    if smooth.os.Os.times(mut idle, mut kernel, mut user) == 0 { (0, 0) } else { (idle, kernel + user) }
+}
+
+// ---- One process ----
+
+pub const ASK: u32 = 0x1000
+pub const CHANGE: u32 = 0x200
+pub const STOP: u32 = 0x800
+pub const END: u32 = 1
+
+/// Opens a process, if it began at this time: numbers of processes are used again. 0 when it is another one, or Windows does not allow it.
+pub fn open(pid: u32, created: u64, rights: u32) -> u64 needs { smooth.os.Os } {
+    let h = if pid == 0 { 0 } else { smooth.os.Os.process(rights | ASK, 0, pid) }
+    if h == 0 { return 0 }
+    let began: u64 = 0
+    let ended: u64 = 0
+    let kernel: u64 = 0
+    let user: u64 = 0
+    if smooth.os.Os.process_times(h, mut began, mut ended, mut kernel, mut user) != 0 && began == created { return h }
+    let _ = smooth.os.Os.close(h)
+    smooth.os.Os.set_error(87)
+    0
+}
+
+/// Whether Windows stops at once with a blue screen without it.
+pub fn needed(h: u64) -> bool needs { smooth.os.Os } { let yes: i32 = 0; smooth.os.Os.process_needed(h, mut yes) != 0 && yes != 0 }
+
+const SPARING: i32 = 4
+
+/// Whether Windows runs it sparingly, and turning that on or off.
+pub fn efficient(h: u64) -> bool needs { smooth.os.Os } {
+    let s: [u8; 12] = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    smooth.os.Os.process_about(h, SPARING, mut s, 12) != 0 && s[8] & 1 != 0
+}
+pub fn set_efficient(h: u64, on: bool) -> bool needs { smooth.os.Os } {
+    // Without it in both masks Windows decides by itself again.
+    let v: u8 = if on { 1 } else { 0 }
+    let s: [u8; 12] = [1, 0, 0, 0, v, 0, 0, 0, v, 0, 0, 0]
+    smooth.os.Os.process_set(h, SPARING, s, 12) != 0
+}
+
+/// The cores it may use, and those there are.
+pub fn cores(h: u64) -> Option<(u64, u64)> needs { smooth.os.Os } {
+    let own: u64 = 0
+    let all: u64 = 0
+    if smooth.os.Os.process_cores(h, mut own, mut all) != 0 { .Some((own, all)) } else { .None }
+}

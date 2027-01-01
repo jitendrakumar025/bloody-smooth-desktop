@@ -1,0 +1,108 @@
+/// The time zones of the world, from a part of Windows that is only loaded when a calendar names one. Only one thread at a
+/// time reads calendars, and it ends with `done`.
+namespace smooth.zones
+
+extern service Clock {
+    fn to_here(zone: u64, @ptr utc: [u8], @ptr mut here: [u8]) -> i32 = "SystemTimeToTzSpecificLocalTime";
+    @indirect fn make(f: u64, @ptr id: [u16], n: i32, @ptr language: [u8], kind: i32, mut e: i32) -> u64;
+    @indirect fn close(f: u64, at: u64);
+    @indirect fn set(f: u64, at: u64, year: i32, month: i32, day: i32, hour: i32, minute: i32, second: i32, mut e: i32);
+    @indirect fn millis(f: u64, at: u64, mut e: i32) -> f64;
+    @indirect fn known(f: u64, @ptr name: [u16], n: i32, @ptr mut out: [u16], room: i32, @ptr mut system: [u8], mut e: i32) -> i32;
+    @indirect fn windows(f: u64, @ptr name: [u16], n: i32, land: u64, @ptr mut out: [u16], room: i32, mut e: i32) -> i32;
+}
+
+/// The place whose clock is ready: `at` is what ICU has for it, 0 when nobody knows it.
+struct Zone { name: str = "", at: u64 = 0, library: u64 = 0 }
+fn nowhere() -> Zone { Zone {} }
+impl smooth.os.Kept for Zone {
+    fn store(x: Zone, mut to: smooth.os.Out) { to.text(x.name); to.num(x.at); to.num(x.library) }
+    fn fetch(mut from: smooth.os.In) -> Zone { Zone { name: from.text(), at: from.num(), library: from.num() } }
+}
+
+/// Days between 1601, from which Windows counts, and 1970.
+const SINCE: i64 = 134774
+
+fn made(icu: u64, name: str) -> u64 needs { smooth.os.Os, Clock } {
+    let known = smooth.os.of_library(icu, "ucal_getCanonicalTimeZoneID")
+    let windows = smooth.os.of_library(icu, "ucal_getTimeZoneIDForWindowsID")
+    let make = smooth.os.of_library(icu, "ucal_open")
+    if known == 0 || windows == 0 || make == 0 { return 0 }
+    let u = smooth.os.wide(name)
+    let n = u.len().to_i32() - 1
+    let id = smooth.os.room(128)
+    let system: [u8; 1] = [0]
+    let e: i32 = 0
+    let k = Clock.known(known, u, n, mut id.slice_mut(0, 128), 127, mut system, mut e)
+    // Outlook uses the names that Windows has for them.
+    if e > 0 || k <= 0 || system[0] == 0 { e = 0; k = Clock.windows(windows, u, n, 0, mut id.slice_mut(0, 128), 127, mut e) }
+    if e > 0 || k <= 0 { return 0 }
+    e = 0
+    let at = Clock.make(make, id, k, [101u8, 110, 0], 1, mut e)
+    if e > 0 { 0 } else { at }
+}
+
+fn drop_it(icu: u64, at: u64) needs { smooth.os.Os, Clock } {
+    let close = if at == 0 { 0 } else { smooth.os.of_library(icu, "ucal_close") }
+    if close != 0 { Clock.close(close, at) }
+}
+
+/// The clock of a place, which is kept for the next question, and the library it comes from.
+fn clock_of(name: str) -> (u64, u64) needs { smooth.os.Os, Clock } {
+    let (was, at, icu) = smooth.os.with<Zone, (str, u64, u64)>(smooth.os.ZONES, nowhere, { mut z => (z.name.clone(), z.at, z.library) })
+    if was == name { return (icu, at) }
+    if icu == 0 { icu = smooth.os.Os.library(smooth.os.wide("icu.dll"), 0, 0x800) }
+    drop_it(icu, at)
+    let new = if icu == 0 { 0 } else { made(icu, name) }
+    smooth.os.with<Zone, ()>(smooth.os.ZONES, nowhere, { mut z => { z.name = name.clone(); z.at = new; z.library = icu } })
+    (icu, new)
+}
+
+/// Seconds since 1601 in UTC of a moment that the clock of a place shows.
+fn seconds(day: i32, minute: i32, place: str) -> Option<i64> needs { smooth.os.Os, Clock } {
+    if place == "Z" { return .Some((day.to_i64() + SINCE) * 86400 + minute.to_i64() * 60) }
+    let (icu, at) = clock_of(place)
+    if at == 0 { return .None }
+    let (y, m, d) = smooth.calendar.date_of(day)
+    let e: i32 = 0
+    Clock.set(smooth.os.of_library(icu, "ucal_setDateTime"), at, y, m - 1, d, minute / 60, minute % 60, 0, mut e)
+    let ms = Clock.millis(smooth.os.of_library(icu, "ucal_getMillis"), at, mut e)
+    if e > 0 { .None } else { .Some((ms + 0.5 + 11644473600000.0).to_i64() / 1000) }
+}
+
+/// Takes a day since 1970, a minute of it, and the place whose clock says so: "Z" is UTC. Writes the day and the minute by
+/// the clock of this computer. Returns 0 for a place that nobody knows.
+@export("sb_zone_here")
+pub fn here(day: i32, minute: i32, zone: [u8], mut out: [i32]) -> u32 {
+    provide { smooth.os.Os, std.Unsafe } { provide { Clock } {
+        if out.len < 2 || zone.len == 0 || zone.len >= 72 || day.to_i64() < -SINCE || day > 10000000 { return 0 }
+        let all = seconds(day, minute, std.text.from_utf8_lossy(zone)) ?? return 0
+        if all < 0 { return 0 }
+        let (y, m, d) = smooth.calendar.date_of((all / 86400 - SINCE).to_i32())
+        let of_day = (all % 86400).to_u32()
+        let utc = Vec.filled<u8>(16, 0u8)
+        utc.put_u16_le(0, y.to_u16())
+        utc.put_u16_le(2, m.to_u16())
+        utc.put_u16_le(6, d.to_u16())
+        utc.put_u16_le(8, (of_day / 3600).to_u16())
+        utc.put_u16_le(10, (of_day / 60 % 60).to_u16())
+        utc.put_u16_le(12, (of_day % 60).to_u16())
+        let t: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        if Clock.to_here(0, utc, mut t) == 0 { return 0 }
+        out[1] = std.bytes.load_u16_le(t, 8).to_i32() * 60 + std.bytes.load_u16_le(t, 10).to_i32()
+        out[0] = smooth.calendar.day_of(std.bytes.load_u16_le(t, 0).to_i32(), std.bytes.load_u16_le(t, 2).to_i32(), std.bytes.load_u16_le(t, 6).to_i32())
+        1
+    } }
+}
+
+@export("sb_zone_done")
+pub fn done() {
+    provide { smooth.os.Os, std.Unsafe } { provide { Clock } {
+        let (at, icu) = smooth.os.with<Zone, (u64, u64)>(smooth.os.ZONES, nowhere, { mut z =>
+            z.name = ""
+            (std.mem.replace(mut z.at, 0u64), std.mem.replace(mut z.library, 0u64))
+        })
+        drop_it(icu, at)
+        if icu != 0 { let _ = smooth.os.Os.library_free(icu) }
+    } }
+}

@@ -1,0 +1,483 @@
+/// The icons that programs put beside the clock. Windows keeps a list of all that it has ever shown, with program, number
+/// and picture, and tells for each whether it is there now. Both are only read here. For a click, Windows' own list of
+/// hidden icons is opened and the click goes to the icon in it, so the program notices no difference.
+///
+/// Until 0.12 a hidden window stood in for the taskbar and listened to what programs say. Explorer crashed once inside
+/// TranslucentTB when that window went away, so nothing here pretends to be the taskbar or tells programs of a new one.
+namespace smooth.tray
+
+extern service Tray {
+    fn place(@ptr who: [u8], @ptr mut out: [u8]) -> i32 = "Shell_NotifyIconGetRect";
+    fn next(parent: u64, after: u64, class: u64, title: u64) -> u64 = "FindWindowExW";
+    fn stream(@ptr b: [u8], n: u32) -> u64 = "SHCreateMemStream";
+    fn send(n: u32, @ptr all: [u8], size: i32) -> u32 = "SendInput";
+    fn key(which: i32) -> i32 = "GetAsyncKeyState";
+    fn pointer(@ptr mut out: [u8]) -> i32 = "GetCursorPos";
+    fn point_to(x: i32, y: i32) -> i32 = "SetCursorPos";
+    /// Both take a point as one number: y in the upper half.
+    fn screen_at(point: u64, how: u32) -> u64 = "MonitorFromPoint";
+    fn window_at(point: u64) -> u64 = "WindowFromPoint";
+    fn measure(what: i32) -> i32 = "GetSystemMetrics";
+    @c_symbol("smooth_tray")
+    fn thread() -> std.ffi.CFn<fn(u64) -> u32>;
+}
+
+const LIST: str = "Control Panel\\NotifyIconSettings"
+const MOST: u64 = 64
+const ENTRIES: u64 = 400
+const SIDE: u32 = 64
+const WAITING: u64 = 8
+/// `WM_APP` + 11: other icons are there, or other pictures.
+const NEWS: u32 = 0x800B
+const PAUSE: u32 = 20000
+const LATER: u64 = 300000
+const LEFT: u32 = 0
+const RIGHT: u32 = 1
+const DOUBLE: u32 = 2
+const MIDDLE: u32 = 3
+const BAR: str = "Shell_TrayWnd"
+const HIDDEN: str = "TopLevelWindowForOverflowXamlIsland"
+
+struct Icon {
+    number: u32 = 0
+    /// Its name in Windows' list, and how Windows is asked about it.
+    key: str = ""
+    who: Vec<u8> = []
+    promoted: bool = false
+    gone: bool = false
+    seen: bool = false
+    /// Of the picture as it is in the list.
+    sum: u32 = 0
+    tip: str = ""
+    path: str = ""
+    /// Where the picture that came last is, and the one on the screen, which only the window's thread frees.
+    fresh: u64 = 0
+    shown: u64 = 0
+}
+/// `clicks` are the number of an icon and how it is clicked, oldest first. With `all` everything is looked at again.
+struct Icons { icons: Vec<Icon> = [], last: u32 = 0, thread: u64 = 0, quit: u64 = 0, wake: u64 = 0, all: bool = false, clicks: Vec<u32> = [] }
+fn nothing() -> Icons { Icons {} }
+impl smooth.os.Kept for Icons {
+    fn store(x: Icons, mut to: smooth.os.Out) {
+        to.num(x.last.to_u64()); to.num(x.thread); to.num(x.quit); to.num(x.wake); to.num(if x.all { 1 } else { 0 })
+        to.num(x.clicks.len())
+        for c in x.clicks { to.num(c.to_u64()) }
+        to.num(x.icons.len())
+        for i in x.icons {
+            to.num(i.number.to_u64()); to.text(i.key); to.bytes(i.who); to.num(if i.promoted { 1 } else { 0 }); to.num(if i.gone { 1 } else { 0 }); to.num(if i.seen { 1 } else { 0 })
+            to.num(i.sum.to_u64()); to.text(i.tip); to.text(i.path); to.num(i.fresh); to.num(i.shown)
+        }
+    }
+    fn fetch(mut from: smooth.os.In) -> Icons {
+        let x = Icons { last: from.num().to_u32(), thread: from.num(), quit: from.num(), wake: from.num(), all: from.num() != 0 }
+        for _ in 0..from.num() { x.clicks.push(from.num().to_u32()) }
+        for _ in 0..from.num() {
+            x.icons.push(Icon {
+                number: from.num().to_u32(), key: from.text(), who: from.bytes(), promoted: from.num() != 0, gone: from.num() != 0, seen: from.num() != 0
+                sum: from.num().to_u32(), tip: from.text(), path: from.text(), fresh: from.num(), shown: from.num()
+            })
+        }
+        x
+    }
+}
+
+/// In a test only the icons of the test are shown: its number, 0 for all, -1 for none at all.
+fn only() -> i64 needs { smooth.os.Os } {
+    let pid = smooth.os.env("BLOODY_SMOOTH_TEST_PID")
+    if !pid.is_empty() { std.num.parse_i64(pid) ?? 0 } else if smooth.os.env("BLOODY_SMOOTH_HOME").is_empty() { 0 } else { -1 }
+}
+
+fn changed() needs { smooth.os.Os } { let _ = smooth.os.Os.post(smooth.os.Os.window(), NEWS, 0, 0) }
+
+/// Where an icon is: left, top, right and bottom. Nothing when it is not there.
+fn place(who: [u8]) -> Option<(i32, i32, i32, i32)> needs { Tray } {
+    let r: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    if Tray.place(who, mut r) < 0 { return .None }
+    .Some((std.bytes.load_u32_le(r, 0).to_i32(), std.bytes.load_u32_le(r, 4).to_i32(), std.bytes.load_u32_le(r, 8).to_i32(), std.bytes.load_u32_le(r, 12).to_i32()))
+}
+fn there(who: [u8]) -> bool needs { Tray } { place(who) is .Some { value: _ } }
+
+// ---- Pictures ----
+
+/// A picture from the list as `SIDE` x `SIDE` pixels with colours multiplied by alpha.
+fn decode(png: [u8]) -> Vec<u8> needs { smooth.os.Os, smooth.os.Com, Tray } {
+    let size = (SIDE * SIDE * 4).to_u64()
+    let none: Vec<u8> = []
+    let f: u64 = 0
+    if smooth.os.Os.com_make(smooth.os.guid("cacaf262-9370-4615-a13b-9f5539da4c0a"), 0, 1, smooth.os.guid("ec5ec8a9-c395-4314-9c77-54d7a935ff70"), mut f) < 0 { return none }
+    let from = Tray.stream(png, png.len.to_u32())
+    let px = Vec.filled<u8>(size, 0u8)
+    let like = smooth.os.guid("6fddc324-4e03-4bfe-b185-3d77768dc910")
+    defer smooth.os.keep(like)
+    let slot = Vec.filled<u8>(8, 0u8)
+    let d: u64 = 0
+    let frame: u64 = 0
+    let c: u64 = 0
+    let s: u64 = 0
+    if from != 0 && smooth.os.com4(f, 4, from, 0, 0, smooth.os.at(mut slot)) >= 0 { d = std.bytes.load_u64_le(slot, 0) }
+    if d != 0 && smooth.os.com2(d, 13, 0, smooth.os.at(mut slot)) >= 0 { frame = std.bytes.load_u64_le(slot, 0) }
+    if frame != 0 && smooth.os.com1(f, 10, smooth.os.at(mut slot)) >= 0 { c = std.bytes.load_u64_le(slot, 0) }
+    if c != 0 && smooth.os.com1(f, 11, smooth.os.at(mut slot)) >= 0 { s = std.bytes.load_u64_le(slot, 0) }
+    let ok = s != 0 && smooth.os.com6(c, 8, frame, smooth.os.at(mut like), 0, 0, 0, 0) >= 0
+        && smooth.os.com4(s, 8, c, SIDE.to_u64(), SIDE.to_u64(), 3) >= 0
+        && smooth.os.com4(s, 7, 0, (SIDE * 4).to_u64(), size, smooth.os.at(mut px)) >= 0
+    for it in [s, c, frame, d, f, from] { smooth.os.release(it) }
+    if ok { px } else { none }
+}
+
+/// The picture of "tray:7", for the window's thread: `native/bar.c`.
+@export("tray_art")
+pub fn art(name: u64) -> u64 needs { smooth.os.Os } {
+    let s = smooth.os.text_at(name)
+    let number = if s.len() > 5 { (std.num.parse_u64(s[5..s.len()]) ?? 0).to_u32() } else { 0 }
+    if number == 0 { return 0 }
+    smooth.os.with<Icons, u64>(smooth.os.TRAY, nothing, { mut t =>
+        let at: u64 = 0
+        for i in 0..t.icons.len() { if t.icons[i].number == number { at = t.icons[i].shown; break } }
+        at
+    })
+}
+
+// ---- Windows' list ----
+
+/// Paths in the list may begin with the number of a folder of Windows instead of its name.
+fn whole_path(path: str) -> str needs { smooth.os.Os } {
+    if !path.starts_with("{") || path.len() < 39 || path.byte(37) != '}' { return path.clone() }
+    let dir = smooth.os.known(path[1..37].clone())
+    if dir.is_empty() { path.clone() } else { "${dir}${path[38..path.len()]}" }
+}
+
+/// A sum that is another one when the first of a program in the list has come or its last one has gone.
+fn runs_now(listed: Vec<str>) -> u64 needs { smooth.os.Os } {
+    let sum: u64 = 0
+    let all = smooth.system.running()
+    for i in 0..listed.len() { if all.any({ p => smooth.system.same(p.1, listed[i]) }) { sum = sum.wrapping_add((i + 1).wrapping_mul(0x9E3779B97F4A7C15)) } }
+    sum
+}
+
+/// Finds the window of a program that an icon with this number belongs to.
+fn find_window(pids: Vec<u32>, mut who: Vec<u8>) -> bool needs { smooth.os.Os, Tray } {
+    // Windows on the screen, and then those that only hear messages.
+    for parent in [0u64, 0xFFFFFFFFFFFFFFFD] {
+        let h: u64 = 0
+        loop {
+            h = Tray.next(parent, h, 0, 0)
+            if h == 0 { break }
+            if !pids.contains(smooth.os.pid_of(h)) { continue }
+            who.put_u64_le(8, h)
+            if there(who) { return true }
+        }
+    }
+    false
+}
+
+/// A program in the list that runs now, with what the list says about its icon.
+struct Entry { key: str, path: str, pids: Vec<u32> }
+
+/// Goes through Windows' list and keeps what is on the taskbar now. Returns the files of all programs in it, each once.
+fn look() -> Vec<str> needs { smooth.os.Os, smooth.os.Com, Tray } {
+    let listed: Vec<str> = []
+    let root: u64 = 0
+    if smooth.os.Os.reg_open(smooth.os.USER, smooth.os.wide(LIST), 0, smooth.os.READ, mut root) != 0 { return listed }
+    let keys = smooth.os.reg_names(root)
+    let _ = smooth.os.Os.reg_close(root)
+    keys.truncate(ENTRIES)
+    let me = only()
+    let running = smooth.system.running()
+    // Only programs whose file has a name from the list are asked where that file is.
+    let where: Map<u32, str> = Map.new()
+    let entries: Vec<Entry> = []
+    for key in keys {
+        let path = whole_path(smooth.os.reg_text(smooth.os.USER, "${LIST}\\${key}", "ExecutablePath") ?? "")
+        if path.is_empty() { continue }
+        let file = smooth.disk.last_part(path)
+        if !listed.any({ l => smooth.system.same(l, file) }) { listed.push(file.clone()) }
+        let pids: Vec<u32> = []
+        for p in running {
+            if !smooth.system.same(p.1, file) || (me != 0 && p.0.to_i64() != me) { continue }
+            if where.get_cloned(p.0) is .None {
+                let h = smooth.os.Os.process(0x1000, 0, p.0)
+                where.insert(p.0, if h == 0 { "" } else { smooth.os.path_of(h) })
+                if h != 0 { let _ = smooth.os.Os.close(h) }
+            }
+            if smooth.system.same(where.get_cloned(p.0) ?? "", path) { pids.push(p.0) }
+        }
+        if !pids.is_empty() { entries.push(Entry { key: key.clone(), path: path, pids: pids }) }
+    }
+    smooth.os.with<Icons, ()>(smooth.os.TRAY, nothing, { mut t => { for i in 0..t.icons.len() { t.icons[i].seen = false } } })
+    let news = false
+    for e in entries { if keep(e) { news = true } }
+    let left = smooth.os.with<Icons, bool>(smooth.os.TRAY, nothing, { mut t =>
+        let some = false
+        for i in 0..t.icons.len() { if !t.icons[i].gone && !t.icons[i].seen { t.icons[i].gone = true; some = true } }
+        some
+    })
+    if news || left { changed() }
+    listed
+}
+
+/// Keeps one icon if it is on the taskbar. Returns whether something about it is new.
+fn keep(e: Entry) -> bool needs { smooth.os.Os, smooth.os.Com, Tray } {
+    let at = "${LIST}\\${e.key}"
+    let who = Vec.filled<u8>(40, 0u8)
+    who.put_u32_le(0, 40)
+    let id = smooth.os.reg_text(smooth.os.USER, at, "IconGuid") ?? ""
+    let blue = false
+    if id.len() == 38 {
+        let b = smooth.os.guid(id[1..37].clone())
+        for i in 0..16 { who[20 + i] = b[i] }
+        if !there(who) { return false }
+        blue = smooth.system.same(id, "{6da68f06-00f1-4e6e-8158-7f1ffd4f9db9}")
+    } else {
+        let uid = smooth.os.reg_number(smooth.os.USER, at, "UID") ?? return false
+        who.put_u32_le(16, uid.to_u32())
+        if !find_window(e.pids, mut who) { return false }
+    }
+    let promoted = (smooth.os.reg_number(smooth.os.USER, at, "IsPromoted") ?? 0) != 0
+    let tip = smooth.os.reg_text(smooth.os.USER, at, "InitialTooltip") ?? ""
+    let cut = std.num.min(tip.find("\r") ?? tip.len(), tip.find("\n") ?? tip.len())
+    tip = tip[0..cut].clone()
+    let png = smooth.os.reg_bytes(smooth.os.USER, at, "IconSnapshot", 8) ?? []
+    let sum: u32 = 0
+    for b in png { sum = (sum ^ b.to_u32()).wrapping_mul(16777619) }
+    let was = smooth.os.with<Icons, Option<u32>>(smooth.os.TRAY, nothing, { mut t =>
+        let found: Option<u32> = .None
+        for i in 0..t.icons.len() { if !t.icons[i].gone && t.icons[i].key == e.key { found = .Some(t.icons[i].sum); break } }
+        found
+    })
+    let px: Vec<u8> = if !png.is_empty() && (was is .None || (was ?? 0) != sum) { decode(png) } else { [] }
+    if tip.is_empty() && was is .None {
+        // The icon for Bluetooth belongs to the taskbar itself.
+        tip = if blue { "Bluetooth" } else { smooth.system.name(e.path) }
+        if tip.ends_with(".Root") { tip = tip[0..tip.len() - 5].clone() }
+    }
+    let picture = if px.is_empty() { 0 } else { smooth.os.Os.local(0, px.len()) }
+    if picture != 0 { let _ = smooth.os.Os.copy_out(picture, px, px.len()) }
+    // A picture that nobody has seen is free again, and so is one without a place.
+    let old = picture
+    let news = smooth.os.with<Icons, bool>(smooth.os.TRAY, nothing, { mut t =>
+        let new = false
+        let i: u64 = 0
+        while i < t.icons.len() && (t.icons[i].gone || t.icons[i].key != e.key) { i += 1 }
+        if i == t.icons.len() && i < MOST {
+            t.last += 1
+            t.icons.push(Icon { number: t.last, key: e.key.clone(), path: e.path.clone() })
+            new = true
+        }
+        if i < t.icons.len() {
+            t.icons[i].who = who.clone()
+            t.icons[i].promoted = promoted
+            t.icons[i].seen = true
+            if !tip.is_empty() && t.icons[i].tip != tip { t.icons[i].tip = tip.clone(); new = true }
+            if picture != 0 { old = std.mem.replace(mut t.icons[i].fresh, picture); t.icons[i].sum = sum; new = true }
+        }
+        new
+    })
+    if old != 0 { let _ = smooth.os.Os.local_free(old) }
+    news
+}
+
+/// Whether all that is shown is still there. Costs a question to the taskbar for each.
+fn as_before() -> bool needs { smooth.os.Os, Tray } {
+    let all = smooth.os.with<Icons, Vec<Vec<u8>>>(smooth.os.TRAY, nothing, { mut t =>
+        let out: Vec<Vec<u8>> = []
+        for i in 0..t.icons.len() { if !t.icons[i].gone { out.push(t.icons[i].who.clone()) } }
+        out
+    })
+    for who in all { if !there(who) { return false } }
+    true
+}
+
+// ---- Clicks ----
+
+/// The oldest click that waits, or 0. With a click only if it is this one.
+fn next_click(only_this: u32) -> u32 needs { smooth.os.Os } {
+    smooth.os.with<Icons, u32>(smooth.os.TRAY, nothing, { mut t =>
+        if t.clicks.is_empty() || (only_this != 0 && t.clicks[0] != only_this) { 0 } else { t.clicks.remove(0) ?? 0 }
+    })
+}
+
+/// A button that is held down while the pointer goes elsewhere would be let go in the wrong place.
+fn wait_buttons() needs { smooth.os.Os, Tray } {
+    for _ in 0..100 { if (Tray.key(1) | Tray.key(2) | Tray.key(4)) & 0x8000 == 0 { return }; smooth.os.Os.sleep(10) }
+}
+
+fn in_front(kind: str) -> bool needs { smooth.os.Os } { let h = smooth.os.Os.front(); h != 0 && smooth.os.class_of(h) == kind }
+fn wait_front(kind: str, most: u32) -> bool needs { smooth.os.Os } {
+    let t: u32 = 0
+    while t < most { if in_front(kind) { return true }; smooth.os.Os.sleep(15); t += 15 }
+    in_front(kind)
+}
+fn list_window() -> u64 needs { smooth.os.Os } { smooth.os.Os.window_named(smooth.os.wide(HIDDEN), .None) }
+
+/// The list fades out for a moment after it was closed. A click in that time would be lost.
+fn close_list(list: u64) needs { smooth.os.Os, smooth.shell.Keyboard } {
+    smooth.shell.press([0x1B, -0x1B])
+    for _ in 0..80 { if list == 0 || smooth.os.Os.is_shown(list) == 0 { return }; smooth.os.Os.sleep(15) }
+}
+
+fn pointer() -> (i32, i32) needs { Tray } {
+    let b: [u8; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    let _ = Tray.pointer(mut b)
+    (std.bytes.load_u32_le(b, 0).to_i32(), std.bytes.load_u32_le(b, 4).to_i32())
+}
+fn point(x: i32, y: i32) -> u64 { x.to_u32().to_u64() | (y.to_u32().to_u64() << 32) }
+
+/// Where on all screens together a pixel is, as `SendInput` counts it.
+fn part_of(at: i32, from: i32, size: i32) -> i32 {
+    let s = std.num.max(size, 1).to_i64()
+    (((at - from).to_i64() * 65536 + s / 2) / s + 32768 / s).to_i32()
+}
+
+/// Clicks on an icon where Windows shows it: on the taskbar, or in the list of hidden ones, which is opened first.
+fn click_on(who: [u8], number: u32, promoted: bool, asked: u32) needs { smooth.os.Os, smooth.shell.Keyboard, Tray } {
+    let how = asked
+    // Win+B goes to the arrow beside the clock, and brings back a taskbar that hides.
+    // After a click with the right button the list may still be open.
+    let list = list_window()
+    let open = list != 0 && smooth.os.Os.is_shown(list) != 0
+    if !open || promoted {
+        smooth.shell.press([0x5B, 0x42, -0x42, -0x5B])
+        if !wait_front(BAR, 1000) { return }
+    }
+    if !open && !promoted {
+        smooth.shell.press([0x0D, -0x0D])
+        if !wait_front(HIDDEN, 1500) { if in_front(BAR) { smooth.shell.press([0x1B, -0x1B]) }; return }
+    }
+    // It slides in. The place counts when it has stayed the same for a moment.
+    let r = (0i32, 0i32, 0i32, 0i32)
+    let last = r
+    let same: u32 = 0
+    for _ in 0..60 {
+        if same >= 4 { break }
+        r = place(who) ?? break
+        let still = r.0 == last.0 && r.1 == last.1 && r.2 == last.2 && r.3 == last.3
+        same = if still && r.2 > r.0 && Tray.screen_at(point((r.0 + r.2) / 2, (r.1 + r.3) / 2), 0) != 0 { same + 1 } else { 0 }
+        last = r
+        smooth.os.Os.sleep(15)
+    }
+    let x = (r.0 + r.2) / 2
+    let y = (r.1 + r.3) / 2
+    let under = if r.2 > r.0 { Tray.window_at(point(x, y)) } else { 0 }
+    if under != 0 { under = smooth.os.Os.root(under, 2) }
+    // Nothing else may get the click.
+    if under == 0 || smooth.os.class_of(under) != (if promoted { BAR } else { HIDDEN }) { if in_front(BAR) || in_front(HIDDEN) { smooth.shell.press([0x1B, -0x1B]) }; return }
+    // The second half of a double click may have come in the meantime.
+    if how == LEFT && next_click(number << 2 | DOUBLE) != 0 { how = DOUBLE }
+    wait_buttons()
+    let (old_x, old_y) = pointer()
+    let _ = Tray.point_to(x, y)
+    smooth.os.Os.sleep(40)
+    // The way there and the click go together, so that a hand on the mouse cannot come between them.
+    let n: u64 = if how == DOUBLE { 5 } else { 3 }
+    let in_all = Vec.filled<u8>(n * 40, 0u8)
+    in_all.put_u32_le(8, part_of(x, Tray.measure(76), Tray.measure(78)).to_u32())
+    in_all.put_u32_le(12, part_of(y, Tray.measure(77), Tray.measure(79)).to_u32())
+    in_all.put_u32_le(20, 0x1 | 0x8000 | 0x4000)
+    let down: u32 = if how == RIGHT { 0x8 } else if how == MIDDLE { 0x20 } else { 0x2 }
+    for k in 1..n { in_all.put_u32_le(k * 40 + 20, if k % 2 == 1 { down } else { down << 1 }) }
+    let _ = Tray.send(n.to_u32(), in_all, 40)
+    // A menu opens at the pointer, which stays there for it.
+    if how == RIGHT { return }
+    smooth.os.Os.sleep(120)
+    // Back to where it was, unless it has been moved since.
+    let (now_x, now_y) = pointer()
+    if now_x - x < 3 && x - now_x < 3 && now_y - y < 3 && y - now_y < 3 { let _ = Tray.point_to(old_x, old_y) }
+    if in_front(HIDDEN) { close_list(list_window()) }
+}
+
+// ---- The thread, and what the bar asks ----
+
+@c_fn("smooth_tray")
+pub fn thread(_x: u64) -> u32 {
+    provide { smooth.os.Os, smooth.shell.Keyboard, smooth.taskbar.Taskbar, Tray, std.Unsafe } { provide { smooth.os.Com } {
+        let _ = smooth.os.Os.com_begin(0, 0)
+        run()
+        smooth.os.Os.com_end()
+    } }
+    0
+}
+fn run() needs { smooth.os.Os, smooth.os.Com, smooth.shell.Keyboard, smooth.taskbar.Taskbar, Tray } {
+    let (quit, wake) = smooth.os.with<Icons, (u64, u64)>(smooth.os.TRAY, nothing, { mut t => (t.quit, t.wake) })
+    let both = Vec.filled<u8>(16, 0u8)
+    both.put_u64_le(0, quit)
+    both.put_u64_le(8, wake)
+    let listed: Vec<str> = []
+    let sum: u64 = 0
+    let again: u64 = 0
+    loop {
+        loop {
+            let c = next_click(0)
+            if c == 0 { break }
+            let (who, promoted) = smooth.os.with<Icons, (Vec<u8>, bool)>(smooth.os.TRAY, nothing, { mut t =>
+                let none: Vec<u8> = []
+                let found = (none, false)
+                for i in 0..t.icons.len() { if t.icons[i].number == c >> 2 && !t.icons[i].gone { found = (t.icons[i].who.clone(), t.icons[i].promoted); break } }
+                found
+            })
+            if who.is_empty() { continue }
+            smooth.taskbar.lend(true)
+            click_on(who, c >> 2, promoted, c & 3)
+            smooth.taskbar.lend(false)
+        }
+        let all = smooth.os.with<Icons, bool>(smooth.os.TRAY, nothing, { mut t => std.mem.replace(mut t.all, false) })
+        // A program may show its icon some time after it has started, so there is a second look soon after a change.
+        let other = runs_now(listed) != sum || !as_before()
+        if all || other || smooth.os.Os.ticks() >= again {
+            listed = look()
+            sum = runs_now(listed)
+            again = smooth.os.Os.ticks() + (if other { PAUSE.to_u64() } else { LATER })
+        }
+        if smooth.os.Os.wait_any(2, both, 0, PAUSE) == 0 { return }
+    }
+}
+
+/// Begins (1) or ends (0) showing the icons. 2 looks at once whether there are others now.
+@export("sb_tray")
+pub fn tray(on: u32) needs { smooth.os.Os, Tray } {
+    let (h, quit, wake) = smooth.os.with<Icons, (u64, u64, u64)>(smooth.os.TRAY, nothing, { mut t => (t.thread, t.quit, t.wake) })
+    if on == 1 && h == 0 && only() >= 0 {
+        quit = smooth.os.Os.event(0, 1, 0, .None)
+        wake = smooth.os.Os.event(0, 0, 0, .None)
+        smooth.os.with<Icons, ()>(smooth.os.TRAY, nothing, { mut t => { t.quit = quit; t.wake = wake; t.all = true } })
+        h = smooth.os.Os.thread(0, 0, Tray.thread(), 0, 0, 0)
+        smooth.os.with<Icons, ()>(smooth.os.TRAY, nothing, { mut t => { t.thread = h } })
+    } else if on == 2 && h != 0 {
+        smooth.os.with<Icons, ()>(smooth.os.TRAY, nothing, { mut t => { t.all = true } })
+        let _ = smooth.os.Os.event_set(wake)
+    } else if on == 0 && h != 0 {
+        let _ = smooth.os.Os.event_set(quit)
+        let _ = smooth.os.Os.wait(h, 6000)
+        for it in [h, quit, wake] { let _ = smooth.os.Os.close(it) }
+        smooth.os.with<Icons, ()>(smooth.os.TRAY, nothing, { mut t => { t.thread = 0; t.quit = 0; t.wake = 0; for i in 0..t.icons.len() { t.icons[i].gone = true } } })
+        changed()
+    }
+}
+
+/// A line for each icon: number, program, name. From here on `art` has the newest pictures.
+@export("sb_tray_news")
+pub fn news(mut out: [u8]) -> u64 needs { smooth.os.Os } {
+    let old: Vec<u64> = []
+    let s = smooth.os.with<Icons, str>(smooth.os.TRAY, nothing, { mut t =>
+        let lines = ""
+        let i: u64 = 0
+        while i < t.icons.len() {
+            if t.icons[i].gone { old.push(t.icons[i].fresh); old.push(t.icons[i].shown); i += 1; continue }
+            if t.icons[i].fresh != 0 { old.push(t.icons[i].shown); t.icons[i].shown = std.mem.replace(mut t.icons[i].fresh, 0u64) }
+            if t.icons[i].shown != 0 { lines.push("${t.icons[i].number}\t${t.icons[i].path}\t${smooth.os.flat(t.icons[i].tip)}\n") }
+            i += 1
+        }
+        t.icons.retain({ x => !x.gone })
+        lines
+    })
+    for it in old { if it != 0 { let _ = smooth.os.Os.local_free(it) } }
+    smooth.system.give_lines(s, mut out)
+}
+
+/// Clicks on an icon: 0 left, 1 right, 2 twice, 3 with the middle button.
+@export("sb_tray_use")
+pub fn use_it(number: u32, how: u32) needs { smooth.os.Os } {
+    if number == 0 || how > MIDDLE { return }
+    let wake = smooth.os.with<Icons, u64>(smooth.os.TRAY, nothing, { mut t => if t.thread != 0 && t.clicks.len() < WAITING { t.clicks.push(number << 2 | how) }; t.wake })
+    if wake != 0 { let _ = smooth.os.Os.event_set(wake) }
+}

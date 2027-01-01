@@ -2,8 +2,65 @@
 namespace smooth.walls
 
 extern service Walls {
-    /// Two folders, a line for each: the user's own pictures, and those that come with Windows. A test names one of its own.
-    fn folders(mut out: [u8]) -> u64 = "sb_wall_folders";
+    fn parameter(what: u32, n: u32, @ptr mut path: [u16], how: u32) -> i32 = "SystemParametersInfoW";
+    @c_symbol("smooth_wall_up")
+    fn thread() -> std.ffi.CFn<fn(u64) -> u32>;
+}
+
+/// In a test the wallpaper is only a line in a file, and there is one folder.
+fn pretend() -> str needs { smooth.os.Os } { smooth.os.env("BLOODY_SMOOTH_TEST_WALL") }
+
+fn wallpaper() -> str needs { smooth.os.Os, Walls } {
+    let test_file = pretend()
+    if !test_file.is_empty() { return std.text.from_utf8_lossy(smooth.disk.all_of(test_file, 259) ?? []) }
+    let b = smooth.os.room(260)
+    let _ = Walls.parameter(0x73, 260, mut b.slice_mut(0, 260), 0)
+    smooth.os.upto_end(b)
+}
+
+/// The picture on the desktop, and after a star when it was written, because Windows uses one name for many pictures.
+@export("sb_wall_now")
+pub fn wall_now(mut out: [u8]) -> u64 needs { smooth.os.Os, Walls } {
+    let path = wallpaper()
+    let about: [u64; 4] = [0, 0, 0, 0]
+    if path.is_empty() || smooth.disk.about(path, mut about) == 0 { return 0 }
+    let hex = Vec.new<u8>()
+    hex.push_hex(about[3], 16, .Lower)
+    smooth.system.give("${path}*${std.text.from_utf8_lossy(hex)}", mut out)
+}
+
+struct Path { of: str }
+impl smooth.os.Kept for Path {
+    fn store(x: Path, mut to: smooth.os.Out) { to.text(x.of) }
+    fn fetch(mut from: smooth.os.In) -> Path { Path { of: from.text() } }
+}
+
+@c_fn("smooth_wall_up")
+pub fn put_up(arg: u64) -> u32 {
+    provide { smooth.os.Os, Walls } {
+        let path = smooth.os.taken<Path>(arg).of
+        let test_file = pretend()
+        if test_file.is_empty() { let u = smooth.os.wide(path); let n = u.len(); let _ = Walls.parameter(0x14, 0, mut u.slice_mut(0, n), 3) } else { let _ = smooth.disk.put(test_file, path) }
+        let _ = smooth.os.Os.post(smooth.os.Os.window(), 0x1A, 0x14, 0)
+    }
+    0
+}
+
+/// Puts a picture on the desktop. Returns the one that was there, so that it can be chosen again. When Windows keeps that
+/// under a name which it uses for the next one too, it is a copy.
+@export("sb_wall_set")
+pub fn wall_set(path: [u8], mut out: [u8]) -> u64 needs { smooth.os.Os, Walls } {
+    let s = std.text.from_utf8_lossy(path)
+    if s.is_empty() || smooth.os.wide(s).len() > 260 { return 0 }
+    let was = wallpaper()
+    if std.text.ascii_lower_str(was).contains("\\themes\\") {
+        let dir = smooth.store.folder(true)
+        let copy = "${dir}\\wallpaper before.jpg"
+        // Going back to the copy must not write over it.
+        if !dir.is_empty() && smooth.os.wide(copy).len() <= 260 && !smooth.system.same(copy, s) && smooth.os.Os.file_copy(smooth.os.wide(was), smooth.os.wide(copy), 0) != 0 { was = copy }
+    }
+    let _ = smooth.os.start(Walls.thread(), smooth.os.hand<Path>(Path { of: s }))
+    smooth.system.give(was, mut out)
 }
 
 fn is_picture(name: str) -> bool {
@@ -12,7 +69,7 @@ fn is_picture(name: str) -> bool {
     end == ".jpg" || end == ".jpeg" || end == ".png" || end == ".bmp"
 }
 
-fn pictures(mut out: str, dir: str, deeper: bool, mut left: u32) needs { smooth.disk.Disk } {
+fn pictures(mut out: str, dir: str, deeper: bool, mut left: u32) needs { smooth.os.Os } {
     for (t, name) in smooth.disk.things(dir) {
         let path = smooth.disk.join(dir, name)
         // Windows takes no longer path for the desktop.
@@ -24,12 +81,13 @@ fn pictures(mut out: str, dir: str, deeper: bool, mut left: u32) needs { smooth.
 
 /// The user's own pictures for the desktop, and those that come with Windows, a line for each.
 @export("sb_walls")
-pub fn walls(mut to: [u8]) -> u64 needs { smooth.disk.Disk, Walls } {
-    let buf = Vec.filled<u8>(3000, 0u8)
-    let n = Walls.folders(mut buf.items.slice_mut(0, 3000))
+pub fn walls(mut to: [u8]) -> u64 needs { smooth.os.Os } {
+    let test_folder = smooth.os.env("BLOODY_SMOOTH_TEST_WALLS")
+    let own = smooth.os.known("33e28130-4e1e-4676-835a-98395c3bc3bb")
+    let dirs: Vec<str> = if test_folder.is_empty() { [if own.is_empty() { "" } else { "${own}\\Wallpapers" }, "${smooth.os.windows_folder()}\\Web\\Wallpaper"] } else { [test_folder] }
     let out = ""
     let left: u32 = 200
-    for dir in std.text.from_utf8_lossy(buf.view_of()[0..n]).lines() {
+    for dir in dirs {
         if !dir.is_empty() { pictures(mut out, dir, true, mut left) }
         left = 100
     }

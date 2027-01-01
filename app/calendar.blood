@@ -1,8 +1,8 @@
 /// Calendars from the internet: takes an .ics file apart, and works out on which days everything in it happens.
-/// `native/fetch.c` calls this on a thread of its own, so nothing is kept here.
+/// This runs on a thread of its own (`fetched.blood`), so nothing is kept here.
 namespace smooth.calendar
 
-/// Time zones, in `native/zones.c`: the same moment by the clock of this computer.
+/// Time zones, in `zones.blood`: the same moment by the clock of this computer.
 extern service Zones {
     /// Takes a day, a minute of it, and the place whose clock says so: "Z" is UTC. Writes the day and the minute here.
     /// Returns 0 for a place that nobody knows.

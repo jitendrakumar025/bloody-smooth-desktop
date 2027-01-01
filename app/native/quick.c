@@ -21,6 +21,7 @@
 #include <string.h>
 #include <windows.devices.radios.h>
 
+void program_name(const wchar_t *path, wchar_t *out, int cap); // system.blood
 HWND layer_window(void);
 int layer_px(int p);
 bool rt_done(void *operation);
@@ -170,24 +171,6 @@ static void choose_output(const wchar_t *id) {
     HRESULT(STDMETHODCALLTYPE *set)(void *, const wchar_t *, ERole) = (*p->table)[13];
     for (int role = 0; role < 3; role++) set(p, id, (ERole)role);
     DROP(p);
-}
-
-// The name a program gives itself in its file, or else the name of the file.
-void program_name(const wchar_t *path, wchar_t *out, int cap) {
-    const wchar_t *file = wcsrchr(path, L'\\');
-    swprintf(out, (size_t)cap, L"%ls", file ? file + 1 : path);
-    wchar_t *dot = wcsrchr(out, L'.');
-    if (dot) *dot = 0;
-    DWORD zero, n = USE("version.dll", GetFileVersionInfoSizeW)(path, &zero);
-    void *data = n ? malloc(n) : NULL;
-    struct { WORD language, page; } *speak = NULL;
-    wchar_t key[80], *name = NULL;
-    UINT len = 0;
-    if (data && USE("version.dll", GetFileVersionInfoW)(path, 0, n, data) && USE("version.dll", VerQueryValueW)(data, L"\\VarFileInfo\\Translation", (void **)&speak, &len) && len >= 4) {
-        swprintf(key, 80, L"\\StringFileInfo\\%04x%04x\\FileDescription", speak->language, speak->page);
-        if (USE("version.dll", VerQueryValueW)(data, key, (void **)&name, &len) && len > 1 && *name) swprintf(out, (size_t)cap, L"%ls", name);
-    }
-    free(data);
 }
 
 // With `t`, lists the outputs and the programs that have sound. Otherwise sets the volume of the program `pid`.

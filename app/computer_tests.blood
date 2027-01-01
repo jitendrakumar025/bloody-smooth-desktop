@@ -1,0 +1,11 @@
+namespace smooth.computer
+
+test "months and years begin on their first day" {
+    let newyear = days_of(155593)
+    assert newyear[0] == 155593 && newyear[1] == 155593 && newyear[2] == 155562 && newyear[3] == 155593
+    let leap = days_of(154571)
+    assert leap[0] == 154571 && leap[1] == 154557 && leap[2] == 154528 && leap[3] == 154497
+}
+test "a share is a part of a hundred, also when the clock jumped" {
+    assert share(200, 50) == 75 && share(0, 0) == 0 && share(10, 20) == 0 && share(7, 0) == 100
+}

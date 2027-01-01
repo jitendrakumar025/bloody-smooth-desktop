@@ -1,4 +1,4 @@
-// The Windows key and the volume keys, as long as they are ours, and the tools of Windows that the search finds.
+// The Windows key and the volume keys, as long as they are ours.
 #include <windows.h>
 #include <shellapi.h>
 #include <stdint.h>
@@ -68,46 +68,4 @@ bool win_key(const KBDLLHOOKSTRUCT *k, bool down) {
     }
     PostMessageW(layer_window(), MSG_HOT, (WPARAM)what, 0);
     return true;
-}
-
-// ---- Tools of Windows ----
-
-// Finds a tool in the folders of Windows only, never in the folder this program happens to be in. What follows the
-// first space goes to the tool.
-static bool tool_path(const uint8_t *s, size_t n, wchar_t *path, wchar_t *rest) {
-    wchar_t name[200], dir[MAX_PATH];
-    int k = n && n < 199 ? MultiByteToWideChar(CP_UTF8, 0, (const char *)s, (int)n, name, 199) : 0;
-    if (!k) return false;
-    name[k] = 0;
-    rest[0] = 0;
-    if (!wcsncmp(name, L"shell:", 6)) { wcscpy(path, name); return true; }
-    wchar_t *cut = wcschr(name, L' ');
-    if (cut) { *cut = 0; wcscpy(rest, cut + 1); }
-    for (int i = 0; i < 2; i++) {
-        UINT d = i ? GetWindowsDirectoryW(dir, MAX_PATH) : GetSystemDirectoryW(dir, MAX_PATH);
-        if (!d || d >= MAX_PATH || d + wcslen(name) + 2 > MAX_PATH) continue;
-        swprintf(path, MAX_PATH, L"%ls\\%ls", dir, name);
-        if (GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) return true;
-    }
-    return false;
-}
-
-// Whether this Windows has the tool. The Home edition lacks some.
-uint32_t sb_tool_there(const uint8_t *s, size_t n) {
-    wchar_t path[MAX_PATH], rest[200];
-    return tool_path(s, n, path, rest);
-}
-
-void sb_tool(const uint8_t *s, size_t n) {
-    wchar_t path[MAX_PATH], rest[200], home[MAX_PATH];
-    if (!tool_path(s, n, path, rest)) return;
-    DWORD h = GetEnvironmentVariableW(L"USERPROFILE", home, MAX_PATH);
-    ShellExecuteW(NULL, NULL, path, rest[0] ? rest : NULL, h && h < MAX_PATH ? home : NULL, SW_SHOWNORMAL);
-}
-void admin_start(const wchar_t *file, const wchar_t *how, const wchar_t *dir);
-// The same as administrator. Pages of Windows have no such thing and open as always.
-void sb_tool_admin(const uint8_t *s, size_t n) {
-    wchar_t path[MAX_PATH], rest[200];
-    if (!tool_path(s, n, path, rest)) return;
-    if (!wcsncmp(path, L"shell:", 6)) sb_tool(s, n); else admin_start(path, rest, NULL);
 }

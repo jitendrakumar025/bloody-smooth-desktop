@@ -1,0 +1,113 @@
+/// Opening things: files, folders, settings of Windows and its tools.
+namespace smooth.shell
+
+pub extern service Keyboard {
+    fn send(n: u32, @ptr keys: [u8], size: i32) -> u32 = "SendInput";
+}
+
+/// A test only wants to know what would be opened, and names a file for that.
+fn told(place: str, line: str) -> bool needs { smooth.os.Os } {
+    let file = smooth.os.env(place)
+    if file.is_empty() { return false }
+    smooth.disk.add(file, line)
+    true
+}
+
+/// Opens a file with the program Windows has for it.
+@export("sb_open")
+pub fn open_it(path: [u8]) needs { smooth.os.Os } {
+    let p = std.text.from_utf8_lossy(path)
+    if p.len() <= 1000 && !told("BLOODY_SMOOTH_TEST_OPEN", "${p}\r\n") { let _ = smooth.os.Os.open(0, .Some(smooth.os.wide("open")), smooth.os.wide(p), .None, .None, 1) }
+}
+@export("sb_launch")
+pub fn launch(what: [u8]) needs { smooth.os.Os } {
+    let s = std.text.from_utf8_lossy(what)
+    if s.is_empty() || s.len() >= 1000 || (s.starts_with("ms-settings:") && told("BLOODY_SMOOTH_TEST_LAUNCH", "${s}\n")) { return }
+    let _ = smooth.os.Os.open(0, .None, smooth.os.wide(s), .None, .None, 1)
+}
+
+/// The command that starts this program as a folder window. A backslash at the end would take the quote behind it away.
+fn command(me: str, dir: str) -> str { "\"${me}\" --files \"${dir}${if dir.ends_with("\\") { "\\" } else { "" }}\"" }
+pub fn window_on(dir: str) needs { smooth.os.Os } { let me = smooth.os.me(); let _ = smooth.os.run(me, command(me, dir), false) }
+@export("sb_files_in")
+pub fn files_in(path: [u8]) needs { smooth.os.Os } { if path.len <= 1000 { window_on(std.text.from_utf8_lossy(path)) } }
+/// On This PC (1) or on the user's home folder (0).
+@export("sb_files")
+pub fn files(pc: u32) needs { smooth.os.Os } {
+    let home = smooth.os.env("USERPROFILE")
+    window_on(if pc != 0 { "" } else if home.is_empty() { "C:\\" } else { home })
+}
+
+/// On keys that this program presses, so that its own watching leaves them alone: `native/keys.c`.
+const OURS: u64 = 0xB100D
+const WINDOWS_KEY: u32 = 0x5B
+/// Presses these keys and lets them go, a negative one is let go.
+pub fn press(keys: Vec<i32>) needs { Keyboard } {
+    let b = Vec.filled<u8>(keys.len() * 40, 0u8)
+    for i in 0..keys.len() {
+        b.put_u32_le(i * 40, 1)
+        b.put_u32_le(i * 40 + 8, (if keys[i] < 0 { -keys[i] } else { keys[i] }).to_u32())
+        b.put_u32_le(i * 40 + 12, if keys[i] < 0 { 2 } else { 0 })
+        b.put_u64_le(i * 40 + 24, OURS)
+    }
+    let _ = Keyboard.send(keys.len().to_u32(), b, 40)
+}
+/// Presses the Windows key, together with a letter if there is one.
+@export("sb_win_key")
+pub fn win_key(letter: u32) needs { Keyboard } {
+    let w = WINDOWS_KEY.to_i32()
+    let l = letter.to_i32()
+    press(if l == 0 { [w, -w] } else { [w, l, -l, -w] })
+}
+
+// ---- Tools of Windows ----
+
+extern service Tools {
+    /// Starts something as administrator, after Windows asked the person: `native/far.c`.
+    fn admin(@ptr file: [u16], @ptr how: [u16], dir: u64) = "admin_start";
+    fn lock() -> i32 = "LockWorkStation";
+}
+
+/// Finds a tool in the folders of Windows only, never in the folder this program happens to be in. What follows the
+/// first space goes to the tool.
+fn tool(s: str) -> Option<(str, str)> needs { smooth.os.Os } {
+    if s.is_empty() || s.len() >= 199 { return .None }
+    if s.starts_with("shell:") { return .Some((s.clone(), "")) }
+    let cut = s.find(" ") ?? s.len()
+    let rest = if cut < s.len() { s[cut + 1..s.len()].clone() } else { "" }
+    for dir in [smooth.os.system_folder(), smooth.os.windows_folder()] {
+        let path = "${dir}\\${s[0..cut]}"
+        if !dir.is_empty() && path.len() < 259 && smooth.os.Os.attributes(smooth.os.wide(path)) != 0xFFFFFFFF { return .Some((path, rest)) }
+    }
+    .None
+}
+
+/// Whether this Windows has the tool. The Home edition lacks some.
+@export("sb_tool_there")
+pub fn tool_there(s: [u8]) -> u32 needs { smooth.os.Os } { if tool(std.text.from_utf8_lossy(s)) is .Some { .. } { 1 } else { 0 } }
+
+fn start_tool(path: str, rest: str) needs { smooth.os.Os } {
+    let home = smooth.os.env("USERPROFILE")
+    let _ = smooth.os.Os.open(0, .None, smooth.os.wide(path), if rest.is_empty() { .None } else { .Some(smooth.os.wide(rest)) }, if home.is_empty() { .None } else { .Some(smooth.os.wide(home)) }, 1)
+}
+@export("sb_tool")
+pub fn tool_start(s: [u8]) needs { smooth.os.Os } { let (path, rest) = tool(std.text.from_utf8_lossy(s)) ?? return; start_tool(path, rest) }
+/// The same as administrator. Pages of Windows have no such thing and open as always.
+@export("sb_tool_admin")
+pub fn tool_admin(s: [u8]) needs { smooth.os.Os, Tools } {
+    let (path, rest) = tool(std.text.from_utf8_lossy(s)) ?? return
+    if path.starts_with("shell:") { start_tool(path, rest) } else { Tools.admin(smooth.os.wide(path), smooth.os.wide(rest), 0) }
+}
+
+/// 1 locks, 2 sleeps, 3 restarts, 4 shuts down.
+@export("sb_power")
+pub fn power(what: u32) {
+    provide { smooth.os.Os, Tools, std.Unsafe } { provide { smooth.os.Com } {
+        if what == 1 { let _ = Tools.lock(); return }
+        if what == 2 { let f = smooth.os.function("powrprof.dll", "SetSuspendState"); if f != 0 { let _ = smooth.os.Com.call2(f, 0, 0, 0) }; return }
+        let _ = smooth.os.Os.open(0, .None, smooth.os.wide("${smooth.os.system_folder()}\\shutdown.exe"), .Some(smooth.os.wide(if what == 3 { "/r /t 0" } else { "/s /hybrid /t 0" })), .None, 0)
+    } }
+}
+
+@export("sb_clip_text")
+pub fn clip_text(mut out: [u8]) -> u64 needs { smooth.os.Os } { smooth.system.give(smooth.os.text_there(out.len / 3), mut out) }

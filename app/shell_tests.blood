@@ -1,0 +1,6 @@
+namespace smooth.shell
+
+test "a folder that ends with a backslash does not swallow the quote" {
+    assert command("C:\\b.exe", "C:\\") == "\"C:\\b.exe\" --files \"C:\\\\\""
+    assert command("C:\\b.exe", "C:\\My files") == "\"C:\\b.exe\" --files \"C:\\My files\""
+}

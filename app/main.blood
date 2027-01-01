@@ -1,7 +1,7 @@
 /// `smooth.main` is the glass bar. `--files PATH` is a folder window in a process of its own, as in the original.
 namespace smooth
 
-/// Load figures and starting programs: `native/win.c`.
+/// Load figures and starting programs: `computer.blood` and `shell.blood`.
 extern service Win {
     fn load() -> u32 = "sb_load";
     fn open(path: [u8]) = "sb_open";
@@ -12,7 +12,7 @@ extern service Win {
     fn days(mut out: [i32]) = "sb_days";
 }
 
-/// What the bar needs from Windows: `native/bar.c`. Windows are known by their number, apps by their program file.
+/// What the bar needs from Windows, in `apps.blood`, `system.blood`, `native/bar.c` and others. Windows are known by their number, apps by their program file.
 extern service Shell {
     /// Whether a window reaches into the place of the bar, and whether to tell when one is moved.
     fn in_way() -> u32 = "sb_in_way";
@@ -106,19 +106,19 @@ extern service Shell {
     fn update_say(version: [u8]) = "sb_update_say";
     fn try_out() = "sb_try";
     fn quit_other() = "sb_quit";
-    /// The taskbar of Windows goes while the bar runs (1) and comes back (0): `native/taskbar.c`.
+    /// The taskbar of Windows goes while the bar runs (1) and comes back (0): `taskbar.blood`.
     fn taskbar(on: u32) = "sb_taskbar";
     fn guard(bar: [u8], waits: u32) = "sb_guard";
     fn restore() = "sb_restore";
     /// Whether this may be the bar, because no other one runs or the other one has ended.
     fn alone() -> u32 = "sb_alone";
     fn update_swap(what: [u8]) = "sb_update_swap";
-    /// Pages from the internet, of the kinds in `fetched.blood`, and what was read in them: `native/fetch.c`.
+    /// Pages from the internet, of the kinds in `fetched.blood`, and what was read in them: `fetched.blood`.
     fn fetch(which: u32, key: [u8], pages: [u8]) -> u32 = "sb_fetch";
     fn fetched(which: u32, mut out: [u8]) -> u64 = "sb_fetched";
     fn uses_changed() -> u32 = "sb_uses_changed";
     fn uses(mut out: [u8]) -> u64 = "sb_uses";
-    /// Looks at what programs use, and applies their rules: `native/watch.c`.
+    /// Looks at what programs use, and applies their rules: `watch.blood`.
     fn watch(history: u32) = "sb_watch_on";
     fn watch_end() = "sb_watch_end";
     fn watch_news(mut out: [u8]) -> u64 = "sb_watch_news";
@@ -184,7 +184,7 @@ extern service Files {
     /// ZIP archives: working on one as `zip.blood` says, and what went wrong: `native/zip.c`.
     fn zip_do(what: u32, paths: [u8]) -> u32 = "sb_zip_do";
     fn zip_said() -> u32 = "sb_zip_said";
-    /// The sizes of folders (0), and what is further down with a text in its name (1): `native/find.c`.
+    /// The sizes of folders (0), and what is further down with a text in its name (1): `find.blood`.
     fn find(what: u32, dir: [u8], text: [u8]) = "sb_find";
     fn find_news(what: u32, mut out: [u8]) -> u64 = "sb_find_news";
     fn find_state(what: u32) -> u32 = "sb_find_state";
@@ -204,7 +204,7 @@ extern service Files {
     fn play_run() -> i32 = "sb_play_run";
 }
 
-/// What the task manager needs from Windows: `native/tasks.c`.
+/// What the task manager needs from Windows: `measure.blood`, `acts.blood` and `starts.blood`.
 extern service Tasks {
     fn ask() = "sb_tasks_ask";
     fn news(mut out: [u8]) -> u64 = "sb_tasks_news";
@@ -213,7 +213,7 @@ extern service Tasks {
     fn mode(list: [u8], what: u32, on: u32) -> u32 = "sb_tasks_mode";
     fn state(list: [u8]) -> u32 = "sb_tasks_state";
     fn command(list: [u8]) -> u32 = "sb_tasks_command";
-    /// What programs used, and the bell of the bar that keeps it and applies the rules: `native/watch.c`.
+    /// What programs used, and the bell of the bar that keeps it and applies the rules: `watch.blood`.
     fn history(days: u32, mut out: [u8]) -> u64 = "sb_history";
     fn forget(path: [u8]) = "sb_history_forget";
     fn ring() -> u32 = "sb_watch_ring";
@@ -444,7 +444,7 @@ pub fn speak(all: Vec<Said>) needs { Layer } {
 pub fn asked_folder(text: str) -> str { text.replace("\"", "\\") }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, smooth.Win, smooth.Layer, smooth.Files, smooth.Shell, smooth.Tasks, smooth.disk.Disk, smooth.zip.Desk } {
+    provide { std.sys.Host, smooth.Win, smooth.Layer, smooth.Files, smooth.Shell, smooth.Tasks, smooth.os.Os, smooth.zip.Desk } {
         let a = std.os.args()
         if a.len() >= 2 && a[0] == "--files" { smooth.folder.run(asked_folder(a[1])) } else if a.len() >= 4 && a[0] == "--play" { let _ = smooth.Files.play_run(); 0 } else if a.len() >= 1 && a[0] == "--tasks" { smooth.tasks.run() } else if a.len() >= 4 && a[0] == "--tone" { smooth.Shell.tone_run(); 0 } else if a.len() >= 1 && a[0] == "--version" { smooth.Shell.update_say(std.bytes.of_str(smooth.bar.VERSION)); 0 } else if a.len() >= 3 && a[0] == "--swap" { smooth.Shell.update_swap(std.bytes.of_str("${a[1]} ${a[2]}")); 0 } else if a.len() >= 1 && a[0] == "--quit" { smooth.Shell.quit_other(); 0 } else if a.len() >= 2 && (a[0] == "--guard" || a[0] == "--guards") { smooth.Shell.guard(std.bytes.of_str(a[1]), if a[0] == "--guards" { 1 } else { 0 }); 0 } else if a.len() >= 1 && a[0] == "--restore" { smooth.Shell.restore(); 0 } else {
             if a.len() >= 1 && a[0] == "--try" { smooth.Shell.try_out() }

@@ -1,0 +1,7 @@
+namespace smooth.front
+
+test "the desktop, the lock screen and parts of Windows do not count as time" {
+    assert counts("C:\\Harbour\\h.exe", "Any") && counts("explorer", "CabinetWClass") && counts("explorer", "BloodySmooth")
+    assert !counts("", "Any") && !counts("explorer", "Shell_TrayWnd") && !counts("explorer", "Progman")
+    assert !counts("C:\\Windows\\SystemApps\\Shell\\x.exe", "Any") && !counts("C:\\Windows\\LockApp.exe", "Any")
+}

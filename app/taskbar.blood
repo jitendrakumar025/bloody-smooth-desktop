@@ -1,0 +1,214 @@
+/// Takes the taskbar of Windows away while the bar runs, and brings it back. Its windows are only hidden, nothing in Explorer
+/// is changed. What it was like is written down first, in "taskbar.txt": whether it hid by itself, and which bar hid it. A
+/// second, small process waits for the bar, and brings the taskbar back when the bar ended without doing so.
+namespace smooth.taskbar
+
+pub extern service Taskbar {
+    fn next(parent: u64, after: u64, @ptr class: [u16], title: u64) -> u64 = "FindWindowExW";
+    fn tell(what: u32, @ptr mut about: [u8]) -> u64 = "SHAppBarMessage";
+    fn listen(from: u32, to: u32, library: u64, f: std.ffi.CFn<fn(u64, u32, u64, i32, i32, u32, u32) -> ()>, pid: u32, thread: u32, how: u32) -> u64 = "SetWinEventHook";
+    fn listen_end(hook: u64) -> i32 = "UnhookWinEvent";
+    fn rest(n: u32, @ptr all: [u8], every: i32, ms: u32, what: u32) -> u32 = "MsgWaitForMultipleObjects";
+    fn message(@ptr mut m: [u8], h: u64, from: u32, to: u32, how: u32) -> i32 = "PeekMessageW";
+    fn pass_on(@ptr m: [u8]) -> i64 = "DispatchMessageW";
+    @c_symbol("smooth_taskbar_shown")
+    fn shown() -> std.ffi.CFn<fn(u64, u32, u64, i32, i32, u32, u32) -> ()>;
+    @c_symbol("smooth_taskbar_away")
+    fn thread() -> std.ffi.CFn<fn(u64) -> u32>;
+}
+
+const KIND: str = "Shell_TrayWnd"
+const KIND_2: str = "Shell_SecondaryTrayWnd"
+const LOOK: u32 = 2000
+const SHOWN: u32 = 0x8002
+
+/// `lent`: somebody needs the taskbar for a moment.
+struct Away { thread: u64 = 0, quit: u64 = 0, lent: bool = false }
+fn nothing() -> Away { Away {} }
+impl smooth.os.Kept for Away {
+    fn store(x: Away, mut to: smooth.os.Out) { to.num(x.thread); to.num(x.quit); to.num(if x.lent { 1 } else { 0 }) }
+    fn fetch(mut from: smooth.os.In) -> Away { Away { thread: from.num(), quit: from.num(), lent: from.num() != 0 } }
+}
+
+/// Tests and "--try" have a folder of their own and leave the taskbar alone.
+fn mine() -> bool needs { smooth.os.Os } { smooth.os.env("BLOODY_SMOOTH_HOME").is_empty() || !smooth.os.env("BLOODY_SMOOTH_TEST_TASKBAR").is_empty() }
+
+// ---- What it was like ----
+
+fn note() -> str needs { smooth.os.Os } { let dir = smooth.store.folder(true); if dir.is_empty() { "" } else { "${dir}\\taskbar.txt" } }
+
+/// What stands in the note: who hid it, and whether it hid by itself before that.
+fn noted(s: str) -> Option<(u32, bool)> {
+    let line = s.trim()
+    let cut = line.find(" ") ?? return .None
+    let pid = std.num.parse_u64(line[0..cut]) ?? return .None
+    let alone = std.num.parse_i64(line[cut + 1..line.len()].trim()) ?? return .None
+    .Some((pid.to_u32(), alone != 0))
+}
+fn read_note() -> Option<(u32, bool)> needs { smooth.os.Os } {
+    let path = note()
+    if path.is_empty() { return .None }
+    noted(std.text.from_utf8_lossy(smooth.disk.all_of(path, 39) ?? return .None))
+}
+fn write_note(alone: bool) -> bool needs { smooth.os.Os } {
+    let path = note()
+    !path.is_empty() && smooth.disk.put(path, "${smooth.os.Os.pid()} ${if alone { "1" } else { "0" }}\n")
+}
+
+// ---- Hiding and showing ----
+
+/// Shows or hides all taskbars, one for each screen. Returns whether there was one.
+fn show_all(on: bool) -> bool needs { smooth.os.Os, Taskbar } {
+    let any = false
+    for kind in [KIND, KIND_2] {
+        let class = smooth.os.wide(kind)
+        let h: u64 = 0
+        loop {
+            h = Taskbar.next(0, h, class, 0)
+            if h == 0 { break }
+            any = true
+            if (smooth.os.Os.is_shown(h) != 0) != on { let _ = smooth.os.Os.window_show(h, if on { 8 } else { 0 }) }
+        }
+    }
+    any
+}
+
+fn about() -> Vec<u8> { let a = Vec.filled<u8>(48, 0u8); a.put_u32_le(0, 48); a }
+fn hides_alone() -> bool needs { Taskbar } { let a = about(); Taskbar.tell(4, mut a.slice_mut(0, 48)) & 1 != 0 }
+/// A taskbar that does not hide by itself keeps its place on the screen, even when nobody sees it.
+fn set_alone(on: bool) needs { smooth.os.Os, Taskbar } {
+    let h = Taskbar.next(0, 0, smooth.os.wide(KIND), 0)
+    if h == 0 || hides_alone() == on { return }
+    let a = about()
+    a.put_u64_le(8, h)
+    a.put_u64_le(40, if on { 1 } else { 0 })
+    let _ = Taskbar.tell(10, mut a.slice_mut(0, 48))
+}
+
+/// Puts everything back as the note says. With a number only when that bar wrote it.
+fn bring_back(only: u32) needs { smooth.os.Os, Taskbar } {
+    let (pid, alone) = read_note() ?? return
+    if only != 0 && pid != only { return }
+    // Explorer may be starting.
+    for _ in 0..40 { if show_all(true) { break }; smooth.os.Os.sleep(250) }
+    set_alone(alone)
+    let _ = smooth.os.Os.file_delete(smooth.os.wide(note()))
+}
+
+fn is_lent() -> bool needs { smooth.os.Os } { smooth.os.with<Away, bool>(smooth.os.TASKBAR, nothing, { mut a => a.lent }) }
+
+/// Comes on the thread below whenever a window of Explorer's taskbar thread is shown.
+@c_fn("smooth_taskbar_shown")
+pub fn shown(_hook: u64, _event: u32, h: u64, what: i32, _child: i32, _thread: u32, _at: u32) {
+    if what != 0 || h == 0 { return }
+    provide { smooth.os.Os } {
+        let kind = smooth.os.class_of(h)
+        if (kind == KIND || kind == KIND_2) && !is_lent() { let _ = smooth.os.Os.window_show(h, 0) }
+    }
+}
+
+@c_fn("smooth_taskbar_away")
+pub fn thread(quit: u64) -> u32 { provide { smooth.os.Os, Taskbar } { keep_away(quit) }; 0 }
+fn keep_away(quit: u64) needs { smooth.os.Os, Taskbar } {
+    let one = Vec.filled<u8>(8, 0u8)
+    one.put_u64_le(0, quit)
+    let m = Vec.filled<u8>(48, 0u8)
+    let hook: u64 = 0
+    let listened: u32 = 0
+    loop {
+        // After Explorer has started again there is another taskbar, with another thread to listen to.
+        let h = Taskbar.next(0, 0, smooth.os.wide(KIND), 0)
+        let pid: u32 = 0
+        let thread = if h == 0 { 0 } else { smooth.os.Os.window_thread(h, mut pid) }
+        if thread != listened {
+            if hook != 0 { let _ = Taskbar.listen_end(hook) }
+            hook = if thread == 0 { 0 } else { Taskbar.listen(SHOWN, SHOWN, 0, Taskbar.shown(), pid, thread, 0) }
+            listened = thread
+            if thread != 0 { set_alone(true) }
+        }
+        if !is_lent() { let _ = show_all(false) }
+        if Taskbar.rest(1, one, 0, LOOK, 0x4FF) == 0 { break }
+        while Taskbar.message(mut m.slice_mut(0, 48), 0, 0, 0, 1) != 0 { let _ = Taskbar.pass_on(m) }
+    }
+    if hook != 0 { let _ = Taskbar.listen_end(hook) }
+    bring_back(smooth.os.Os.pid())
+}
+
+fn start_guard(how: str, pid: u32) -> bool needs { smooth.os.Os } {
+    let me = smooth.os.me()
+    !me.is_empty() && smooth.os.run(me, "\"${me}\" ${how} ${pid}", false) is .Some { value: _ }
+}
+
+/// Takes the taskbar of Windows away (1), or brings it back (0).
+@export("sb_taskbar")
+pub fn taskbar(on: u32) needs { smooth.os.Os, Taskbar } {
+    let (h, quit) = smooth.os.with<Away, (u64, u64)>(smooth.os.TASKBAR, nothing, { mut a => (a.thread, a.quit) })
+    if on != 0 && h == 0 && mine() {
+        // A note that is there already comes from a bar that could not clean up. It knows best what it was like.
+        let alone = if read_note() is .Some { value: (_, was) } { was } else { hides_alone() }
+        if !write_note(alone) { return }
+        // Without somebody to bring it back it stays.
+        if !start_guard("--guard", smooth.os.Os.pid()) { bring_back(0); return }
+        quit = smooth.os.Os.event(0, 1, 0, .None)
+        h = smooth.os.Os.thread(0, 0, Taskbar.thread(), quit, 0, 0)
+        smooth.os.with<Away, ()>(smooth.os.TASKBAR, nothing, { mut a => { a.thread = h; a.quit = quit } })
+    } else if on == 0 && h != 0 {
+        let _ = smooth.os.Os.event_set(quit)
+        let _ = smooth.os.Os.wait(h, 4000)
+        let _ = smooth.os.Os.close(h)
+        let _ = smooth.os.Os.close(quit)
+        smooth.os.with<Away, ()>(smooth.os.TASKBAR, nothing, { mut a => { a.thread = 0; a.quit = 0 } })
+    }
+}
+
+/// The icons beside the clock can only be clicked where Windows shows them.
+pub fn lend(on: bool) needs { smooth.os.Os, Taskbar } {
+    if smooth.os.with<Away, bool>(smooth.os.TASKBAR, nothing, { mut a => if a.thread != 0 { a.lent = on }; a.thread != 0 }) { let _ = show_all(on) }
+}
+
+// ---- The process that waits ----
+
+/// "PID": the first copy starts a second one and ends, so that the one that waits is no child of the bar. Whoever ends the
+/// bar with all its children leaves it alone.
+@export("sb_guard")
+pub fn guard(bar: [u8], waits: u32) needs { smooth.os.Os, Taskbar } {
+    let pid = (std.num.parse_u64(std.text.from_utf8_lossy(bar)) ?? 0).to_u32()
+    if pid == 0 { return }
+    if waits == 0 { let _ = start_guard("--guards", pid); return }
+    let h = smooth.os.Os.process(0x100000, 0, pid)
+    let _ = smooth.os.Os.process_shrink(smooth.os.Os.process_me(), smooth.os.NONE, smooth.os.NONE)
+    if h != 0 { let _ = smooth.os.Os.wait(h, smooth.os.FOREVER); let _ = smooth.os.Os.close(h) }
+    bring_back(pid)
+}
+
+/// For "--restore": whatever happened, the taskbar comes back.
+@export("sb_restore")
+pub fn restore() needs { smooth.os.Os, Taskbar } { if read_note() is .Some { value: _ } { bring_back(0) } else { let _ = show_all(true) } }
+
+/// Two bars would lie on top of each other. The same program does not start twice (0). Another file, such as a version that
+/// was just downloaded, takes the place of the one that runs (1).
+@export("sb_alone")
+pub fn alone() -> u32 needs { smooth.os.Os } {
+    let trial = !smooth.os.env("BLOODY_SMOOTH_TEST_ALONE").is_empty()
+    if !trial && !smooth.os.env("BLOODY_SMOOTH_HOME").is_empty() { return 1 }
+    // Held until the program ends, so that of two that start at once the second one sees the first one's window.
+    let one = smooth.os.Os.mutex(0, 0, smooth.os.wide(if trial { "Local\\Bloody Smooth starts (test)" } else { "Local\\Bloody Smooth starts" }))
+    if one != 0 { let _ = smooth.os.Os.wait(one, 1000) }
+    // Those of tests and of "--try" do not count, and a test of this counts only its own.
+    let apart: u64 = if trial { 2 } else { 0 }
+    let prop = smooth.os.wide("BloodySmoothApart")
+    let bar: u64 = 0
+    for h in smooth.os.windows(0) {
+        if smooth.os.class_of(h) == "BloodySmooth" && smooth.os.title_of(h) == "Bloody Smooth bar" && smooth.os.Os.window_prop(h, prop) == apart { bar = h; break }
+    }
+    if bar == 0 { return 1 }
+    let p = smooth.os.Os.process(0x101000, 0, smooth.os.pid_of(bar))
+    if p == 0 { return 0 }
+    let path = smooth.os.path_of(p)
+    let me = smooth.os.me()
+    let same = path.is_empty() || me.is_empty() || smooth.system.same(me, path)
+    if !same { let _ = smooth.os.Os.post(bar, 0x10, 0, 0) }
+    let gone = !same && smooth.os.Os.wait(p, 10000) == 0
+    let _ = smooth.os.Os.close(p)
+    if gone { 1 } else { 0 }
+}

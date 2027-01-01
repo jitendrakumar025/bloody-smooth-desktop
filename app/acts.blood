@@ -1,0 +1,144 @@
+/// What can be done to processes from the task manager. A list has a line for each: its number, and when it began.
+namespace smooth.acts
+
+const DENIED: u32 = 5
+/// The answers: it is done, Windows did not allow it for one, or one is better left alone.
+const DONE: u32 = 0
+const REFUSED: u32 = 1
+const NEEDED: u32 = 2
+
+const IDLE: u32 = 0x40
+const NORMAL: u32 = 0x20
+/// The priorities of Windows, from low to high.
+const CLASSES: [u32; 5] = [IDLE, 0x4000, NORMAL, 0x8000, 0x80]
+
+fn listed(list: [u8]) -> Vec<(u32, u64)> {
+    let out: Vec<(u32, u64)> = []
+    for l in std.text.from_utf8_lossy(list).lines() {
+        let f = l.trim().split(" ")
+        if f.len() < 2 { continue }
+        out.push(((std.num.parse_u64(f[0]) ?? 0).to_u32(), std.num.parse_u64(f[1]) ?? 0))
+    }
+    out
+}
+
+/// What to say about a process that could not be opened. One that is gone is no trouble.
+fn why() -> u32 needs { smooth.os.Os } { if smooth.os.Os.error() == DENIED { REFUSED } else { DONE } }
+
+@export("sb_tasks_end")
+pub fn end(list: [u8]) -> u32 needs { smooth.os.Os } {
+    let bad = DONE
+    for (pid, created) in listed(list) {
+        let h = smooth.process.open(pid, created, smooth.process.END)
+        if h == 0 { bad = std.num.max(bad, why()); continue }
+        if smooth.process.needed(h) { bad = NEEDED } else if smooth.os.Os.process_end(h, 1) == 0 { bad = std.num.max(bad, REFUSED) }
+        let _ = smooth.os.Os.close(h)
+    }
+    bad
+}
+
+/// The priority from 0, low, to 4, high.
+@export("sb_tasks_urgency")
+pub fn urgency(list: [u8], level: u32) -> u32 needs { smooth.os.Os } {
+    let bad = DONE
+    for (pid, created) in listed(list) {
+        let h = smooth.process.open(pid, created, smooth.process.CHANGE)
+        if h == 0 { bad = std.num.max(bad, why()); continue }
+        if level > 4 || smooth.os.Os.process_set_class(h, CLASSES[level.to_u64()]) == 0 { bad = REFUSED }
+        let _ = smooth.os.Os.close(h)
+    }
+    bad
+}
+
+const SPARING: u32 = 0
+const FEWER: u32 = 1
+const STILL: u32 = 2
+
+extern service Stop {
+    fn stop(h: u64) -> i32 = "NtSuspendProcess";
+    fn go(h: u64) -> i32 = "NtResumeProcess";
+}
+
+fn change(h: u64, what: u32, on: bool) -> bool needs { smooth.os.Os, Stop } {
+    if what == SPARING { return smooth.process.set_efficient(h, on) && smooth.os.Os.process_set_class(h, if on { IDLE } else { NORMAL }) != 0 }
+    if what == FEWER {
+        let (_, all) = smooth.process.cores(h) ?? return false
+        return all != 0 && smooth.os.Os.process_set_cores(h, if on { smooth.watch.half_of(all) } else { all }) != 0
+    }
+    (if on { Stop.stop(h) } else { Stop.go(h) }) >= 0
+}
+
+/// Turns something on or off: SPARING, FEWER for only half of the cores, and STILL until it is let go on.
+@export("sb_tasks_mode")
+pub fn mode(list: [u8], what: u32, on: u32) -> u32 needs { smooth.os.Os, Stop } {
+    let bad = DONE
+    let me = smooth.os.me()
+    for (pid, created) in listed(list) {
+        let h = smooth.process.open(pid, created, if what == STILL { smooth.process.STOP } else { smooth.process.CHANGE })
+        if h == 0 { bad = std.num.max(bad, why()); continue }
+        // Windows waits for some programs, and this one listens to every key, so neither may stand still.
+        if what == STILL && on != 0 && (smooth.process.needed(h) || smooth.system.same(smooth.os.path_of(h), me)) { bad = NEEDED } else if !change(h, what, on != 0) { bad = std.num.max(bad, REFUSED) }
+        let _ = smooth.os.Os.close(h)
+    }
+    bad
+}
+
+/// How the first process of a list is set: its priority from 0 to 4, or 7, and 8 for efficiency mode, 16 for fewer cores.
+@export("sb_tasks_state")
+pub fn state(list: [u8]) -> u32 needs { smooth.os.Os } {
+    let all = listed(list)
+    if all.is_empty() { return 7 }
+    let h = smooth.process.open(all[0].0, all[0].1, 0)
+    if h == 0 { return 7 }
+    let got: u32 = 7
+    let class = smooth.os.Os.process_class(h)
+    for i in 0u32..5 { if CLASSES[i.to_u64()] == class { got = i } }
+    if smooth.process.efficient(h) { got |= 8 }
+    if smooth.process.cores(h) is .Some { value: (own, there) } { if own != 0 && own != there { got |= 16 } }
+    let _ = smooth.os.Os.close(h)
+    got
+}
+
+extern service Ask { fn about(h: u64, what: i32, @ptr mut out: [u8], n: u32, need: u64) -> i32 = "NtQueryInformationProcess"; }
+
+/// Puts the line that a process was started with on the clipboard. Returns 0 when Windows does not tell it.
+@export("sb_tasks_command")
+pub fn command(list: [u8]) -> u32 needs { smooth.os.Os, Ask } {
+    let all = listed(list)
+    if all.is_empty() { return 0 }
+    let h = smooth.process.open(all[0].0, all[0].1, 0)
+    if h == 0 { return 0 }
+    let b = Vec.filled<u8>(70000, 0u8)
+    let e = Ask.about(h, 60, mut b.items.slice_mut(0, 70000), 70000, 0)
+    let _ = smooth.os.Os.close(h)
+    if e < 0 { return 0 }
+    let line = smooth.os.letters_at(std.bytes.load_u64_le(b, 8), (std.bytes.load_u16_le(b, 0) / 2).to_u64())
+    smooth.os.keep(b)
+    if !line.is_empty() && smooth.os.put_text(line) { 1 } else { 0 }
+}
+
+/// Shows a file in its folder.
+@export("sb_tasks_find")
+pub fn find(path: [u8]) needs { smooth.os.Os } {
+    if path.len == 0 || path.len >= 1024 { return }
+    let _ = smooth.os.Os.open(0, .None, smooth.os.wide("explorer.exe"), .Some(smooth.os.wide("/select,\"${std.text.from_utf8_lossy(path)}\"")), .None, 1)
+}
+
+/// Opens the task manager, or brings the one that is open to the front.
+@export("sb_tasks_open")
+pub fn open() needs { smooth.os.Os } {
+    // Its title depends on the language, so its window is marked.
+    let h: u64 = 0
+    loop {
+        h = smooth.os.Os.window_find(0, h, smooth.os.wide("BloodySmooth"), 0)
+        if h == 0 || smooth.os.Os.window_prop(h, smooth.os.wide("BloodySmoothTasks")) != 0 { break }
+    }
+    if h != 0 {
+        if smooth.os.Os.is_small(h) != 0 { let _ = smooth.os.Os.window_show(h, 9) }
+        let _ = smooth.os.Os.window_front(h)
+        return
+    }
+    let me = smooth.os.me()
+    let (pid, _) = smooth.os.run(me, "\"${me}\" --tasks", false) ?? return
+    let _ = smooth.os.Os.front_allow(pid)
+}

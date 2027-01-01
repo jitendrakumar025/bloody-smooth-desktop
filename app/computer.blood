@@ -1,0 +1,172 @@
+/// The state of the computer: how busy it is, its disk, memory, battery and network, the clock and who uses it.
+namespace smooth.computer
+
+extern service Machine {
+    fn memory(@ptr mut out: [u8]) -> i32 = "GlobalMemoryStatusEx";
+    fn disk_space(@ptr root: [u16], mut left: u64, mut all: u64, free: u64) -> i32 = "GetDiskFreeSpaceExW";
+    fn device(h: u64, what: u32, a: u64, n: u32, @ptr mut out: [u8], m: u32, mut got: u32, at: u64) -> i32 = "DeviceIoControl";
+    fn power(@ptr mut out: [u8]) -> i32 = "GetSystemPowerStatus";
+    /// It only looks at the routes; nothing is sent.
+    fn way(address: u32, mut card: u32) -> u32 = "GetBestInterface";
+    fn card(@ptr mut about: [u8]) -> u32 = "GetIfEntry2";
+    fn user(@ptr mut out: [u16], mut n: u32) -> i32 = "GetUserNameW";
+    fn time_text(@ptr locale: Option<[u16]>, flags: u32, time: u64, @ptr how: Option<[u16]>, @ptr mut out: [u16], n: i32) -> i32 = "GetTimeFormatEx";
+    fn date_text(locale: u64, flags: u32, time: u64, @ptr how: [u16], @ptr mut out: [u16], n: i32, calendar: u64) -> i32 = "GetDateFormatEx";
+    /// The language of the texts, or 0 when dates are written in it anyway: `native/words.c`.
+    fn locale() -> u64 = "words_locale";
+}
+
+/// What was read the last time, because rates are what changed since then.
+struct Before { idle: u64 = 0, all: u64 = 0, disk: u64 = 0, disk_idle: i64 = 0, disk_time: i64 = 0, net_card: u32 = 0, came: u64 = 0, went: u64 = 0, net_time: u64 = 0 }
+fn nothing() -> Before { Before {} }
+impl smooth.os.Kept for Before {
+    fn store(x: Before, mut to: smooth.os.Out) { to.num(x.idle); to.num(x.all); to.num(x.disk); to.num(x.disk_idle.to_u64()); to.num(x.disk_time.to_u64()); to.num(x.net_card.to_u64()); to.num(x.came); to.num(x.went); to.num(x.net_time) }
+    fn fetch(mut from: smooth.os.In) -> Before { Before { idle: from.num(), all: from.num(), disk: from.num(), disk_idle: from.num().to_i64(), disk_time: from.num().to_i64(), net_card: from.num().to_u32(), came: from.num(), went: from.num(), net_time: from.num() } }
+}
+
+fn memory() -> Vec<u8> needs { Machine } { let m = Vec.filled<u8>(64, 0u8); m.put_u32_le(0, 64); let _ = Machine.memory(mut m.slice_mut(0, 64)); m }
+
+/// Processor load since the last call and memory in use, both in percent: cpu | mem << 8.
+@export("sb_load")
+pub fn load() -> u32 needs { smooth.os.Os, Machine } {
+    let idle: u64 = 0
+    let kernel: u64 = 0
+    let user: u64 = 0
+    let _ = smooth.os.Os.times(mut idle, mut kernel, mut user)
+    let all = kernel + user
+    let cpu = smooth.os.with<Before, u32>(smooth.os.COMPUTER, nothing, { mut b =>
+        let c = if b.all != 0 { share(all - b.all, idle - b.idle) } else { 0 }
+        b.idle = idle
+        b.all = all
+        c
+    })
+    cpu | std.bytes.load_u32_le(memory(), 4) << 8
+}
+/// How much of a time was not idle, in percent.
+fn share(all: u64, idle: u64) -> u32 { if all == 0 || idle > all { 0 } else { ((all - idle) * 100 / all).to_u32() } }
+
+/// Bytes: disk with Windows free, all of it, memory in use, all of it.
+@export("sb_space")
+pub fn space(mut out: [u64]) needs { smooth.os.Os, Machine } {
+    if out.len < 4 { return }
+    let left: u64 = 0
+    let all: u64 = 0
+    let _ = Machine.disk_space(smooth.os.wide(drive()), mut left, mut all, 0)
+    let m = memory()
+    let total = std.bytes.load_u64_le(m, 8)
+    out[0] = left
+    out[1] = all
+    out[2] = total - std.num.min(std.bytes.load_u64_le(m, 16), total)
+    out[3] = total
+}
+/// "C:\", where Windows is.
+fn drive() -> str needs { smooth.os.Os } { let w = smooth.os.windows_folder(); if w.len() < 3 { "C:\\" } else { w[0..3].clone() } }
+
+/// How busy the disk with Windows was since the last time, in percent. Asking for the counters needs no rights.
+@export("sb_disk_busy")
+pub fn disk_busy() -> u32 needs { smooth.os.Os, Machine } {
+    let h = smooth.os.with<Before, u64>(smooth.os.COMPUTER, nothing, { mut b => b.disk })
+    if h == 0 || h == smooth.os.NONE {
+        h = smooth.os.Os.file(smooth.os.wide("\\\\.\\${drive()[0..2]}"), 0, 3, 0, 3, 0, 0)
+        smooth.os.with<Before, ()>(smooth.os.COMPUTER, nothing, { mut b => { b.disk = h; b.disk_time = 0 } })
+    }
+    let d = Vec.filled<u8>(88, 0u8)
+    let got: u32 = 0
+    if h == smooth.os.NONE || Machine.device(h, 0x70020, 0, 0, mut d.slice_mut(0, 88), 88, mut got, 0) == 0 { return 0 }
+    let idle = std.bytes.load_i64_le(d, 32)
+    let time = std.bytes.load_i64_le(d, 56)
+    smooth.os.with<Before, u32>(smooth.os.COMPUTER, nothing, { mut b =>
+        let first = b.disk_time == 0
+        let rest = idle - b.disk_idle
+        let all = time - b.disk_time
+        b.disk_idle = idle
+        b.disk_time = time
+        if first || all <= 0 || rest < 0 || rest >= all { 0 } else { share(all.to_u64(), rest.to_u64()) }
+    })
+}
+
+/// Percent, and 256 while charging. 512 means there is no battery.
+@export("sb_battery")
+pub fn battery() -> u32 needs { Machine } {
+    let s: [u8; 12] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    if Machine.power(mut s) == 0 || s[1] & 128 != 0 || s[2] > 100 { return 512 }
+    s[2].to_u32() | if s[0] == 1 { 256u32 } else { 0u32 }
+}
+
+/// The network card on the way to the internet, as Windows describes it.
+fn card() -> Option<(u32, Vec<u8>)> needs { Machine } {
+    let i: u32 = 0
+    if Machine.way(0x08080808, mut i) != 0 { return .None }
+    let r = Vec.filled<u8>(1352, 0u8)
+    r.put_u32_le(8, i)
+    if Machine.card(mut r.slice_mut(0, 1352)) != 0 { r.clear() }
+    .Some((i, r))
+}
+/// 0 without a network, 1 over Wi-Fi, 2 over a cable.
+@export("sb_net")
+pub fn net() -> u32 needs { Machine } { let (_, r) = card() ?? return 0; if !r.is_empty() && std.bytes.load_u32_le(r, 1128) == 71 { 1 } else { 2 } }
+
+/// Bytes a second that came and went since the last time.
+@export("sb_net_rate")
+pub fn net_rate(mut out: [u64]) needs { smooth.os.Os, Machine } {
+    if out.len < 2 { return }
+    let (i, r) = card() ?? (0u32, Vec.new<u8>())
+    let came = if r.is_empty() { 0 } else { std.bytes.load_u64_le(r, 1208) }
+    let went = if r.is_empty() { 0 } else { std.bytes.load_u64_le(r, 1280) }
+    let now = smooth.os.Os.ticks()
+    let (a, b) = smooth.os.with<Before, (u64, u64)>(smooth.os.COMPUTER, nothing, { mut b =>
+        let same = !r.is_empty() && b.net_card == i && now > b.net_time && came >= b.came && went >= b.went
+        let rate = if same { ((came - b.came) * 1000 / (now - b.net_time), (went - b.went) * 1000 / (now - b.net_time)) } else { (0u64, 0u64) }
+        b.net_card = if r.is_empty() { 0 } else { i }
+        b.came = came
+        b.went = went
+        b.net_time = now
+        rate
+    })
+    out[0] = a
+    out[1] = b
+}
+
+@export("sb_user")
+pub fn user(mut out: [u8]) -> u64 needs { Machine } {
+    let u = smooth.os.room(257)
+    let n: u32 = 257
+    if Machine.user(mut u.slice_mut(0, 257), mut n) == 0 || n < 2 { return 0 }
+    smooth.system.give(smooth.os.first(u, n - 1), mut out)
+}
+
+// ---- The clock ----
+
+/// "14:05" and the date as Windows writes it, separated by a newline. how: 0 as set in Windows, 1 with 24 hours, 2 with 12.
+@export("sb_clock")
+pub fn clock(how: u32, mut out: [u8]) -> u64 needs { smooth.os.Os, Machine } {
+    let t = smooth.os.room(32)
+    let d = smooth.os.room(64)
+    let n = match how {
+        0 => Machine.time_text(.None, 2, 0, .None, mut t.slice_mut(0, 32), 32)
+        1 => Machine.time_text(.None, 0, 0, .Some(smooth.os.wide("HH:mm")), mut t.slice_mut(0, 32), 32)
+        _ => Machine.time_text(.Some(smooth.os.wide("en-US")), 0, 0, .Some(smooth.os.wide("h:mm tt")), mut t.slice_mut(0, 32), 32)
+    }
+    if n == 0 || Machine.date_text(Machine.locale(), 0, 0, smooth.os.wide(smooth.os.said("ddd d@clock")), mut d.slice_mut(0, 64), 64, 0) == 0 { return 0 }
+    smooth.system.give("${smooth.os.upto_end(t)}\n${smooth.os.upto_end(d)}", mut out)
+}
+
+/// The day it is, counted from 1601, the first of this month, the first of the last month, and the first of this year.
+@export("sb_days")
+pub fn days(mut out: [i32]) needs { smooth.os.Os } {
+    let all = days_of((smooth.disk.now() / smooth.disk.DAY).to_i32())
+    for i in 0..std.num.min(out.len, 4) { out[i] = all[i] }
+}
+fn days_of(today: i32) -> [i32; 4] {
+    let (_, m, d) = smooth.calendar.date_of(today - 134774)
+    let month = today - (d - 1)
+    let (_, _, before) = smooth.calendar.date_of(month - 1 - 134774)
+    let year = month
+    // Back by the length of each month, which is the number of the day before its next one.
+    for _ in 1..m { let (_, _, long) = smooth.calendar.date_of(year - 1 - 134774); year -= long }
+    [today, month, month - before, year]
+}
+
+/// Seconds of a clock that only runs forward.
+@export("sb_seconds")
+pub fn seconds() -> u64 needs { smooth.os.Os } { smooth.os.Os.ticks() / 1000 }

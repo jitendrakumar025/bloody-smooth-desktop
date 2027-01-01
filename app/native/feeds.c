@@ -11,172 +11,17 @@
 #include <string.h>
 
 HWND layer_window(void);
-bool bar_folder(wchar_t *dir, bool make);
-bool window_program(HWND h, wchar_t *path);
-void program_name(const wchar_t *path, wchar_t *out, int cap);
 uint32_t *clip_read(const wchar_t *path, int w, int h);
 
-enum { MSG_ICON = WM_APP + 5, MSG_FEED = WM_APP + 13, AWAY = 180000, LONGEST = 4000, NAMES = 32, SMALL = 64 };
+enum { MSG_ICON = WM_APP + 5, SMALL = 64 };
 
-const wchar_t *words_wide(const char *key);
 static int widen(const uint8_t *s, size_t n, wchar_t *u, int cap) {
     int k = n ? MultiByteToWideChar(CP_UTF8, 0, (const char *)s, (int)n, u, cap - 1) : 0;
     u[k] = 0;
     return k;
 }
 
-static uint64_t narrow(const wchar_t *u, int n, uint8_t *out, size_t cap) {
-    int k = WideCharToMultiByte(CP_UTF8, 0, u, n, NULL, 0, NULL, NULL);
-    return k > 0 && (size_t)k <= cap ? (uint64_t)WideCharToMultiByte(CP_UTF8, 0, u, n, (char *)out, k, NULL, NULL) : 0;
-}
-
-static void flat(wchar_t *s) { for (; *s; s++) if (*s == L'\t' || *s == L'\n' || *s == L'\r') *s = L' '; }
-
-// ---- Screen time ----
-
-static const wchar_t *name_of(const wchar_t *path) {
-    static struct { wchar_t path[1024], name[128]; } known[NAMES];
-    static int next;
-    IShellItem *item;
-    wchar_t *shown;
-    for (int i = 0; i < NAMES; i++) if (!wcscmp(known[i].path, path)) return known[i].name;
-    int i = next++ % NAMES;
-    wcscpy(known[i].path, path);
-    wcscpy(known[i].name, words_wide("App"));
-    if (!wcscmp(path, L"explorer")) wcscpy(known[i].name, words_wide("File Explorer"));
-    else if (wcsncmp(path, L"shell:", 6)) program_name(path, known[i].name, 128);
-    else if (SUCCEEDED(SHCreateItemFromParsingName(path, NULL, &IID_IShellItem, (void **)&item))) {
-        if (SUCCEEDED(IShellItem_GetDisplayName(item, SIGDN_NORMALDISPLAY, &shown))) { swprintf(known[i].name, 128, L"%.127ls", shown); CoTaskMemFree(shown); }
-        IShellItem_Release(item);
-    }
-    known[i].name[127] = 0;
-    flat(known[i].name);
-    return known[i].name;
-}
-
-// Milliseconds since the last call, and the program and name of the window in front. Nothing when no program is, or when
-// nobody touched the computer for a while and nothing `plays` either.
-uint64_t sb_front(uint32_t plays, uint8_t *out, size_t cap) {
-    static ULONGLONG last;
-    static HWND known;
-    static wchar_t path[1024];
-    static bool counts;
-    ULONGLONG now = GetTickCount64(), ms = last ? min(now - last, (ULONGLONG)LONGEST) : 0;
-    LASTINPUTINFO in = { .cbSize = sizeof in };
-    wchar_t line[1300], class[64];
-    last = now;
-    if (!ms || (!plays && GetLastInputInfo(&in) && (DWORD)now - in.dwTime > AWAY)) return 0;
-    HWND h = GetForegroundWindow();
-    h = h ? GetAncestor(h, GA_ROOTOWNER) : NULL;
-    if (!h || h == layer_window()) return 0;
-    if (h != known) {
-        known = h;
-        counts = window_program(h, path) && !StrStrIW(path, L"\\SystemApps\\") && !StrStrIW(path, L"\\LockApp");
-        // Of Explorer only the folder windows count, not the desktop and the taskbar.
-        if (counts && !wcscmp(path, L"explorer")) counts = GetClassNameW(h, class, 64) && (!wcscmp(class, L"CabinetWClass") || !wcscmp(class, L"BloodySmooth"));
-    }
-    if (!counts) return 0;
-    int n = swprintf(line, 1300, L"%u\t%ls\t%ls", (unsigned)ms, path, name_of(path));
-    return n > 0 ? narrow(line, n, out, cap) : 0;
-}
-
-// ---- Pages ----
-
-static void *from(const wchar_t *dll, const char *name) {
-    HMODULE m = LoadLibraryExW(dll, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    return m ? (void *)GetProcAddress(m, name) : NULL;
-}
-#define HTTP(f) ((typeof(&f))from(L"winhttp.dll", #f))
-
-// Reads the page into memory. Returns the answer of the server, 0 when there was none.
-DWORD web_page(const wchar_t *host, const wchar_t *path, char *page, size_t cap, size_t *size) {
-    DWORD code = 0, n = sizeof code, got;
-    HINTERNET s = HTTP(WinHttpOpen)(L"Mozilla/5.0 (compatible; desktop bar)", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, NULL, NULL, 0), c = NULL, r = NULL;
-    if (s) HTTP(WinHttpSetTimeouts)(s, 8000, 8000, 10000, 15000);
-    if (s) c = HTTP(WinHttpConnect)(s, host, INTERNET_DEFAULT_HTTPS_PORT, 0);
-    if (c) r = HTTP(WinHttpOpenRequest)(c, L"GET", path, NULL, NULL, NULL, WINHTTP_FLAG_SECURE);
-    if (r && HTTP(WinHttpSendRequest)(r, NULL, 0, NULL, 0, 0, 0) && HTTP(WinHttpReceiveResponse)(r, NULL)
-        && HTTP(WinHttpQueryHeaders)(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, NULL, &code, &n, NULL))
-        while (*size < cap - 1) {
-            if (!HTTP(WinHttpReadData)(r, page + *size, (DWORD)(cap - 1 - *size), &got)) { code = 0; break; }
-            if (!got) break;
-            *size += got;
-        }
-    if (r) HTTP(WinHttpCloseHandle)(r);
-    if (c) HTTP(WinHttpCloseHandle)(c);
-    if (s) HTTP(WinHttpCloseHandle)(s);
-    return code;
-}
-
 // ---- Wallpaper ----
-
-// In a test the wallpaper is only a line in a file.
-static const wchar_t *pretend(void) { return _wgetenv(L"BLOODY_SMOOTH_TEST_WALL"); }
-
-static void wallpaper(wchar_t *path) {
-    path[0] = 0;
-    if (!pretend()) { SystemParametersInfoW(SPI_GETDESKWALLPAPER, MAX_PATH, path, 0); return; }
-    uint8_t s[MAX_PATH];
-    DWORD n = 0;
-    HANDLE f = CreateFileW(pretend(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
-    if (f == INVALID_HANDLE_VALUE) return;
-    if (ReadFile(f, s, MAX_PATH - 1, &n, NULL)) widen(s, n, path, MAX_PATH);
-    CloseHandle(f);
-}
-
-// The picture on the desktop, and after a star when it was written, because Windows uses one name for many pictures.
-uint64_t sb_wall_now(uint8_t *out, size_t cap) {
-    wchar_t path[MAX_PATH], line[MAX_PATH + 20];
-    WIN32_FILE_ATTRIBUTE_DATA a;
-    wallpaper(path);
-    if (!*path || !GetFileAttributesExW(path, GetFileExInfoStandard, &a)) return 0;
-    int n = swprintf(line, MAX_PATH + 20, L"%ls*%08lx%08lx", path, a.ftLastWriteTime.dwHighDateTime, a.ftLastWriteTime.dwLowDateTime);
-    return n > 0 ? narrow(line, n, out, cap) : 0;
-}
-
-// The folder of the user's own pictures for the desktop, and the one of those that come with Windows, a line for each.
-uint64_t sb_wall_folders(uint8_t *out, size_t cap) {
-    wchar_t dir[MAX_PATH + 40];
-    size_t at = 0;
-    DWORD n = GetEnvironmentVariableW(L"BLOODY_SMOOTH_TEST_WALLS", dir, MAX_PATH);
-    if (n && n < MAX_PATH) return narrow(dir, (int)n, out, cap);
-    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_MYPICTURES, NULL, 0, dir))) { wcscat(dir, L"\\Wallpapers"); at = narrow(dir, (int)wcslen(dir), out, cap - 1); }
-    out[at++] = '\n';
-    GetWindowsDirectoryW(dir, MAX_PATH);
-    wcscat(dir, L"\\Web\\Wallpaper");
-    return at + narrow(dir, (int)wcslen(dir), out + at, cap - at);
-}
-
-static DWORD WINAPI put_up(void *arg) {
-    wchar_t *path = arg;
-    if (pretend()) {
-        uint8_t s[MAX_PATH * 3];
-        DWORD k;
-        HANDLE f = CreateFileW(pretend(), GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, 0, NULL);
-        if (f != INVALID_HANDLE_VALUE) { WriteFile(f, s, (DWORD)narrow(path, (int)wcslen(path), s, sizeof s), &k, NULL); CloseHandle(f); }
-    } else SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, path, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
-    PostMessageW(layer_window(), WM_SETTINGCHANGE, SPI_SETDESKWALLPAPER, 0);
-    free(path);
-    return 0;
-}
-
-// Puts a picture on the desktop. Returns the one that was there, so that it can be chosen again. When Windows keeps that
-// under a name which it uses for the next one too, it is a copy.
-uint64_t sb_wall_set(const uint8_t *s, size_t n, uint8_t *out, size_t cap) {
-    wchar_t was[MAX_PATH], copy[MAX_PATH + 40], *path = calloc(MAX_PATH, sizeof *path);
-    uint64_t k = 0;
-    if (!path || !n || n >= MAX_PATH || !widen(s, n, path, MAX_PATH)) { free(path); return 0; }
-    wallpaper(was);
-    if (*was && StrStrIW(was, L"\\Themes\\") && bar_folder(copy, true)) {
-        wcscat(copy, L"\\wallpaper before.jpg");
-        // Going back to the copy must not write over it.
-        if (wcslen(copy) < MAX_PATH && _wcsicmp(copy, path) && CopyFileW(was, copy, FALSE)) wcscpy(was, copy);
-    }
-    if (*was) k = narrow(was, (int)wcslen(was), out, cap);
-    HANDLE h = CreateThread(NULL, 0, put_up, path, 0, NULL);
-    if (h) CloseHandle(h); else free(path);
-    return k;
-}
 
 // Small pictures, loaded on a thread of their own. Only the window's thread adds and frees them.
 enum { FREE, WANTED, LOADING, READY };

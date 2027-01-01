@@ -1,9 +1,9 @@
 /// New versions: when to look for one, what the settings say about it, and when it takes over.
-/// `native/update.c` loads it, checks it and changes the files.
+/// `swap.blood` loads it, checks it and changes the files.
 namespace smooth.bar
 
 /// The version of this program. `package.blood` has it too.
-pub const VERSION: str = "0.35.0"
+pub const VERSION: str = "0.36.0"
 
 /// What is known, as `update.c` says it.
 pub const U_NOTHING: i32 = 0

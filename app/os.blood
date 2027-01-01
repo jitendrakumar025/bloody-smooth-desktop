@@ -1,0 +1,542 @@
+/// Windows, called straight from Blood. Handles, windows and addresses are numbers here, 0 is none, and a text that goes to
+/// Windows is UTF-16 with a 0 at its end, as `wide` makes it. Each name has to stand in `package.blood` too.
+///
+/// A value is freed after its last use, and that Windows still holds its address is no use. So where an address is given away
+/// in a structure, `defer smooth.os.keep(it)` stands beside it.
+namespace smooth.os
+
+extern service Os {
+    // ---- Memory and errors ----
+    fn copy(@ptr mut to: [u8], from: u64, n: u64) -> u64 = "memmove";
+    fn copy_wide(@ptr mut to: [u16], from: u64, n: u64) -> u64 = "memmove";
+    fn copy_to(to: u64, @ptr from: [u16], n: u64) = "RtlMoveMemory";
+    fn length(text: u64) -> i32 = "lstrlenW";
+    fn error() -> u32 = "GetLastError";
+    fn set_error(e: u32) = "SetLastError";
+    fn task_free(p: u64) = "CoTaskMemFree";
+    fn local(how: u32, n: u64) -> u64 = "LocalAlloc";
+    fn local_free(p: u64) -> u64 = "LocalFree";
+    fn copy_out(to: u64, @ptr from: [u8], n: u64) -> u64 = "memmove";
+    /// A place of `native/cells.c`: waits until nobody else is at it, and tells what is kept there.
+    fn cell(place: u32) -> u64 = "sb_cell_open";
+    fn cell_close(place: u32, kept: u64) = "sb_cell_close";
+    fn library(@ptr name: [u16], file: u64, how: u32) -> u64 = "LoadLibraryExW";
+    fn library_free(h: u64) -> i32 = "FreeLibrary";
+    fn address(library: u64, @ptr name: [u8]) -> u64 = "GetProcAddress";
+    fn com_begin(p: u64, how: u32) -> i32 = "CoInitializeEx";
+    fn com_end() = "CoUninitialize";
+    fn com_make(@ptr class: [u8], outer: u64, how: u32, @ptr id: [u8], mut out: u64) -> i32 = "CoCreateInstance";
+
+    // ---- Threads, events and processes ----
+    fn close(h: u64) -> i32 = "CloseHandle";
+    fn thread(rights: u64, stack: u64, f: std.ffi.CFn<fn(u64) -> u32>, arg: u64, flags: u32, id: u64) -> u64 = "CreateThread";
+    fn thread_me() -> u64 = "GetCurrentThread";
+    fn thread_class(h: u64, class: i32) -> i32 = "SetThreadPriority";
+    fn event(rights: u64, by_hand: i32, on: i32, @ptr name: Option<[u16]>) -> u64 = "CreateEventW";
+    fn event_open(rights: u32, inherit: i32, @ptr name: [u16]) -> u64 = "OpenEventW";
+    fn event_set(h: u64) -> i32 = "SetEvent";
+    fn mutex(rights: u64, own: i32, @ptr name: [u16]) -> u64 = "CreateMutexW";
+    fn mutex_release(h: u64) -> i32 = "ReleaseMutex";
+    /// As many handles as `n`, 8 bytes for each. Returns the place of the one that came.
+    fn wait_any(n: u32, @ptr all: [u8], every: i32, ms: u32) -> u32 = "WaitForMultipleObjects";
+    fn wait(h: u64, ms: u32) -> u32 = "WaitForSingleObject";
+    fn sleep(ms: u32) = "Sleep";
+    fn ticks() -> u64 = "GetTickCount64";
+    fn counter(mut out: i64) -> i32 = "QueryPerformanceCounter";
+    fn counter_rate(mut out: i64) -> i32 = "QueryPerformanceFrequency";
+    fn now(mut out: u64) = "GetSystemTimeAsFileTime";
+    fn times(mut idle: u64, mut kernel: u64, mut user: u64) -> i32 = "GetSystemTimes";
+    fn process(rights: u32, inherit: i32, pid: u32) -> u64 = "OpenProcess";
+    fn process_me() -> u64 = "GetCurrentProcess";
+    fn pid() -> u32 = "GetCurrentProcessId";
+    fn process_times(h: u64, mut created: u64, mut ended: u64, mut kernel: u64, mut user: u64) -> i32 = "GetProcessTimes";
+    fn process_path(h: u64, flags: u32, @ptr mut out: [u16], mut n: u32) -> i32 = "QueryFullProcessImageNameW";
+    fn process_needed(h: u64, mut needed: i32) -> i32 = "IsProcessCritical";
+    fn process_end(h: u64, code: u32) -> i32 = "TerminateProcess";
+    fn process_code(h: u64, mut code: u32) -> i32 = "GetExitCodeProcess";
+    fn process_class(h: u64) -> u32 = "GetPriorityClass";
+    fn process_set_class(h: u64, class: u32) -> i32 = "SetPriorityClass";
+    fn process_cores(h: u64, mut own: u64, mut all: u64) -> i32 = "GetProcessAffinityMask";
+    fn process_set_cores(h: u64, cores: u64) -> i32 = "SetProcessAffinityMask";
+    fn process_about(h: u64, what: i32, @ptr mut out: [u8], n: u32) -> i32 = "GetProcessInformation";
+    fn process_set(h: u64, what: i32, @ptr s: [u8], n: u32) -> i32 = "SetProcessInformation";
+    fn process_shrink(h: u64, least: u64, most: u64) -> i32 = "SetProcessWorkingSetSize";
+    fn process_start(@ptr exe: [u16], @ptr mut line: [u16], a: u64, b: u64, inherit: i32, flags: u32, env: u64, dir: u64, @ptr how: [u8], @ptr mut out: [u8]) -> i32 = "CreateProcessW";
+    fn system(what: u32, @ptr mut out: [u8], n: u32, mut need: u32) -> i32 = "NtQuerySystemInformation";
+    fn snapshot(what: u32, pid: u32) -> u64 = "CreateToolhelp32Snapshot";
+    fn first_process(all: u64, @ptr mut out: [u8]) -> i32 = "Process32FirstW";
+    fn next_process(all: u64, @ptr mut out: [u8]) -> i32 = "Process32NextW";
+    fn token(process: u64, rights: u32, mut out: u64) -> i32 = "OpenProcessToken";
+    fn token_about(token: u64, what: i32, @ptr mut out: [u8], n: u32, mut need: u32) -> i32 = "GetTokenInformation";
+    fn sid_text(sid: u64, mut out: u64) -> i32 = "ConvertSidToStringSidW";
+    fn sid_name(server: u64, sid: u64, @ptr mut name: [u16], mut n: u32, @ptr mut domain: [u16], mut m: u32, mut kind: u32) -> i32 = "LookupAccountSidW";
+    fn sid_length(sid: u64) -> u32 = "GetLengthSid";
+
+    // ---- The environment and the registry ----
+    fn env(@ptr name: [u16], @ptr mut out: [u16], n: u32) -> u32 = "GetEnvironmentVariableW";
+    fn set_env(@ptr name: [u16], @ptr value: Option<[u16]>) -> i32 = "SetEnvironmentVariableW";
+    fn expand(@ptr from: [u16], @ptr mut out: [u16], n: u32) -> u32 = "ExpandEnvironmentStringsW";
+    fn module(h: u64, @ptr mut out: [u16], n: u32) -> u32 = "GetModuleFileNameW";
+    fn windows_folder(@ptr mut out: [u16], n: u32) -> u32 = "GetWindowsDirectoryW";
+    fn system_folder(@ptr mut out: [u16], n: u32) -> u32 = "GetSystemDirectoryW";
+    fn known_folder(@ptr id: [u8], flags: u32, token: u64, mut out: u64) -> i32 = "SHGetKnownFolderPath";
+    fn reg_get(root: u64, @ptr path: [u16], @ptr name: Option<[u16]>, flags: u32, mut kind: u32, @ptr mut out: [u8], mut n: u32) -> i32 = "RegGetValueW";
+    fn reg_open(root: u64, @ptr path: [u16], options: u32, rights: u32, mut key: u64) -> i32 = "RegOpenKeyExW";
+    fn reg_create(root: u64, @ptr path: [u16], reserved: u32, class: u64, options: u32, rights: u32, safety: u64, mut key: u64, was: u64) -> i32 = "RegCreateKeyExW";
+    fn reg_close(key: u64) -> i32 = "RegCloseKey";
+    fn reg_key(key: u64, i: u32, @ptr mut name: [u16], mut n: u32, a: u64, b: u64, c: u64, d: u64) -> i32 = "RegEnumKeyExW";
+    fn reg_value(key: u64, i: u32, @ptr mut name: [u16], mut n: u32, a: u64, mut kind: u32, @ptr mut out: [u8], mut size: u32) -> i32 = "RegEnumValueW";
+    fn reg_set(root: u64, @ptr path: [u16], @ptr name: Option<[u16]>, kind: u32, @ptr s: [u8], n: u32) -> i32 = "RegSetKeyValueW";
+    fn reg_set_in(key: u64, @ptr name: [u16], reserved: u32, kind: u32, @ptr s: [u8], n: u32) -> i32 = "RegSetValueExW";
+    fn reg_drop(root: u64, @ptr path: [u16], @ptr name: Option<[u16]>) -> i32 = "RegDeleteKeyValueW";
+    fn reg_drop_tree(root: u64, @ptr path: [u16]) -> i32 = "RegDeleteTreeW";
+    fn reg_drop_key(root: u64, @ptr path: [u16]) -> i32 = "RegDeleteKeyW";
+    fn reg_about(key: u64, a: u64, b: u64, c: u64, mut keys: u32, d: u64, e: u64, mut values: u32, f: u64, g: u64, h: u64, i: u64) -> i32 = "RegQueryInfoKeyW";
+    fn reg_copy(from: u64, sub: u64, to: u64) -> i32 = "RegCopyTreeW";
+    fn reg_tell(key: u64, deeper: i32, what: u32, event: u64, later: i32) -> i32 = "RegNotifyChangeKeyValue";
+
+    /// The words of the user's language in a text that is marked: `native/words.c`.
+    fn words(s: [u8], mut out: [u8]) -> u64 = "sb_words";
+
+    // ---- Windows on the screen ----
+    /// The window of this program that hears of news, and telling it.
+    fn window() -> u64 = "layer_window";
+    fn post(h: u64, what: u32, a: u64, b: i64) -> i32 = "PostMessageW";
+    fn each_window(f: std.ffi.CFn<fn(u64, i64) -> i32>, p: i64) -> i32 = "EnumWindows";
+    fn each_child(h: u64, f: std.ffi.CFn<fn(u64, i64) -> i32>, p: i64) -> i32 = "EnumChildWindows";
+    @c_symbol("smooth_each_window")
+    fn collector() -> std.ffi.CFn<fn(u64, i64) -> i32>;
+    fn is_window(h: u64) -> i32 = "IsWindow";
+    fn is_shown(h: u64) -> i32 = "IsWindowVisible";
+    fn is_small(h: u64) -> i32 = "IsIconic";
+    fn title(h: u64, @ptr mut out: [u16], n: i32) -> i32 = "GetWindowTextW";
+    fn title_length(h: u64) -> i32 = "GetWindowTextLengthW";
+    fn class(h: u64, @ptr mut out: [u16], n: i32) -> i32 = "GetClassNameW";
+    fn style(h: u64, which: i32) -> i32 = "GetWindowLongW";
+    fn owner(h: u64, which: u32) -> u64 = "GetWindow";
+    fn root(h: u64, which: u32) -> u64 = "GetAncestor";
+    fn window_thread(h: u64, mut pid: u32) -> u32 = "GetWindowThreadProcessId";
+    fn window_about(h: u64, what: u32, @ptr mut out: [u8], n: u32) -> i32 = "DwmGetWindowAttribute";
+    fn window_find(parent: u64, after: u64, @ptr class: [u16], title: u64) -> u64 = "FindWindowExW";
+    fn window_named(@ptr class: [u16], @ptr title: Option<[u16]>) -> u64 = "FindWindowW";
+    fn window_prop(h: u64, @ptr name: [u16]) -> u64 = "GetPropW";
+    fn window_show(h: u64, how: i32) -> i32 = "ShowWindowAsync";
+    fn window_front(h: u64) -> i32 = "SetForegroundWindow";
+    fn front() -> u64 = "GetForegroundWindow";
+    fn front_allow(pid: u32) -> i32 = "AllowSetForegroundWindow";
+
+    // ---- The shell and the clipboard ----
+    fn open(h: u64, @ptr verb: Option<[u16]>, @ptr file: [u16], @ptr how: Option<[u16]>, @ptr dir: Option<[u16]>, show: i32) -> u64 = "ShellExecuteW";
+    fn open_as(@ptr mut about: [u8]) -> i32 = "ShellExecuteExW";
+    fn clip_open(h: u64) -> i32 = "OpenClipboard";
+    fn clip_empty() -> i32 = "EmptyClipboard";
+    fn clip_set(kind: u32, h: u64) -> u64 = "SetClipboardData";
+    fn clip_get(kind: u32) -> u64 = "GetClipboardData";
+    fn clip_close() -> i32 = "CloseClipboard";
+    fn global(flags: u32, n: u64) -> u64 = "GlobalAlloc";
+    fn global_lock(h: u64) -> u64 = "GlobalLock";
+    fn global_unlock(h: u64) -> i32 = "GlobalUnlock";
+    fn global_free(h: u64) -> u64 = "GlobalFree";
+
+    // ---- Files ----
+    fn attributes(@ptr path: [u16]) -> u32 = "GetFileAttributesW";
+    fn file(@ptr path: [u16], rights: u32, share: u32, safety: u64, how: u32, flags: u32, like: u64) -> u64 = "CreateFileW";
+    fn read(f: u64, @ptr mut out: [u8], n: u32, mut got: u32, at: u64) -> i32 = "ReadFile";
+    fn write(f: u64, @ptr s: [u8], n: u32, mut done: u32, at: u64) -> i32 = "WriteFile";
+    fn file_delete(@ptr path: [u16]) -> i32 = "DeleteFileW";
+    fn file_size(f: u64, mut n: u64) -> i32 = "GetFileSizeEx";
+    fn read_at(f: u64, @ptr mut out: [u8], n: u32, mut got: u32, @ptr at: [u8]) -> i32 = "ReadFile";
+    fn write_at(f: u64, @ptr s: [u8], n: u32, mut done: u32, @ptr at: [u8]) -> i32 = "WriteFile";
+    fn file_set_time(f: u64, made: u64, used: u64, mut written: u64) -> i32 = "SetFileTime";
+    fn file_set(f: u64, what: i32, @ptr how: [u8], n: u32) -> i32 = "SetFileInformationByHandle";
+    fn file_about(@ptr path: [u16], level: i32, @ptr mut out: [u8]) -> i32 = "GetFileAttributesExW";
+    fn file_move(@ptr from: [u16], @ptr to: [u16], how: u32) -> i32 = "MoveFileExW";
+    fn file_copy(@ptr from: [u16], @ptr to: [u16], only_new: i32) -> i32 = "CopyFileW";
+    fn path_whole(@ptr path: [u16], n: u32, @ptr mut out: [u16], last: u64) -> u32 = "GetFullPathNameW";
+    fn folder_make(@ptr path: [u16], safety: u64) -> i32 = "CreateDirectoryW";
+    fn folder_delete(@ptr path: [u16]) -> i32 = "RemoveDirectoryW";
+    fn find_first(@ptr path: [u16], level: i32, @ptr mut out: [u8], search: i32, filter: u64, flags: u32) -> u64 = "FindFirstFileExW";
+    fn find_next(h: u64, @ptr mut out: [u8]) -> i32 = "FindNextFileW";
+    fn find_close(h: u64) -> i32 = "FindClose";
+    fn time_to_here(mut utc: u64, mut out: u64) -> i32 = "FileTimeToLocalFileTime";
+    fn time_to_utc(mut here: u64, mut out: u64) -> i32 = "LocalFileTimeToFileTime";
+    fn drives() -> u32 = "GetLogicalDrives";
+    fn drive_kind(@ptr root: [u16]) -> u32 = "GetDriveTypeW";
+    fn temp_folder(n: u32, @ptr mut out: [u16]) -> u32 = "GetTempPathW";
+    fn version_size(@ptr path: [u16], mut zero: u32) -> u32 = "GetFileVersionInfoSizeW";
+    fn version(@ptr path: [u16], zero: u32, n: u32, @ptr mut out: [u8]) -> i32 = "GetFileVersionInfoW";
+    fn version_value(@ptr data: [u8], @ptr what: [u16], mut out: u64, mut n: u32) -> i32 = "VerQueryValueW";
+}
+
+/// Functions of objects that Windows hands out, by their address.
+extern service Com {
+    @indirect fn call0(f: u64, it: u64) -> i32;
+    @indirect fn call1(f: u64, it: u64, a: u64) -> i32;
+    @indirect fn call2(f: u64, it: u64, a: u64, b: u64) -> i32;
+    @indirect fn call3(f: u64, it: u64, a: u64, b: u64, c: u64) -> i32;
+    @indirect fn call4(f: u64, it: u64, a: u64, b: u64, c: u64, d: u64) -> i32;
+    @indirect fn call6(f: u64, it: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64) -> i32;
+}
+
+pub const NONE: u64 = 0xFFFFFFFFFFFFFFFF
+pub const FOREVER: u32 = 0xFFFFFFFF
+pub const USER: u64 = 0xFFFFFFFF80000001
+pub const MACHINE: u64 = 0xFFFFFFFF80000002
+/// `WM_APP`, from which on the messages of this program are counted.
+pub const APP: u32 = 0x8000
+
+pub fn keep<T>(_v: T) {}
+
+// ---- Memory ----
+
+/// The number at an address.
+pub fn number_at(at: u64) -> u64 needs { Os } { let b: [u8; 8] = [0, 0, 0, 0, 0, 0, 0, 0]; let _ = Os.copy(mut b, at, 8); std.bytes.load_u64_le(b, 0) }
+pub fn put_number(at: u64, n: u64) needs { Os } { let b: [u8; 8] = [0, 0, 0, 0, 0, 0, 0, 0]; std.bytes.store_u64_le_slice(mut b, 0, n); let _ = Os.copy_out(at, b, 8) }
+pub fn half_at(at: u64) -> u32 needs { Os } { let b: [u8; 4] = [0, 0, 0, 0]; let _ = Os.copy(mut b, at, 4); std.bytes.load_u32_le(b, 0) }
+/// Bytes from an address.
+pub fn bytes_at(at: u64, n: u64) -> Vec<u8> needs { Os } {
+    let b = Vec.filled<u8>(n, 0u8)
+    if at != 0 && n > 0 { let _ = Os.copy(mut b.items.slice_mut(0, n), at, n) }
+    b
+}
+/// Where a buffer lies. Whoever gives that away keeps the buffer.
+pub fn at(mut b: Vec<u8>) -> u64 needs { Os } { let n = b.len(); Os.copy(mut b.items.slice_mut(0, n), 0, 0) }
+pub fn at_wide(mut b: Vec<u16>) -> u64 needs { Os } { let n = b.len(); Os.copy_wide(mut b.items.slice_mut(0, n), 0, 0) }
+
+// ---- Texts ----
+
+pub fn wide(s: str) -> Vec<u16> { std.sys.utf8_to_utf16_nul(s) }
+/// The bytes of such a text.
+pub fn wide_bytes(s: str) -> Vec<u8> { let b: Vec<u8> = []; for u in wide(s) { b.push((u & 255).to_u8()); b.push((u >> 8).to_u8()) }; b }
+pub fn room(n: u64) -> Vec<u16> { Vec.filled<u16>(n, 0u16) }
+/// The first letters of a buffer, or those up to the 0 that ends it.
+pub fn first(b: Vec<u16>, n: u32) -> str { std.utf16.utf16_to_utf8_lossy(b.view_of()[0..std.num.min(n.to_u64(), b.len())]) }
+pub fn upto_end(b: Vec<u16>) -> str { let n: u64 = 0; while n < b.len() && b[n] != 0 { n += 1 }; first(b, n.to_u32()) }
+/// So many letters at an address, or those up to the 0 that ends them.
+pub fn letters_at(at: u64, n: u64) -> str needs { Os } {
+    if at == 0 || n == 0 { return "" }
+    let b = room(n)
+    let _ = Os.copy_wide(mut b.items.slice_mut(0, n), at, n * 2)
+    std.utf16.utf16_to_utf8_lossy(b.view_of())
+}
+pub fn text_at(at: u64) -> str needs { Os } { if at == 0 { "" } else { letters_at(at, Os.length(at).to_u64()) } }
+/// The same, and the memory it was in is given back.
+pub fn text_taken(at: u64) -> str needs { Os } { let s = text_at(at); Os.task_free(at); s }
+/// Letters in the middle of a structure, up to the 0 that ends them.
+pub fn text_in(b: [u8], from: u64, letters: u64) -> str {
+    let u: Vec<u16> = []
+    for i in 0..letters { let c = std.bytes.load_u16_le(b, from + i * 2); if c == 0 { break }; u.push(c) }
+    std.utf16.utf16_to_utf8_lossy(u.view_of())
+}
+/// Without anything that would break the lines of a list.
+pub fn flat(s: str) -> str {
+    let clean = true
+    for i in 0..s.len() { if s.byte(i) == '\t' || s.byte(i) == '\n' || s.byte(i) == '\r' { clean = false; break } }
+    if clean { s.clone() } else { s.replace("\t", " ").replace("\n", " ").replace("\r", " ") }
+}
+/// The bytes of "770aae78-f26f-4dba-a829-253c83d1b387", as Windows keeps such a number.
+pub fn guid(s: str) -> Vec<u8> {
+    let b: Vec<u8> = []
+    let digits: Vec<u8> = []
+    for i in 0..s.len() { if s.byte(i) != '-' { digits.push(std.enc.hex_nibble(s.byte(i)) ?? 0) } }
+    for i in [3u64, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15] { b.push(digits[i * 2] * 16 + digits[i * 2 + 1]) }
+    b
+}
+
+// ---- Objects of Windows ----
+
+fn entry(it: u64, n: u64) -> u64 needs { Os } { number_at(number_at(it) + n * 8) }
+/// Calls the function at a place in an object's list, with up to four numbers or addresses.
+pub fn com0(it: u64, n: u64) -> i32 needs { Os, Com } { Com.call0(entry(it, n), it) }
+pub fn com1(it: u64, n: u64, a: u64) -> i32 needs { Os, Com } { Com.call1(entry(it, n), it, a) }
+pub fn com2(it: u64, n: u64, a: u64, b: u64) -> i32 needs { Os, Com } { Com.call2(entry(it, n), it, a, b) }
+pub fn com3(it: u64, n: u64, a: u64, b: u64, c: u64) -> i32 needs { Os, Com } { Com.call3(entry(it, n), it, a, b, c) }
+pub fn com4(it: u64, n: u64, a: u64, b: u64, c: u64, d: u64) -> i32 needs { Os, Com } { Com.call4(entry(it, n), it, a, b, c, d) }
+pub fn com6(it: u64, n: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64) -> i32 needs { Os, Com } { Com.call6(entry(it, n), it, a, b, c, d, e, g) }
+pub fn release(it: u64) needs { Os, Com } { if it != 0 { let _ = com0(it, 2) } }
+
+/// The name of a thing in a folder of Windows, in one of the forms that `IShellItem` has.
+pub fn name_in(item: u64, form: u64) -> str needs { Os, Com } {
+    let slot = Vec.filled<u8>(8, 0u8)
+    if com2(item, 5, form, at(mut slot)) < 0 { "" } else { text_taken(std.bytes.load_u64_le(slot, 0)) }
+}
+
+/// A function in a part of Windows that is only loaded when it is needed. 0 when this Windows has none.
+pub fn function(library: str, name: str) -> u64 needs { Os } {
+    let h = Os.library(wide(library), 0, 0x800)
+    if h == 0 { 0 } else { of_library(h, name) }
+}
+/// The same in one that is loaded already.
+pub fn of_library(h: u64, name: str) -> u64 needs { Os } {
+    let n: Vec<u8> = []
+    n.push_str(name)
+    n.push(0)
+    Os.address(h, n)
+}
+
+// ---- What outlives a call ----
+
+/// The places in `native/cells.c`, one for each thing that several calls or threads share.
+pub const TASKS: u32 = 0
+pub const NAMES: u32 = 1
+pub const SERVICES: u32 = 2
+pub const UNHIDDEN: u32 = 3
+pub const NUMBERS: u32 = 4
+pub const TAKEN_OVER: u32 = 5
+pub const COMPUTER: u32 = 6
+pub const DODGE: u32 = 7
+pub const WATCH: u32 = 8
+pub const FIND: u32 = 9
+pub const GATHER: u32 = 10
+pub const TONE: u32 = 11
+pub const FRONT: u32 = 12
+pub const USES: u32 = 13
+pub const PAGES: u32 = 14
+pub const SWAP: u32 = 15
+pub const TRAY: u32 = 16
+pub const TASKBAR: u32 = 17
+pub const ZONES: u32 = 18
+pub const FILES: u32 = 19
+/// Two, one for each kind.
+pub const LINES: u32 = 20
+
+/// Lets one at a time at what is kept in a place. `fresh` makes it the first time. Nothing in `f` may come back here for the same place.
+pub fn with<T: Kept, R>(place: u32, fresh: () -> T from {}, f: (mut T) -> R from { f }) -> R needs { Os } {
+    let raw = Os.cell(place)
+    let v = if raw == 0 { fresh() } else { read<T>(raw) }
+    let r = f(mut v)
+    Os.cell_close(place, write<T>(raw, v))
+    r
+}
+
+/// What can be kept: it is written down as bytes in memory of Windows and read again each time. Blood's own way of sharing
+/// values sets 4 MB aside in each program with the first of them.
+pub trait Kept {
+    fn store(x: Self, mut to: Out)
+    fn fetch(mut from: In) -> Self
+}
+pub struct Out { b: std.bytes.Bytes }
+pub struct In { b: Vec<u8>, at: u64 = 0 }
+pub fn Out.num(mut o: Out, n: u64) { o.b.push_u64_le(n) }
+pub fn Out.bytes(mut o: Out, v: [u8]) { o.b.push_u64_le(v.len); o.b.push_bytes(v) }
+pub fn Out.text(mut o: Out, s: str) { o.b.push_u64_le(s.len()); o.b.push_str(s) }
+pub fn In.num(mut i: In) -> u64 { let n = std.bytes.load_u64_le(i.b, i.at); i.at += 8; n }
+pub fn In.bytes(mut i: In) -> Vec<u8> { let n = i.num(); let from = i.at; i.at += n; i.b[from..i.at].to_vec() }
+pub fn In.text(mut i: In) -> str { std.text.from_utf8_lossy(i.bytes()) }
+fn read<T: Kept>(raw: u64) -> T needs { Os } { let i = In { b: bytes_at(raw + 8, number_at(raw)) }; T.fetch(mut i) }
+/// Writes a value down, in the same place when it is as long as what was there. Returns where it is.
+fn write<T: Kept>(raw: u64, v: T) -> u64 needs { Os } {
+    let o = Out { b: std.bytes.Bytes.new() }
+    o.num(0)
+    T.store(v, mut o)
+    let n = o.b.len()
+    o.b.put_u64_le(0, n - 8)
+    let to = raw
+    if raw != 0 && number_at(raw) != n - 8 { let _ = Os.local_free(raw); to = 0 }
+    if to == 0 { to = Os.local(0, n) }
+    if to != 0 { let _ = Os.copy_out(to, o.b.view_of(), n) }
+    to
+}
+/// Gives a value to a new thread as its argument, and takes it there.
+pub fn hand<T: Kept>(v: T) -> u64 needs { Os } { write<T>(0, v) }
+pub fn taken<T: Kept>(raw: u64) -> T needs { Os } { let v = read<T>(raw); let _ = Os.local_free(raw); v }
+
+/// Whether something is kept in a place yet.
+pub fn begun(place: u32) -> bool needs { Os } { let raw = Os.cell(place); Os.cell_close(place, raw); raw != 0 }
+
+// ---- Small things that many need ----
+
+/// Starts a thread, which ends by itself.
+pub fn start(f: std.ffi.CFn<fn(u64) -> u32>, arg: u64) -> bool needs { Os } {
+    let h = Os.thread(0, 0, f, arg, 0, 0)
+    if h == 0 { return false }
+    let _ = Os.close(h)
+    true
+}
+
+@c_fn("smooth_each_window")
+pub fn each(h: u64, p: i64) -> i32 { provide { Os } { let n = number_at(p.to_u64()) + 1; if n > WINDOWS { return 0 }; put_number(p.to_u64() + n * 8, h); put_number(p.to_u64(), n) }; 1 }
+/// More than Windows can have on one desktop.
+const WINDOWS: u64 = 10000
+/// All windows, from the one in front to the last, or those in a window.
+pub fn windows(within: u64) -> Vec<u64> needs { Os } {
+    // How many there are, and then each.
+    let all = Os.local(0x40, (WINDOWS + 1) * 8)
+    let out: Vec<u64> = []
+    if all == 0 { return out }
+    if within == 0 { let _ = Os.each_window(Os.collector(), all.to_i64()) } else { let _ = Os.each_child(within, Os.collector(), all.to_i64()) }
+    let n = number_at(all)
+    let b = bytes_at(all + 8, n * 8)
+    for i in 0..n { out.push(std.bytes.load_u64_le(b, i * 8)) }
+    let _ = Os.local_free(all)
+    out
+}
+pub fn class_of(h: u64) -> str needs { Os } { let b = room(80); let n = Os.class(h, mut b.items.slice_mut(0, 80), 80); first(b, std.num.max(n, 0).to_u32()) }
+pub fn title_of(h: u64) -> str needs { Os } { let b = room(290); let n = Os.title(h, mut b.slice_mut(0, 290), 290); first(b, std.num.max(n, 0).to_u32()) }
+pub fn pid_of(h: u64) -> u32 needs { Os } { let pid: u32 = 0; let _ = Os.window_thread(h, mut pid); pid }
+
+pub fn env(name: str) -> str needs { Os } {
+    let b = room(1200)
+    let n = Os.env(wide(name), mut b.items.slice_mut(0, 1200), 1200)
+    if n < 1200 { first(b, n) } else { "" }
+}
+/// The path of this program.
+pub fn me() -> str needs { Os } { let b = room(1024); let n = Os.module(0, mut b.items.slice_mut(0, 1024), 1024); if n < 1024 { first(b, n) } else { "" } }
+pub fn windows_folder() -> str needs { Os } { let b = room(260); let n = Os.windows_folder(mut b.items.slice_mut(0, 260), 260); first(b, n) }
+pub fn system_folder() -> str needs { Os } { let b = room(260); let n = Os.system_folder(mut b.items.slice_mut(0, 260), 260); first(b, n) }
+
+/// One of the folders that Windows knows by a number, or nothing.
+pub fn known(id: str) -> str needs { Os } { let p: u64 = 0; let _ = Os.known_folder(guid(id), 0, 0, mut p); text_taken(p) }
+
+/// A text of ours in the language of the user, for windows that Windows draws.
+pub fn said(key: str) -> str needs { Os } {
+    let b = Vec.filled<u8>(600, 0u8)
+    let n = Os.words(std.bytes.of_str(smooth.t(key)), mut b.slice_mut(0, 600))
+    std.text.from_utf8_lossy(b.view_range(0, n))
+}
+
+/// The file that a shortcut leads to, or nothing.
+pub fn leads_to(link: str) -> str needs { Os, Com } {
+    let it: u64 = 0
+    if Os.com_make(guid("00021401-0000-0000-c000-000000000046"), 0, 1, guid("000214f9-0000-0000-c000-000000000046"), mut it) < 0 { return "" }
+    let id = guid("0000010b-0000-0000-c000-000000000046")
+    let slot = Vec.filled<u8>(8, 0u8)
+    let out = ""
+    if com2(it, 0, at(mut id), at(mut slot)) >= 0 {
+        let file = std.bytes.load_u64_le(slot, 0)
+        let path = wide(link)
+        let to = room(1024)
+        if com2(file, 5, at_wide(mut path), 0) >= 0 && com4(it, 3, at_wide(mut to), 1024, 0, 0) == 0 { out = upto_end(to) }
+        keep(path)
+        release(file)
+    }
+    keep(id)
+    release(it)
+    out
+}
+
+/// The file of a process, or nothing when Windows does not tell.
+pub fn path_of(h: u64) -> str needs { Os } { let b = room(1024); let n: u32 = 1024; if Os.process_path(h, 0, mut b.items.slice_mut(0, 1024), mut n) != 0 { first(b, n) } else { "" } }
+
+/// Starts a program with a command line. Returns the number of its process, and a handle on it when that is to be kept.
+pub fn run(exe: str, line: str, keep_it: bool) -> Option<(u32, u64)> needs { Os } {
+    let how = Vec.filled<u8>(104, 0u8)
+    how.put_u32_le(0, 104)
+    let out = Vec.filled<u8>(24, 0u8)
+    let l = wide(line)
+    let n = l.len()
+    if Os.process_start(wide(exe), mut l.items.slice_mut(0, n), 0, 0, 0, 0, 0, 0, how, mut out.items.slice_mut(0, 24)) == 0 { return .None }
+    let _ = Os.close(std.bytes.load_u64_le(out, 8))
+    let h = std.bytes.load_u64_le(out, 0)
+    if !keep_it { let _ = Os.close(h); h = 0 }
+    .Some((std.bytes.load_u32_le(out, 16), h))
+}
+
+/// Runs a tool of Windows as administrator. Windows asks the person first. Returns whether that was a yes.
+pub fn run_as_admin(file: str, how: str) -> bool needs { Os } {
+    let verb = wide("runas")
+    let f = wide(file)
+    let h = wide(how)
+    defer keep(verb)
+    defer keep(f)
+    defer keep(h)
+    let e = Vec.filled<u8>(112, 0u8)
+    e.put_u32_le(0, 112)
+    // To wait until it is started, and to show no window about errors.
+    e.put_u32_le(4, 0x100 | 0x400)
+    e.put_u64_le(8, Os.window())
+    e.put_u64_le(16, at_wide(mut verb))
+    e.put_u64_le(24, at_wide(mut f))
+    e.put_u64_le(32, at_wide(mut h))
+    Os.open_as(mut e.items.slice_mut(0, 112)) != 0
+}
+
+/// What a program file says about itself: "FileDescription" or "CompanyName".
+pub fn told_by(path: str, what: str) -> str needs { Os } {
+    let p = wide(path)
+    let zero: u32 = 0
+    let n = Os.version_size(p, mut zero)
+    if n == 0 { return "" }
+    let data = Vec.filled<u8>(n.to_u64(), 0u8)
+    if Os.version(p, 0, n, mut data.items.slice_mut(0, n.to_u64())) == 0 { return "" }
+    let found: u64 = 0
+    let k: u32 = 0
+    if Os.version_value(data, wide("\\VarFileInfo\\Translation"), mut found, mut k) == 0 || k < 4 { return "" }
+    let lang = half_at(found)
+    let hex = Vec.new<u8>()
+    hex.push_hex((lang & 0xFFFF).to_u64(), 4, .Lower)
+    hex.push_hex((lang >> 16).to_u64(), 4, .Lower)
+    if Os.version_value(data, wide("\\StringFileInfo\\${std.text.from_utf8_lossy(hex)}\\${what}"), mut found, mut k) == 0 || k < 2 { return "" }
+    let s = flat(text_at(found))
+    keep(data)
+    s
+}
+
+// ---- The registry ----
+
+pub const READ: u32 = 0x20019
+
+/// A value of any kind as its bytes. `flags` say which kinds count, as `RegGetValueW` has them.
+pub fn reg_bytes(root: u64, path: str, name: str, flags: u32) -> Option<Vec<u8>> needs { Os } {
+    let size: u32 = 512
+    loop {
+        let b = Vec.filled<u8>(size.to_u64(), 0u8)
+        let kind: u32 = 0
+        let e = Os.reg_get(root, wide(path), if name.is_empty() { .None } else { .Some(wide(name)) }, flags, mut kind, mut b.items.slice_mut(0, size.to_u64()), mut size)
+        if e == 234 && size < 4000000 { size += 64; continue }
+        if e != 0 { return .None }
+        b.truncate(size.to_u64())
+        return .Some(b)
+    }
+}
+pub fn reg_text(root: u64, path: str, name: str) -> Option<str> needs { Os } {
+    let b = reg_bytes(root, path, name, 0x10000006) ?? return .None
+    .Some(text_in(b, 0, b.len() / 2))
+}
+pub fn reg_number(root: u64, path: str, name: str) -> Option<u64> needs { Os } {
+    let b = reg_bytes(root, path, name, 0x50) ?? return .None
+    if b.len() >= 8 { .Some(std.bytes.load_u64_le(b, 0)) } else if b.len() >= 4 { .Some(std.bytes.load_u32_le(b, 0).to_u64()) } else { .None }
+}
+/// The names of the keys in one that is open.
+pub fn reg_names(key: u64) -> Vec<str> needs { Os } {
+    let out: Vec<str> = []
+    let i: u32 = 0
+    loop {
+        let b = room(300)
+        let n: u32 = 300
+        if Os.reg_key(key, i, mut b.items.slice_mut(0, 300), mut n, 0, 0, 0, 0) != 0 { return out }
+        out.push(first(b, n))
+        i += 1
+    }
+}
+
+// ---- The clipboard ----
+
+/// Puts a text on the clipboard.
+pub fn put_text(s: str) -> bool needs { Os } {
+    let u = wide(s)
+    let n = u.len() * 2
+    let h = Os.global(0x42, n)
+    let to = if h == 0 { 0 } else { Os.global_lock(h) }
+    if to == 0 { return false }
+    Os.copy_to(to, u, n)
+    let _ = Os.global_unlock(h)
+    let ok = false
+    if Os.clip_open(Os.window()) != 0 {
+        let _ = Os.clip_empty()
+        ok = Os.clip_set(13, h) != 0
+        let _ = Os.clip_close()
+    }
+    if !ok { let _ = Os.global_free(h) }
+    ok
+}
+/// The text on the clipboard, or nothing.
+pub fn text_there(most: u64) -> str needs { Os } {
+    if Os.clip_open(Os.window()) == 0 { return "" }
+    let h = Os.clip_get(13)
+    let from = if h == 0 { 0 } else { Os.global_lock(h) }
+    let out = ""
+    if from != 0 { out = letters_at(from, std.num.min(Os.length(from).to_u64(), most)); let _ = Os.global_unlock(h) }
+    let _ = Os.clip_close()
+    out
+}

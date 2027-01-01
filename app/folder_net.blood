@@ -18,16 +18,16 @@ pub fn is_computer(path: str) -> bool { path.len() > 2 && path.starts_with("\\\\
 pub fn netted(s: State) -> bool { path(s) == NET || is_computer(path(s)) }
 
 /// Whether a path is on another computer, so that asking for it can take long. Archives there are still read at once.
-fn is_far(path: str) -> bool needs { smooth.Files, smooth.disk.Disk, smooth.zip.Desk } { path == NET || !packed(path) && smooth.Files.far(std.bytes.of_str(path)) == 1 }
+fn is_far(path: str) -> bool needs { smooth.Files, smooth.os.Os, smooth.zip.Desk } { path == NET || !packed(path) && smooth.Files.far(std.bytes.of_str(path)) == 1 }
 
 /// Asks for the folder. With `sign`, Windows may ask for a name and a password in its own window.
-fn reach(mut s: State, sign: u32) needs { smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
+fn reach(mut s: State, sign: u32) needs { smooth.Files, smooth.os.Os, smooth.zip.Desk } {
     s.reaching = true
     s.refused = 0
     smooth.Files.far_ask(std.bytes.of_str(if path(s) == NET { "" } else { path(s).to_owned() }), sign)
 }
 
-fn far_news() -> str needs { smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
+fn far_news() -> str needs { smooth.Files, smooth.os.Os, smooth.zip.Desk } {
     let cap: u64 = 65536
     loop {
         let buf = Vec.filled<u8>(cap, 0u8)
@@ -38,7 +38,7 @@ fn far_news() -> str needs { smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
 }
 
 /// Another computer answered, or a drive that is one of its folders did.
-fn on_reached(mut s: State) needs { smooth.Layer, smooth.Files, smooth.disk.Disk, smooth.zip.Desk } {
+fn on_reached(mut s: State) needs { smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
     if smooth.Files.far_drives() == 1 {
         read_drives(mut s)
         if path(s).is_empty() { arrange(mut s) }

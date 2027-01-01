@@ -1,0 +1,72 @@
+/// Which program is in front, for the screen time.
+namespace smooth.front
+
+extern service Front {
+    fn touched(@ptr mut out: [u8]) -> i32 = "GetLastInputInfo";
+    fn item(@ptr path: [u16], bind: u64, @ptr id: [u8], mut out: u64) -> i32 = "SHCreateItemFromParsingName";
+}
+
+/// So long without a key or the mouse means that nobody is there.
+const AWAY: u32 = 180000
+const LONGEST: u64 = 4000
+
+struct Now { last: u64 = 0, window: u64 = 0, path: str = "", counts: bool = false, names: Map<str, str> }
+fn nothing() -> Now { Now { names: Map.new() } }
+impl smooth.os.Kept for Now {
+    fn store(x: Now, mut to: smooth.os.Out) { to.num(x.last); to.num(x.window); to.text(x.path); to.num(if x.counts { 1 } else { 0 }); to.num(x.names.len()); for i in 0..x.names.len() { to.text(x.names.keys_view()[i]); to.text(x.names.values_view()[i]) } }
+    fn fetch(mut from: smooth.os.In) -> Now {
+        let x = Now { last: from.num(), window: from.num(), path: from.text(), counts: from.num() != 0, names: Map.new() }
+        for _ in 0..from.num() { let k = from.text(); x.names.insert(k, from.text()) }
+        x
+    }
+}
+
+/// What to call a program: apps from the Store have their name from Windows, others from their file.
+fn name_of(path: str) -> str needs { smooth.os.Os, smooth.os.Com, Front } {
+    if path == "explorer" { return smooth.os.said("File Explorer") }
+    if !path.starts_with("shell:") { let n = smooth.system.name(path); return if n.is_empty() { smooth.os.said("App") } else { n } }
+    let it: u64 = 0
+    if Front.item(smooth.os.wide(path), 0, smooth.os.guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), mut it) < 0 { return smooth.os.said("App") }
+    let s = smooth.os.name_in(it, 0)
+    smooth.os.release(it)
+    if s.is_empty() { smooth.os.said("App") } else { smooth.os.flat(s) }
+}
+
+fn has(path: str, part: str) -> bool { std.text.ascii_lower_str(path).contains(part) }
+
+/// Whether the time of a window counts, by its program and its kind.
+fn counts(path: str, kind: str) -> bool {
+    if path.is_empty() || has(path, "\\systemapps\\") || has(path, "\\lockapp") { return false }
+    // Of Explorer only the folder windows count, not the desktop and the taskbar.
+    path != "explorer" || kind == "CabinetWClass" || kind == "BloodySmooth"
+}
+
+/// Milliseconds since the last call, and the program and name of the window in front. Nothing when no program is, or when
+/// nobody touched the computer for a while and nothing `plays` either.
+@export("sb_front")
+pub fn front(plays: u32, mut out: [u8]) -> u64 {
+    provide { smooth.os.Os, smooth.apps.Desk, Front, std.Unsafe } { provide { smooth.os.Com } { smooth.system.give(look(plays != 0), mut out) } }
+}
+fn look(plays: bool) -> str needs { smooth.os.Os, smooth.os.Com, smooth.apps.Desk, Front } {
+    let now = smooth.os.Os.ticks()
+    let ms = smooth.os.with<Now, u64>(smooth.os.FRONT, nothing, { mut n => let gone = if n.last == 0 { 0 } else { std.num.min(now - n.last, LONGEST) }; n.last = now; gone })
+    let t: [u8; 8] = [8, 0, 0, 0, 0, 0, 0, 0]
+    if ms == 0 || (!plays && Front.touched(mut t) != 0 && now.to_u32().wrapping_sub(std.bytes.load_u32_le(t, 4)) > AWAY) { return "" }
+    let h = smooth.os.Os.front()
+    if h != 0 { h = smooth.os.Os.root(h, 3) }
+    if h == 0 || h == smooth.os.Os.window() { return "" }
+    if smooth.os.with<Now, bool>(smooth.os.FRONT, nothing, { mut n => n.window != h }) {
+        let path = smooth.apps.program(h)
+        let yes = counts(path, smooth.os.class_of(h))
+        smooth.os.with<Now, ()>(smooth.os.FRONT, nothing, { mut n => { n.window = h; n.path = path.clone(); n.counts = yes } })
+    }
+    let (yes, path) = smooth.os.with<Now, (bool, str)>(smooth.os.FRONT, nothing, { mut n => (n.counts, n.path.clone()) })
+    if !yes { return "" }
+    let known = smooth.os.with<Now, Option<str>>(smooth.os.FRONT, nothing, { mut n => n.names.get_cloned(path) })
+    let name = known ?? ""
+    if name.is_empty() {
+        name = name_of(path)
+        smooth.os.with<Now, ()>(smooth.os.FRONT, nothing, { mut n => { if n.names.len() < 500 { n.names.insert(path.clone(), name.clone()) } } })
+    }
+    "${ms}\t${path}\t${name}"
+}

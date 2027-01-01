@@ -1,0 +1,11 @@
+namespace smooth.swap
+
+test "only a file with the right checksum is taken" {
+    let text = std.bytes.of_str("abc")
+    let sum = std.crypto.sha256(text)
+    assert sum[0] == 0xba && sum[31] == 0xad && right(text, sum)
+    let other: Vec<u8> = []
+    for b in sum { other.push(b) }
+    other[31] = 0
+    assert !right(text, other) && !right(std.bytes.of_str("abd"), sum) && !right(text, other[0..31]) && !right(text, other[0..0])
+}

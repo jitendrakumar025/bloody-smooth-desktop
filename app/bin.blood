@@ -8,24 +8,24 @@ const NOTE: u64 = 65564
 
 /// The folders with what this user deleted. Drives can come and go, so they are looked up each time. A test names a folder
 /// of its own, so that the real bin is left alone.
-fn places() -> Vec<str> needs { smooth.system.System, smooth.disk.Disk } {
+fn places() -> Vec<str> needs { smooth.os.Os } {
     let own = smooth.system.env("BLOODY_SMOOTH_TEST_BIN")
     if !own.is_empty() { return [own] }
     let out: Vec<str> = []
     let user = smooth.system.user()
     if user.is_empty() { return out }
-    let drives = smooth.system.System.drives()
+    let drives = smooth.system.drives()
     let about: [u64; 4] = [0, 0, 0, 0]
     for i in 0..26 {
         if drives >> i.to_u32() & 1 == 0 { continue }
         let path = "${"ABCDEFGHIJKLMNOPQRSTUVWXYZ"[i..i + 1]}:\\$$Recycle.Bin\\${user}"
-        if smooth.disk.Disk.about(path, mut about) == 1 && about[0] & smooth.disk.FOLDER.to_u64() != 0 { out.push(path) }
+        if smooth.disk.about(path, mut about) == 1 && about[0] & smooth.disk.FOLDER.to_u64() != 0 { out.push(path) }
     }
     out
 }
 
 /// Whether a path is something that lies in the bin itself. Nothing else is ever put back or deleted for good.
-fn holds(path: str) -> bool needs { smooth.system.System } {
+fn holds(path: str) -> bool needs { smooth.os.Os } {
     let slash = path.rfind("\\") ?? return false
     if !path[slash + 1..path.len()].starts_with("$$R") || path.len() < slash + 4 { return false }
     let dir = path[0..slash].clone()
@@ -35,7 +35,7 @@ fn holds(path: str) -> bool needs { smooth.system.System } {
     !user.is_empty() && dir.len() > 2 && std.text.is_ascii_alpha(dir.byte(0)) && smooth.system.same(dir[1..dir.len()].clone(), ":\\$$Recycle.Bin\\${user}")
 }
 @export("sb_bin_holds")
-pub fn holds_it(path: [u8]) -> u32 needs { smooth.system.System } { if holds(std.text.from_utf8_lossy(path)) { 1 } else { 0 } }
+pub fn holds_it(path: [u8]) -> u32 needs { smooth.os.Os } { if holds(std.text.from_utf8_lossy(path)) { 1 } else { 0 } }
 
 /// The note beside something in the bin.
 fn note_of(path: str) -> str { let i = path.rfind("\\") ?? return ""; "${path[0..i]}\\$$I${path[i + 3..path.len()]}" }
@@ -62,17 +62,17 @@ fn parse(b: [u8]) -> Option<(u64, u64, str)> {
     .Some((std.bytes.load_u64_le(b, 8), std.bytes.load_u64_le(b, 16), was))
 }
 
-fn read_note(path: str, mut buf: Vec<u8>) -> Option<(u64, u64, str)> needs { smooth.disk.Disk } {
-    let f = smooth.disk.Disk.open(path, smooth.disk.READ_BUSY)
+fn read_note(path: str, mut buf: Vec<u8>) -> Option<(u64, u64, str)> needs { smooth.os.Os } {
+    let f = smooth.disk.open(path, smooth.disk.READ_BUSY)
     if f == 0 { return .None }
-    let n = smooth.disk.Disk.read(f, 0, mut buf.items.slice_mut(0, NOTE))
-    smooth.disk.Disk.close(f, 1, 0)
+    let n = smooth.disk.read(f, 0, mut buf.items.slice_mut(0, NOTE))
+    smooth.disk.close(f, 1, 0)
     if n < 0 { .None } else { parse(buf.view_of()[0..n.to_u64()]) }
 }
 
 /// Where something in the bin was before.
 @export("sb_bin_origin")
-pub fn origin(path: [u8], mut out: [u8]) -> u64 needs { smooth.system.System, smooth.disk.Disk } {
+pub fn origin(path: [u8], mut out: [u8]) -> u64 needs { smooth.os.Os } {
     let p = std.text.from_utf8_lossy(path)
     if !holds(p) { return 0 }
     let buf = Vec.filled<u8>(NOTE, 0u8)
@@ -82,14 +82,14 @@ pub fn origin(path: [u8], mut out: [u8]) -> u64 needs { smooth.system.System, sm
 
 /// Takes away the note of something that is not in the bin any more.
 @export("sb_bin_forget")
-pub fn forget(path: [u8]) needs { smooth.system.System, smooth.disk.Disk } {
+pub fn forget(path: [u8]) needs { smooth.os.Os } {
     let p = std.text.from_utf8_lossy(path)
-    if holds(p) && !smooth.disk.is_there(p) { let _ = smooth.disk.Disk.delete(note_of(p), 0) }
+    if holds(p) && !smooth.disk.is_there(p) { let _ = smooth.disk.delete(note_of(p), 0) }
 }
 
 /// The folder in which a change of the bin can be seen: that of the drive with Windows, which is the first one mostly.
 @export("sb_bin_watched")
-pub fn watched(mut out: [u8]) -> u64 needs { smooth.system.System, smooth.disk.Disk } {
+pub fn watched(mut out: [u8]) -> u64 needs { smooth.os.Os } {
     let all = places()
     if all.is_empty() { return 0 }
     let home = smooth.system.env("SystemRoot")
@@ -100,7 +100,7 @@ pub fn watched(mut out: [u8]) -> u64 needs { smooth.system.System, smooth.disk.D
 /// All that is in the bin, a line for each like those of folders. The time is when it was deleted, the name is its path in the
 /// bin with its real name behind that, and one more field has the folder it was in. Returns the bytes that all of it needs.
 @export("sb_bin_list")
-pub fn list(mut to: [u8]) -> u64 needs { smooth.system.System, smooth.disk.Disk } {
+pub fn list(mut to: [u8]) -> u64 needs { smooth.os.Os } {
     let out = std.bytes.Bytes.new()
     let buf = Vec.filled<u8>(NOTE, 0u8)
     let d = smooth.disk.dates()
@@ -110,7 +110,7 @@ pub fn list(mut to: [u8]) -> u64 needs { smooth.system.System, smooth.disk.Disk 
             if !name.starts_with("$$R") { continue }
             let path = "${dir}\\${name}"
             let (size, time, was) = read_note(note_of(path), mut buf) ?? continue
-            smooth.disk.line(mut out, d, if smooth.disk.is_dir(t) { 'D' } else { 'F' }, size, smooth.disk.Disk.here(time), "${path}\\${smooth.disk.last_part(was)}\t${smooth.disk.above(was)}")
+            smooth.disk.line(mut out, d, if smooth.disk.is_dir(t) { 'D' } else { 'F' }, size, smooth.disk.here(time), "${path}\\${smooth.disk.last_part(was)}\t${smooth.disk.above(was)}")
         }
     }
     smooth.system.give(out.view_of(), mut to)

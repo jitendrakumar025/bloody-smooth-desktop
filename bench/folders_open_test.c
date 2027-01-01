@@ -8,7 +8,7 @@
 #include <wchar.h>
 #include <objbase.h>
 uint32_t sb_folders(uint32_t on);
-void program_name(const wchar_t *path, wchar_t *out, int cap) { (void)path; (void)cap; *out = 0; }
+HWND layer_window(void) { return NULL; }
 #include <shellapi.h>
 static wchar_t out[MAX_PATH];
 static bool said(const wchar_t *want) {

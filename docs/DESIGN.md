@@ -7,22 +7,34 @@ manager, each in a process of its own, so that one that fails takes nothing with
 
 - **`app/*.blood`** decides: what is open, what is drawn where, what a click does. This is where new behaviour belongs, with tests beside it in
   `*_tests.blood`.
-- **`app/native/*.c`** talks to Windows. Each file covers one subject and says so in its first lines. `app/main.blood` lists every function that
-  Blood may call there, as services that a function has to name with `needs`.
+- **`app/native/*.c`** draws, listens to the keyboard, and does what Windows calls back for, such as dropping files. Each file covers one
+  subject and says so in its first lines. It used to do much more: the program is being moved to Blood step by step.
 
-Logic belongs in Blood, also when it runs on a thread that C has made. C then calls a function with `@export`, such as `sb_page_read` in
-`fetched.blood`, which reads what `native/fetch.c` has loaded. Such a function keeps nothing between two calls, so any thread may call it.
+`app/main.blood` lists what the windows and panels may ask for, as services that a function has to name with `needs`. Behind most of them
+stands a function with `@export` in another `.blood` file, behind the others one in C.
 
-Files are reached through `disk.blood`: a few small calls of `native/disk.c` to read, to write and to go through a folder. `zip.blood`,
-`inflate.blood` and `deflate.blood` (archives) and `find.blood` (search and sizes) are built on it and run on threads that `native/zip.c` and
-`native/find.c` make. An archive or a page from the internet may hold anything, so what comes from there is checked before it is used.
+## Windows, called from Blood
 
-Small questions to Windows, such as a value of the registry, a drive or the name of a program, go through `system.blood` and
-`native/system.c`. On it stand `bin.blood` (the Recycle Bin), `uses.blood` (who uses the microphone), `opens.blood` (folders open here
-instead of in Explorer) and `gather.blood` (apps, games and files for Start).
+`os.blood` lists the functions of Windows that several files use, with what goes with them: texts for Windows, the registry, threads, and
+objects of COM. A file that needs more of them lists its own. New ones have to stand in `package.blood`, too.
 
-`watch.blood` is different: it is one function that runs as long as the bar does, on a thread of `native/watch.c`. It keeps the app history and
-the rules in its own variables, so nothing has to be shared between threads.
+- **What is kept between two calls** lies in one of the places of `native/cells.c`, reached with `smooth.os.with`. Only one thread is at a
+  place at a time, so what is done there has to be short. The value is written down as bytes and read again each time, as its `impl` of
+  `smooth.os.Kept` says, so what grows large gets a place of its own. The `std.hot` boxes of Blood 0.0.25 would do without that, but the
+  first one sets 4 MB aside in each program.
+- **An address given to Windows** only holds for as long as its value is in use. Blood frees a value after its last use, so one that Windows
+  still reads needs `defer smooth.os.keep(value)`.
+- Work that can take long runs on a thread of its own, such as `watch.blood` (app history and rules) for as long as the bar runs, or
+  `find.blood`, `gather.blood` and `fetched.blood` for one job.
+
+The subjects: `disk` (reading and writing files, going through folders), `system` (names of programs, drives), `store` (what is kept in
+files of our own), `apps` (open windows, pins, colours), `computer` (battery, network, load), `process`, `measure`, `acts` and `starts`
+(the task manager), `shell` (starting things, tools), `tray`, `taskbar`, `tone`, `front` (screen time), `zones`, `pages` (the internet) and
+`swap` (updates). `zip.blood`, `inflate.blood` and `deflate.blood` (archives) are built on `disk`.
+
+An archive or a page from the internet may hold anything, so what comes from there is checked before it is used.
+
+## Drawing
 
 `native/layer.c` is the whole drawing layer: windows painted in software, shown by the compositor of Windows, with `glass.c` for the blurred
 background. It was written for this program because it starts faster and needs less memory than a general toolkit.

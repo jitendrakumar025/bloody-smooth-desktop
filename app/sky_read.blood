@@ -1,5 +1,5 @@
 /// Reads what Open-Meteo answers, and paints the small pictures of sun, moon, clouds and what falls out of them.
-/// `native/fetch.c` calls the first part on a thread of its own, so nothing is kept here.
+/// the first part runs on a thread of its own (`fetched.blood`), so nothing is kept here.
 namespace smooth.sky
 
 /// A value that the service did not say.

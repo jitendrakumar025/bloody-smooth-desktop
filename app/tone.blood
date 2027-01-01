@@ -1,0 +1,147 @@
+/// The tone at the end of the timer: one of Windows, or a file of the user's own. Another copy of this program plays it, so
+/// that the bar stays small.
+namespace smooth.tone
+
+extern service Tone {
+    fn command() -> u64 = "GetCommandLineW";
+    fn parts(line: u64, mut n: i32) -> u64 = "CommandLineToArgvW";
+    fn beep(kind: u32) -> i32 = "MessageBeep";
+    fn rest(n: u32, h: u64, all: i32, ms: u32, what: u32) -> u32 = "MsgWaitForMultipleObjects";
+    fn message(@ptr mut m: [u8], h: u64, from: u32, to: u32, how: u32) -> i32 = "PeekMessageW";
+    fn pass_on(@ptr m: [u8]) -> i64 = "DispatchMessageW";
+    @c_symbol("smooth_pick_sound")
+    fn picker() -> std.ffi.CFn<fn(u64) -> u32>;
+}
+
+/// `WM_APP` + 12: a sound was chosen.
+const PICKED: u32 = 0x800C
+const ALARM: u32 = 1
+const RING: u32 = 2
+const OWN: u32 = 3
+const ASTERISK: u32 = 0x40
+
+struct Player { process: u64 = 0, picking: bool = false, picked: str = "" }
+fn nobody() -> Player { Player {} }
+impl smooth.os.Kept for Player {
+    fn store(x: Player, mut to: smooth.os.Out) { to.num(x.process); to.num(if x.picking { 1 } else { 0 }); to.text(x.picked) }
+    fn fetch(mut from: smooth.os.In) -> Player { Player { process: from.num(), picking: from.num() != 0, picked: from.text() } }
+}
+
+// ---- The program that plays ----
+
+/// The parts of the command line that this program was started with.
+fn arguments() -> Vec<str> needs { smooth.os.Os, Tone } {
+    let n: i32 = 0
+    let all = Tone.parts(Tone.command(), mut n)
+    let out: Vec<str> = []
+    if all == 0 { return out }
+    for i in 0..n.to_u64() { out.push(smooth.os.text_at(smooth.os.number_at(all + i * 8))) }
+    let _ = smooth.os.Os.local_free(all)
+    out
+}
+
+/// Gives an order to the player of Windows, and hears what it says.
+fn order(mci: u64, what: str) -> Option<str> needs { smooth.os.Os, smooth.os.Com } {
+    let u = smooth.os.wide(what)
+    let out = smooth.os.room(40)
+    let e = smooth.os.Com.call3(mci, smooth.os.at_wide(mut u), smooth.os.at_wide(mut out), 40, 0)
+    smooth.os.keep(u)
+    if e == 0 { .Some(smooth.os.upto_end(out)) } else { .None }
+}
+
+/// --tone SECONDS AGAIN FILE.
+@export("sb_tone_run")
+pub fn play() { provide { smooth.os.Os, Tone, std.Unsafe } { provide { smooth.os.Com } { play_it(arguments()) } } }
+fn play_it(a: Vec<str>) needs { smooth.os.Os, smooth.os.Com, Tone } {
+    if a.len() < 5 || a[4].len() > 3000 { return }
+    let end = smooth.os.Os.ticks() + (std.num.parse_u64(a[2]) ?? 0) * 1000
+    let _ = smooth.os.Os.com_begin(0, 2)
+    let mci = smooth.os.function("winmm.dll", "mciSendStringW")
+    if mci == 0 || order(mci, "open \"${a[4]}\" type mpegvideo alias tone") is .None { let _ = Tone.beep(ASTERISK); smooth.os.Os.sleep(1500); return }
+    // Tests are silent.
+    if !smooth.os.env("BLOODY_SMOOTH_SILENT").is_empty() { let _ = order(mci, "setaudio tone volume to 0") }
+    let _ = order(mci, if (std.num.parse_i64(a[3]) ?? 0) != 0 { "play tone repeat" } else { "play tone" })
+    let m = Vec.filled<u8>(48, 0u8)
+    while smooth.os.Os.ticks() < end {
+        let _ = Tone.rest(0, 0, 0, 100, 0x4FF)
+        while Tone.message(mut m.slice_mut(0, 48), 0, 0, 0, 1) != 0 { let _ = Tone.pass_on(m) }
+        if (order(mci, "status tone mode") ?? "") != "playing" { break }
+    }
+    let _ = order(mci, "close tone")
+}
+
+// ---- What the bar asks for ----
+
+@export("sb_tone_stop")
+pub fn stop_now() needs { smooth.os.Os } { stop() }
+fn stop() needs { smooth.os.Os } {
+    let h = smooth.os.with<Player, u64>(smooth.os.TONE, nobody, { mut p => std.mem.replace(mut p.process, 0u64) })
+    if h != 0 { let _ = smooth.os.Os.process_end(h, 0); let _ = smooth.os.Os.close(h) }
+}
+
+/// Plays a tone for that many seconds at most, again and again if wanted.
+@export("sb_tone")
+pub fn tone(which: u32, file: [u8], seconds: u32, again: u32) needs { smooth.os.Os, Tone } {
+    stop()
+    let path = match which {
+        OWN => if file.len <= 1000 { std.text.from_utf8_lossy(file) } else { "" }
+        ALARM => "${smooth.os.windows_folder()}\\Media\\Alarm01.wav"
+        RING => "${smooth.os.windows_folder()}\\Media\\Ring01.wav"
+        _ => ""
+    }
+    let me = smooth.os.me()
+    // A quote cannot be in the name of a file.
+    let h: u64 = 0
+    if !path.is_empty() && !path.contains("\"") && smooth.os.run(me, "\"${me}\" --tone ${seconds} ${again} \"${path}\"", true) is .Some { value: (_, made) } { h = made }
+    if h == 0 { let _ = Tone.beep(ASTERISK); return }
+    smooth.os.with<Player, ()>(smooth.os.TONE, nobody, { mut p => { p.process = h } })
+}
+
+// ---- Choosing a sound ----
+
+@c_fn("smooth_pick_sound")
+pub fn pick_on(_x: u64) -> u32 {
+    provide { smooth.os.Os, std.Unsafe } { provide { smooth.os.Com } {
+        let _ = smooth.os.Os.com_begin(0, 6)
+        let path = pick()
+        smooth.os.Os.com_end()
+        let some = !path.is_empty() && path.len() < 1000
+        smooth.os.with<Player, ()>(smooth.os.TONE, nobody, { mut p => { p.picking = false; if some { p.picked = path.clone() } } })
+        if some { let _ = smooth.os.Os.post(smooth.os.Os.window(), PICKED, 0, 0) }
+    } }
+    0
+}
+fn pick() -> str needs { smooth.os.Os, smooth.os.Com } {
+    let d: u64 = 0
+    if smooth.os.Os.com_make(smooth.os.guid("dc1c5a9c-e88a-4dde-a5a1-60f82a20aef7"), 0, 1, smooth.os.guid("d57c7288-d4ad-4768-be02-9d969532d960"), mut d) < 0 { return "" }
+    let kind = smooth.os.wide(smooth.os.said("Sounds"))
+    let ends = smooth.os.wide("*.wav;*.mp3;*.wma")
+    let title = smooth.os.wide(smooth.os.said("Tone for the timer"))
+    let slot = Vec.filled<u8>(8, 0u8)
+    let kinds = Vec.filled<u8>(16, 0u8)
+    defer smooth.os.keep(kind)
+    defer smooth.os.keep(ends)
+    defer smooth.os.keep(title)
+    defer smooth.os.keep(kinds)
+    kinds.put_u64_le(0, smooth.os.at_wide(mut kind))
+    kinds.put_u64_le(8, smooth.os.at_wide(mut ends))
+    let _ = smooth.os.com2(d, 4, 1, smooth.os.at(mut kinds))
+    let _ = smooth.os.com1(d, 17, smooth.os.at_wide(mut title))
+    let path = ""
+    if smooth.os.com1(d, 3, 0) >= 0 && smooth.os.com1(d, 20, smooth.os.at(mut slot)) >= 0 {
+        let it = std.bytes.load_u64_le(slot, 0)
+        path = smooth.os.name_in(it, 0x80058000)
+        smooth.os.release(it)
+    }
+    smooth.os.release(d)
+    path
+}
+
+/// Lets the user choose a sound. The answer comes later, with event 28.
+@export("sb_pick_sound")
+pub fn pick_sound() needs { smooth.os.Os, Tone } {
+    if smooth.os.with<Player, bool>(smooth.os.TONE, nobody, { mut p => std.mem.replace(mut p.picking, true) }) { return }
+    if !smooth.os.start(Tone.picker(), 0) { smooth.os.with<Player, ()>(smooth.os.TONE, nobody, { mut p => { p.picking = false } }) }
+}
+@export("sb_picked")
+pub fn picked(mut out: [u8]) -> u64 needs { smooth.os.Os } { smooth.system.give(smooth.os.with<Player, str>(smooth.os.TONE, nobody, { mut p => p.picked.clone() }), mut out) }
