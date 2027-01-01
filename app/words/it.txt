@@ -930,3 +930,8 @@ Installa ora
 Controlla ora
 Nascondi la barra delle applicazioni di Windows
 Torna quando Bloody Smooth si chiude
+Impostazioni posizione
+Windows nasconde le reti
+Nessuna rete trovata
+Appaiono quando le app possono usare la posizione
+Disinstalla

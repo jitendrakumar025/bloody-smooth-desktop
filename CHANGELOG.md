@@ -1,5 +1,13 @@
 # Changes
 
+## 0.39.1
+
+- Fixed: with the taskbar of Windows hidden, a right click on a tray icon made that taskbar flash up, and the menu of the icon could need several clicks. The menu now opens with the first click, and the taskbar stays out of sight.
+- Fixed: Shift+Delete in the folder window deletes for good, past the Recycle Bin. It asks first.
+- New: "Menu of Windows" in the right-click menu of files and folders, or Shift+right click, opens the full menu of Windows with the entries of other programs, such as 7-Zip or NanaZip.
+- New: a right click on an app in Start offers Open, Run as administrator, Open file location, Pin to bar and Uninstall.
+- Fixed: the Wi-Fi page kept saying that it was looking for networks when Windows does not let apps see them. It now says so and leads to the location setting that allows it.
+
 ## 0.39.0
 
 - Changed: drawing the windows and all in them, the blurred glass, gliding, the keyboard shortcuts and the names for screen readers are now written in Blood instead of C. This is the last step of moving the program to Blood: no C is left in it.

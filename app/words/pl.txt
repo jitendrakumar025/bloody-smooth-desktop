@@ -930,3 +930,8 @@ Zainstaluj
 Sprawdź teraz
 Ukryj pasek zadań systemu Windows
 Wraca po zamknięciu Bloody Smooth
+Ustawienia lokalizacji
+Windows ukrywa sieci
+Nie znaleziono sieci
+Pojawią się, gdy aplikacje będą mogły użyć lokalizacji
+Odinstaluj

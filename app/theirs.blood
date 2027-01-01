@@ -1,0 +1,213 @@
+/// What other programs offer for files: the whole menu of Windows, with the entries that they have added to it, such as those
+/// of NanaZip. It is asked for only when somebody wants it, because Windows then loads parts of those programs into this one.
+/// It has a thread of its own, so that a slow one does not hold up the window.
+namespace smooth.theirs
+
+extern service Theirs {
+    fn ids(@ptr path: [u16], context: u64, mut out: u64, ask: u32, told: u64) -> i32 = "SHParseDisplayName";
+    fn ids_free(id: u64) = "ILFree";
+    fn all_of(n: u32, @ptr ids: [u8], mut out: u64) -> i32 = "SHCreateShellItemArrayFromIDLists";
+    fn ole(zero: u64) -> i32 = "OleInitialize";
+    fn ole_end() = "OleUninitialize";
+    fn menu() -> u64 = "CreatePopupMenu";
+    fn menu_show(menu: u64, how: u32, x: i32, y: i32, h: u64, p: u64) -> u32 = "TrackPopupMenuEx";
+    fn menu_end(menu: u64) -> i32 = "DestroyMenu";
+    fn rest(n: u32, all: u64, every: i32, ms: u32, what: u32) -> u32 = "MsgWaitForMultipleObjects";
+    fn job() -> u64 = "layer_job";
+    fn job_done(h: u64) = "layer_job_done";
+    fn bring(h: u64) = "layer_front";
+    @c_symbol("smooth_theirs")
+    fn thread() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("smooth_theirs_window")
+    fn on_message() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> i64>;
+}
+
+const MENU: str = "000214e4-0000-0000-c000-000000000046"
+const MENU_2: str = "000214f4-0000-0000-c000-000000000046"
+const MENU_3: str = "bcfce0a0-ec17-11d0-8d10-00a0c90f2719"
+const FOLDER: str = "000214e6-0000-0000-c000-000000000046"
+const FOR_MENU: str = "3981e225-f559-11d3-8e3a-00c04f6837d5"
+const FOR_FOLDER: str = "3981e224-f559-11d3-8e3a-00c04f6837d5"
+/// Numbers in the place of the menu of the desktop: the menu that is open, in its second or third form, and whether one is.
+const OPEN_2: u64 = 8
+const OPEN_3: u64 = 9
+const BUSY: u64 = 10
+/// What a program began may still need the thread for this long, in ms.
+const AFTER: u64 = 10000
+
+/// `inside`: the menu of the folder itself, as it is where no file is.
+struct Wish { paths: str, inside: bool, x: i32, y: i32 }
+impl smooth.os.Kept for Wish {
+    fn store(x: Wish, mut to: smooth.os.Out) { to.text(x.paths); to.num(if x.inside { 1 } else { 0 }); to.num(x.x.to_u32().to_u64()); to.num(x.y.to_u32().to_u64()) }
+    fn fetch(mut from: smooth.os.In) -> Wish { Wish { paths: from.text(), inside: from.num() != 0, x: from.num().to_u32().to_i32(), y: from.num().to_u32().to_i32() } }
+}
+
+/// Asks an object for what it has for a purpose, in the face `id`. `way` is where its function for that is.
+fn handler(it: u64, purpose: str, id: str) -> u64 needs { smooth.os.Os, smooth.os.Com } {
+    if it == 0 { return 0 }
+    let a = smooth.os.guid(purpose)
+    let b = smooth.os.guid(id)
+    let slot = Vec.filled<u8>(8, 0u8)
+    let hr = smooth.os.com4(it, 3, 0, smooth.os.at(mut a), smooth.os.at(mut b), smooth.os.at(mut slot))
+    smooth.os.keep(a)
+    smooth.os.keep(b)
+    if hr < 0 { 0 } else { std.bytes.load_u64_le(slot, 0) }
+}
+
+/// The menu of Windows for files that are all in one folder, or 0.
+fn menu_of(paths: str) -> u64 needs { smooth.os.Os, smooth.os.Com, Theirs } {
+    let ids: Vec<u64> = []
+    for p in paths.split("\n") {
+        let id: u64 = 0
+        if !p.is_empty() && Theirs.ids(smooth.os.wide(p), 0, mut id, 0, 0) >= 0 { ids.push(id) }
+    }
+    let b = Vec.filled<u8>(ids.len() * 8, 0u8)
+    for i in 0..ids.len() { b.put_u64_le(i * 8, ids[i]) }
+    let all: u64 = 0
+    if !ids.is_empty() && Theirs.all_of(ids.len().to_u32(), b, mut all) < 0 { all = 0 }
+    for id in ids { Theirs.ids_free(id) }
+    let m = handler(all, FOR_MENU, MENU)
+    smooth.os.release(all)
+    m
+}
+
+/// The menu of Windows for a folder itself, or 0.
+fn menu_in(path: str, h: u64) -> u64 needs { smooth.os.Os, smooth.os.Com } {
+    let it = smooth.os.item(path)
+    let folder = handler(it, FOR_FOLDER, FOLDER)
+    smooth.os.release(it)
+    if folder == 0 { return 0 }
+    let a = smooth.os.guid(MENU)
+    let slot = Vec.filled<u8>(8, 0u8)
+    let hr = smooth.os.com3(folder, 8, h, smooth.os.at(mut a), smooth.os.at(mut slot))
+    smooth.os.keep(a)
+    smooth.os.release(folder)
+    if hr < 0 { 0 } else { std.bytes.load_u64_le(slot, 0) }
+}
+
+/// Some entries are drawn by the program they come from, and some menus are only filled when they open.
+@c_fn("smooth_theirs_window")
+pub fn on_message(h: u64, m: u32, w: u64, l: u64) -> i64 {
+    provide { smooth.os.Os, smooth.window.Win, std.Unsafe } { provide { smooth.os.Com } {
+        if m == 0x117 || m == 0x2B || m == 0x2C || m == 0x120 {
+            let three = smooth.os.note(smooth.os.DESK, OPEN_3)
+            let two = smooth.os.note(smooth.os.DESK, OPEN_2)
+            if three != 0 {
+                let slot = Vec.filled<u8>(8, 0u8)
+                if smooth.os.com4(three, 7, m.to_u64(), w, l, smooth.os.at(mut slot)) >= 0 { return std.bytes.load_u64_le(slot, 0).to_i64() }
+            } else if two != 0 && smooth.os.com3(two, 6, m.to_u64(), w, l) >= 0 { return if m == 0x117 { 0 } else { 1 } }
+        }
+        smooth.window.Win.usual(h, m, w, l)
+    } }
+}
+
+/// What is told to the program whose entry was chosen: CMINVOKECOMMANDINFOEX.
+fn order(h: u64, entry: u32, x: i32, y: i32) -> Vec<u8> {
+    let b = Vec.filled<u8>(104, 0u8)
+    b.put_u32_le(0, 104)
+    b.put_u32_le(4, 0x20000000 | 0x4000)
+    b.put_u64_le(8, h)
+    b.put_u64_le(16, entry.to_u64())
+    b.put_u32_le(40, 1)
+    b.put_u64_le(64, entry.to_u64())
+    b.put_u32_le(96, x.to_u32())
+    b.put_u32_le(100, y.to_u32())
+    b
+}
+
+fn show(w: Wish) needs { smooth.os.Os, smooth.os.Com, smooth.window.Win, Theirs } {
+    let h = smooth.window.made("BloodySmoothTheirs", Theirs.on_message(), 32512, 0x80, [w.x, w.y, 0, 0], 0)
+    let it = if w.inside { menu_in(w.paths, h) } else { menu_of(w.paths) }
+    let m = Theirs.menu()
+    let chosen: u32 = 0
+    if it != 0 && smooth.os.com6(it, 3, m, 0, 1, 0x7FFF, 4, 0) >= 0 {
+        let three = smooth.os.face(it, MENU_3)
+        let two = smooth.os.face(it, MENU_2)
+        let _ = smooth.os.put_note(smooth.os.DESK, OPEN_3, three)
+        let _ = smooth.os.put_note(smooth.os.DESK, OPEN_2, two)
+        // Without this a click elsewhere would not close it.
+        Theirs.bring(h)
+        chosen = Theirs.menu_show(m, 0x102, w.x, w.y, h, 0)
+        if chosen != 0 {
+            let o = order(h, chosen - 1, w.x, w.y)
+            let _ = smooth.os.com1(it, 4, smooth.os.at(mut o))
+            smooth.os.keep(o)
+        }
+        let _ = smooth.os.put_note(smooth.os.DESK, OPEN_3, 0)
+        let _ = smooth.os.put_note(smooth.os.DESK, OPEN_2, 0)
+        smooth.os.release(three)
+        smooth.os.release(two)
+    }
+    let _ = Theirs.menu_end(m)
+    smooth.os.release(it)
+    let _ = smooth.os.put_note(smooth.os.DESK, BUSY, 0)
+    if chosen != 0 { linger() }
+    let _ = smooth.window.Win.unmake(h)
+}
+fn linger() needs { smooth.os.Os, smooth.window.Win, Theirs } {
+    let b = Vec.filled<u8>(48, 0u8)
+    let end = smooth.os.Os.ticks() + AFTER
+    while smooth.os.Os.ticks() < end {
+        let _ = Theirs.rest(0, 0, 0, 500, 0x4FF)
+        while smooth.window.Win.peek_message(mut b.slice_mut(0, 48), 0, 0, 0, 1) != 0 { let _ = smooth.window.Win.letters(b); let _ = smooth.window.Win.hand_out(b) }
+    }
+}
+
+@c_fn("smooth_theirs")
+pub fn thread(wish: u64) -> u32 {
+    provide { smooth.os.Os, smooth.window.Win, Theirs, std.Unsafe } { provide { smooth.os.Com } {
+        // What is begun there, such as copying, is not cut off when the window is closed.
+        let job = Theirs.job()
+        let _ = Theirs.ole(0)
+        show(smooth.os.taken<Wish>(wish))
+        Theirs.ole_end()
+        Theirs.job_done(job)
+    } }
+    0
+}
+
+/// Shows the menu of Windows at a place on the screens: for the files, one path per line, or for a folder itself (1).
+@export("sb_theirs")
+pub fn open(paths: [u8], inside: u32, x: i32, y: i32) needs { smooth.os.Os, Theirs } {
+    if paths.len == 0 || smooth.os.put_note(smooth.os.DESK, BUSY, 1) != 0 { return }
+    let w = Wish { paths: std.text.from_utf8_lossy(paths), inside: inside != 0, x, y }
+    if !smooth.os.start(Theirs.thread(), smooth.os.hand<Wish>(w)) { let _ = smooth.os.put_note(smooth.os.DESK, BUSY, 0) }
+}
+
+/// The program file behind something in Start, and what it is started with: an app, a shortcut, or the file itself.
+/// Nothing for apps from the Store, which have none that could be used.
+@export("sb_program_of")
+pub fn program_of(what: [u8], mut out: [u8]) -> u64 {
+    provide { smooth.os.Os, std.Unsafe } { provide { smooth.os.Com } {
+        let s = std.text.from_utf8_lossy(what)
+        let path = ""
+        let with = ""
+        if s.starts_with("shell:AppsFolder\\") {
+            let it = smooth.os.item(s)
+            let full = smooth.os.face(it, "7e9fb0d3-919f-4307-ab2e-9b1860310c93")
+            path = word(full, "b9b4b3fc-2b51-4a42-b5d8-324146afcf25", 2)
+            with = word(full, "436f2667-14e2-4feb-b30a-146c53b5b674", 100)
+            smooth.os.release(full)
+            smooth.os.release(it)
+        } else if s.len() > 4 && smooth.system.same(s[s.len() - 4..s.len()].clone(), ".lnk") {
+            path = smooth.os.leads_to(s)
+            let it = smooth.os.item(s)
+            let full = smooth.os.face(it, "7e9fb0d3-919f-4307-ab2e-9b1860310c93")
+            with = word(full, "436f2667-14e2-4feb-b30a-146c53b5b674", 100)
+            smooth.os.release(full)
+            smooth.os.release(it)
+        } else if s.len() > 2 && s.byte(1) == ':' { path = s }
+        if path.len() < 3 || path.byte(1) != ':' || !smooth.disk.is_there(path) { return 0 }
+        smooth.system.give("${path}\t${smooth.os.flat(with)}", mut out)
+    } }
+}
+/// A property of something in a folder of Windows.
+fn word(it: u64, set: str, n: u32) -> str needs { smooth.os.Os, smooth.os.Com } {
+    if it == 0 { return "" }
+    let k = smooth.os.guid(set)
+    k.push_u32_le(n)
+    let slot = Vec.filled<u8>(8, 0u8)
+    let hr = smooth.os.com2(it, 17, smooth.os.at(mut k), smooth.os.at(mut slot))
+    smooth.os.keep(k)
+    if hr < 0 { "" } else { smooth.os.text_taken(std.bytes.load_u64_le(slot, 0)) }
+}

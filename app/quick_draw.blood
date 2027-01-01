@@ -74,11 +74,12 @@ fn draw_quick(s: State) needs { smooth.Layer } {
         glyph(s, 29, 30, "\u{E72B}", 13, if q.hot == .Return { WHITE } else { SOFT })
         put(s, 50, 30, 250, if q.page == 1 { "Wi-Fi" } else if q.page == 2 { "Bluetooth" } else if q.page == 3 { smooth.t("Sound") } else if q.page == 5 { smooth.t("Tray icons") } else { smooth.t("Power mode") }, 15, smooth.SEMIBOLD, WHITE)
         if rows(q) == 0 {
-            let t = if q.page == 1 { if q.wifi == 2 { smooth.t("Looking for networks") } else { smooth.t("Wi-Fi is off") } } else if q.page == 2 { if q.blue == 2 { smooth.t("No paired devices") } else { smooth.t("Bluetooth is off") } } else if q.page == 5 { smooth.t("No tray icons") } else { smooth.t("No sound output") }
+            let t = if q.page == 1 { no_networks(q) } else if q.page == 2 { if q.blue == 2 { smooth.t("No paired devices") } else { smooth.t("Bluetooth is off") } } else if q.page == 5 { smooth.t("No tray icons") } else { smooth.t("No sound output") }
             center(s, 191, 210, t, 13, smooth.REGULAR, SOFT)
+            if hides(q) { center(s, 191, 232, smooth.t("They show up once apps may use your location"), 11, smooth.REGULAR, SOFT) }
         }
         block(s, 15, 409, 352, 36, 12, if q.hot == .More { 0x28FFFFFF } else { 0x18FFFFFF })
-        center(s, 191, 427, smooth.t("More in Windows settings"), 12, smooth.REGULAR, WHITE)
+        center(s, 191, 427, more_text(q), 12, smooth.REGULAR, WHITE)
     }
     smooth.Layer.edge_round(s.lay.panel, 0, QUICK, QUICK_H, 28, 0x24FFFFFF)
 }

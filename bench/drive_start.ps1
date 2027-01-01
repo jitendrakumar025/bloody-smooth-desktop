@@ -21,6 +21,13 @@ public class U {
   [DllImport("user32")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);
   [DllImport("user32")] public static extern bool FlashWindowEx(ref F f);
   [DllImport("user32")] public static extern bool GetLastInputInfo(ref LI l);
+  [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetMenuStringW(IntPtr m, uint i, System.Text.StringBuilder s, int n, uint f);
+  [DllImport("user32")] static extern int GetMenuItemCount(IntPtr m);
+  [DllImport("user32")] static extern bool GetMenuItemRect(IntPtr h, IntPtr m, uint i, out R r);
+  [DllImport("user32")] static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  // The lines of the menu h, and the middle of one of them.
+  public static string[] Lines(IntPtr h) { IntPtr m = SendMessageW(h, 0x1E1, IntPtr.Zero, IntPtr.Zero); int n = Math.Max(GetMenuItemCount(m), 0); string[] a = new string[n]; for (uint i = 0; i < n; i++) { var s = new System.Text.StringBuilder(200); GetMenuStringW(m, i, s, 200, 0x400); a[i] = s.ToString(); } return a; }
+  public static System.Drawing.Point Mid(IntPtr h, int i) { R r; GetMenuItemRect(IntPtr.Zero, SendMessageW(h, 0x1E1, IntPtr.Zero, IntPtr.Zero), (uint)i, out r); return new System.Drawing.Point((r.L + r.Rt) / 2, (r.T + r.B) / 2); }
   public static uint Idle() { LI l = new LI(); l.size = 8; GetLastInputInfo(ref l); return (uint)Environment.TickCount - l.time; }
 }
 '@ -ReferencedAssemblies System.Drawing
@@ -85,6 +92,20 @@ try {
   # Only written down, no prompt of Windows appears
   $had = @(Get-Process charmap -ErrorAction SilentlyContinue | ForEach-Object Id)
   Open-Start; Rest 300; Keys 'character map'; Rest 200; Keys '^{ENTER}'; Check 'Ctrl+Enter asks for it as administrator' ((Until 3000 { Test-Path $asked }) -and "$(Get-Content $asked)" -like "runas`t*"); Check 'once, and starts nothing in the ordinary way' (@(Get-Content $asked).Count -eq 1 -and -not (Get-Process charmap -ErrorAction SilentlyContinue | Where-Object { $had -notcontains $_.Id })); Check 'and Start is closed again' (-not (IsOpen))
+  # The right button. Nothing is started as administrator and no page of Windows opens, it is only written down.
+  function Menu { $script:m = Mine $p.Id '#32768' $none $true; if ($m -ne $zero) { [U]::Lines($m) } else { @() } }
+  function Take($text) { $i = [array]::IndexOf(@(Menu), $text); if ($i -lt 0) { return $false }; $at = [U]::Mid($m, $i); Go $at.X $at.Y; Press 2 4; Rest 400; $true }
+  function Right-Click-First { $q = Rect (Bar); Go ($q.Rt - [int](320 * $k)) ($q.T + [int](84 * $k)); Press 8 16; [void](Until 1500 { @(Menu).Count -gt 0 }); Rest 200 }
+  Remove-Item $asked; $wrote = Join-Path $env:BLOODY_SMOOTH_HOME 'pins.txt'
+  Open-Start; Rest 300; Keys 'character map'; Rest 300; Right-Click-First; $all = @(Menu); Shot 'start-11-menu'
+  Check "the right button offers what can be done ($($all -join ', '))" (($all -join '|') -eq 'Open|Run as administrator|Open file location||Pin to bar||Uninstall')
+  [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Rest 300; Check 'Escape leaves Start open' (IsOpen)
+  Right-Click-First; Check 'Run as administrator' ((Take 'Run as administrator') -and (Until 3000 { Test-Path $asked }) -and -not (IsOpen))
+  Open-Start; Rest 300; Keys 'character map'; Rest 300; Right-Click-First; Check 'Pin to bar' (Take 'Pin to bar'); Rest 300; Check 'Start stays open' (IsOpen); Shot 'start-12-pinned'
+  Right-Click-First; Check 'and it can be taken away again' (@(Menu) -contains 'Unpin from bar'); Check 'Unpin from bar' (Take 'Unpin from bar')
+  Right-Click-First; Check 'Uninstall leads to the apps of Windows' ((Take 'Uninstall') -and (Until 2000 { (Get-Content $gear) -contains 'ms-settings:appsfeatures' }))
+  $had = @(Get-Process charmap -ErrorAction SilentlyContinue | ForEach-Object Id); Open-Start; Rest 300; Keys 'character map'; Rest 300; Right-Click-First; $done = Take 'Open'; $new = $null
+  Check 'Open opens it' ($done -and (Until 5000 { $script:new = Get-Process charmap -ErrorAction SilentlyContinue | Where-Object { $had -notcontains $_.Id } | Select-Object -First 1; $null -ne $new })); if ($new) { Stop-Process -Id $new.Id }
   Rest 500; $x = Get-Process -Id $p.Id; "after use: private $([math]::Round($x.PrivateMemorySize64/1MB,1)) MB"
 } finally {
   Remove-Item $own; if (Test-Path $asked) { Remove-Item $asked }

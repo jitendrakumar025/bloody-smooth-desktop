@@ -55,7 +55,7 @@ fn restore(mut s: State) needs { smooth.Layer, smooth.Files, smooth.os.Os } {
     all_of()
 }
 
-/// Asks first, because nothing can bring back what is deleted from the bin.
+/// Asks first, because nothing can bring back what is deleted from the bin, or past it.
 fn ask_erase(mut s: State, all: bool) needs { smooth.Layer, smooth.Files, smooth.os.Os } {
     if smooth.Files.busy() == 1 { s.note = smooth.t("Something else is still under way"); all_of(); return }
     // Emptying is about everything in the bin, not only about what the filter leaves.
@@ -70,7 +70,7 @@ fn ask_erase(mut s: State, all: bool) needs { smooth.Layer, smooth.Files, smooth
 fn answer(mut s: State, yes: bool) needs { smooth.Layer, smooth.Files, smooth.os.Os } {
     let what = s.ask.paths.clone()
     s.ask = Ask {}
-    if yes && !what.is_empty() { let _ = smooth.Files.bin_do(1, std.bytes.of_str(what)) }
+    if yes && !what.is_empty() { let _ = if binned(s) { smooth.Files.bin_do(1, std.bytes.of_str(what)) } else { smooth.Files.wipe(std.bytes.of_str(what)) } }
     all_of()
 }
 

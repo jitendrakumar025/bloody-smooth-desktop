@@ -23,6 +23,18 @@ const FLIP_WIFI: u32 = 1
 const FLIP_BLUETOOTH: u32 = 2
 const JOIN: u32 = 3
 const SCAN: u32 = 4
+/// Looks again while the card looks around. What comes with it is until when.
+const AGAIN: u32 = 7
+/// Windows says that the card needs up to four seconds.
+const AROUND: u64 = 6000
+const EVERY: u64 = 1500
+
+/// Windows tells the networks only to programs that may use the location.
+const DENIED: i32 = 5
+/// Why there may be no networks: the card still looks around, Windows does not tell them, or there are none.
+const LOOKING: u32 = 1
+const HIDDEN: u32 = 2
+const NOTHING: u32 = 3
 const OUTPUT: u32 = 5
 const LATER: u32 = 6
 
@@ -118,12 +130,15 @@ fn as_lines(nets: Vec<Net>) -> str {
 
 /// The state of Wi-Fi and the networks around, the strongest first as Windows gives them. With `join`, connects to a
 /// network that Windows knows; with `scan`, asks the card to look around, which takes it some seconds.
-fn wifi(join: str, scan: bool) -> str needs { smooth.os.Os, smooth.os.Com, smooth.runtime.Runtime } {
+/// `looking`: the card may still find some.
+fn wifi(join: str, scan: bool, looking: bool) -> str needs { smooth.os.Os, smooth.os.Com, smooth.runtime.Runtime } {
     let state = radio(WIFI, false)
     let nets: Vec<Net> = []
     let open = if state == 0 { 0 } else { smooth.os.function("wlanapi.dll", "WlanOpenHandle") }
     let slot = Vec.filled<u8>(16, 0u8)
     let to = smooth.os.at(mut slot)
+    let linked = false
+    let hidden = false
     if open != 0 && smooth.os.Com.call3(open, 2, 0, to + 8, to) == 0 {
         let h = std.bytes.load_u64_le(slot, 0)
         let free = smooth.os.function("wlanapi.dll", "WlanFreeMemory")
@@ -131,9 +146,12 @@ fn wifi(join: str, scan: bool) -> str needs { smooth.os.Os, smooth.os.Com, smoot
             let cards = std.bytes.load_u64_le(slot, 0)
             if smooth.os.half_at(cards) != 0 {
                 let card = cards + 8
+                linked = smooth.os.half_at(card + 528) == 1
                 if !join.is_empty() { connect(h, card, join) }
                 if scan { let _ = smooth.os.Com.call4(smooth.os.function("wlanapi.dll", "WlanScan"), h, card, 0, 0, 0) }
-                if state == 2 && smooth.os.Com.call4(smooth.os.function("wlanapi.dll", "WlanGetAvailableNetworkList"), h, card, 0, 0, to) == 0 {
+                let got = if state != 2 { 1 } else if !smooth.os.env("BLOODY_SMOOTH_TEST_HIDDEN").is_empty() { DENIED } else { smooth.os.Com.call4(smooth.os.function("wlanapi.dll", "WlanGetAvailableNetworkList"), h, card, 0, 0, to) }
+                hidden = got == DENIED
+                if got == 0 {
                     let all = std.bytes.load_u64_le(slot, 0)
                     for i in 0..smooth.os.half_at(all) { nets.push(net_at(all + 8 + i.to_u64() * NET)) }
                     let _ = smooth.os.Com.call0(free, all)
@@ -146,7 +164,8 @@ fn wifi(join: str, scan: bool) -> str needs { smooth.os.Os, smooth.os.Com, smoot
     smooth.os.keep(slot)
     let now = ""
     for n in nets { if n.on { now = n.name.clone() } }
-    "w\t${state}\t${now}\n${as_lines(nets)}"
+    let why: u32 = if hidden { HIDDEN } else if looking { LOOKING } else { NOTHING }
+    "w\t${state}\t${now}\t${why}\t${if linked { 1u32 } else { 0u32 }}\n${as_lines(nets)}"
 }
 /// Connects, and waits up to six seconds until it is.
 fn connect(h: u64, card: u64, profile: str) needs { smooth.os.Os, smooth.os.Com } {
@@ -278,9 +297,12 @@ fn brightness(set: i32) -> i32 needs { smooth.os.Os, smooth.os.Com, smooth.windo
 pub fn server(_x: u64) -> u32 {
     provide { smooth.os.Os, smooth.runtime.Runtime, smooth.sound.Sound, smooth.window.Win, Quick, std.Unsafe } { provide { smooth.os.Com } {
         let _ = smooth.runtime.Runtime.begin(1)
+        // When it has to be looked again, and until when.
+        let again: u64 = 0
+        let end: u64 = 0
         loop {
             let (light, pid, loud, more) = asked({ mut a =>
-                let all = (a.light, a.pid, a.loud, a.light >= 0 || a.loud >= 0 || !a.what.is_empty())
+                let all = (a.light, a.pid, a.loud, end != 0 || a.light >= 0 || a.loud >= 0 || !a.what.is_empty())
                 a.light = -1
                 a.loud = -1
                 if !all.3 { a.runs = false }
@@ -291,7 +313,17 @@ pub fn server(_x: u64) -> u32 {
             if loud >= 0 { smooth.sound.set_app(pid, loud) }
             loop {
                 let next = asked({ mut a => if a.what.is_empty() { Option.None } else { Option.Some((a.what.remove(0) ?? LOOK, a.with.remove(0) ?? "")) } })
-                if next is .Some { value: one } { serve(one.0, one.1) } else { break }
+                if next is .Some { value: one } {
+                    // Each of them tells everything, so it must know that the card still looks around.
+                    let later = serve(if end != 0 && one.0 == LOOK { AGAIN } else { one.0 }, if end != 0 && one.0 == LOOK { "${end}" } else { one.1 })
+                    if later != 0 { end = later; again = smooth.os.Os.ticks() + EVERY }
+                } else { break }
+            }
+            if end != 0 {
+                if smooth.os.Os.ticks() < again { smooth.os.Os.sleep(30) } else {
+                    end = serve(AGAIN, "${end}")
+                    again = smooth.os.Os.ticks() + EVERY
+                }
             }
         }
         smooth.os.Os.com_end()
@@ -299,15 +331,20 @@ pub fn server(_x: u64) -> u32 {
     0
 }
 fn tell(s: str) needs { smooth.os.Os } { smooth.os.put_line(smooth.os.QUICK_NEWS, s); let _ = smooth.os.Os.post(smooth.os.Os.window(), NEWS, 0, 0) }
-fn serve(what: u32, with: str) needs { smooth.os.Os, smooth.os.Com, smooth.runtime.Runtime, smooth.sound.Sound, smooth.window.Win, Quick } {
-    if what == LATER { smooth.os.Os.sleep(120); tell(""); return }
+/// Returns until when it has to be looked again, or 0.
+fn serve(what: u32, with: str) -> u64 needs { smooth.os.Os, smooth.os.Com, smooth.runtime.Runtime, smooth.sound.Sound, smooth.window.Win, Quick } {
+    if what == LATER { smooth.os.Os.sleep(120); tell(""); return 0 }
     if what == FLIP_WIFI { let _ = radio(WIFI, true) }
     if what == FLIP_BLUETOOTH { let _ = radio(BLUETOOTH, true) }
     if what == OUTPUT { smooth.sound.choose(with) }
     // What is known soon comes first, because the radios can take a while.
+    let now = smooth.os.Os.ticks()
+    let end = if what == SCAN { now + AROUND } else if what == AGAIN { std.num.parse_u64(with) ?? 0 } else { 0 }
+    let looking = now < end
     let s = "${smooth.sound.list()}l\t${brightness(-1)}\n"
     tell(s)
-    tell("${s}${wifi(if what == JOIN { with } else { "" }, what == SCAN)}${bluetooth()}")
+    tell("${s}${wifi(if what == JOIN { with } else { "" }, what == SCAN, looking)}${bluetooth()}")
+    if looking { end } else { 0 }
 }
 
 /// Starts the thread after something was written down for it, unless it runs.

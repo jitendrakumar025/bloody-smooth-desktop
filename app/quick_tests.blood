@@ -11,6 +11,17 @@ test "news of radios and sound is read" {
     read_quick(mut q, "l\t-1\n")
     assert q.bright == NONE && q.nets.len() == 3
 }
+test "why there are no networks is told" {
+    let q = Quick { page: 1 }
+    read_quick(mut q, "w\t2\t\t1\t0\n")
+    assert smooth.plain(no_networks(q)) == "Looking for networks" && smooth.plain(wifi_text(q)) == "Not connected" && !hides(q)
+    read_quick(mut q, "w\t2\t\t2\t1\n")
+    assert smooth.plain(no_networks(q)) == "Windows hides the networks" && smooth.plain(wifi_text(q)) == "Connected" && smooth.plain(more_text(q)) == "Location settings"
+    read_quick(mut q, "w\t2\t\t3\t0\n")
+    assert smooth.plain(no_networks(q)) == "No networks found" && smooth.plain(more_text(q)) == "More in Windows settings"
+    read_quick(mut q, "w\t1\t\t3\t0\n")
+    assert smooth.plain(no_networks(q)) == "Wi-Fi is off"
+}
 test "a held slider is not moved by news" {
     let q = Quick { bright: 20, held: .Bright }
     read_quick(mut q, "l\t73\n")

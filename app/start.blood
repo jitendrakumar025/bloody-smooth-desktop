@@ -540,6 +540,14 @@ fn start_key(mut s: State, code: i32, how: i32) needs { smooth.Shell, smooth.Win
         if !lines.is_empty() { s.start.query = "${s.start.query}${lines[0]}"; search(mut s) }
         return
     }
+    // The key for the menu.
+    if code == 93 {
+        if s.start.picked < 0 { return }
+        let b = s.start.items[s.start.picked.to_u64()]
+        let (x, y) = (b.x + 40, b.y + HEAD - s.start.scroll + b.h / 2)
+        start_menu(mut s, s.start.picked.to_u64(), x, y)
+        return
+    }
     if code == 33 || code == 34 { scroll_by(mut s, if code == 34 { view_height(s) } else { 0 - view_height(s) }); return }
     let to = if code == 40 { step(s.start, 0, 1) } else if code == 38 { step(s.start, 0, -1) } else if code == 39 { step(s.start, 1, 0) } else if code == 37 { step(s.start, -1, 0) } else { return }
     s.start.picked = to
@@ -598,6 +606,62 @@ fn start_move(mut s: State, x: i32, y: i32) needs { smooth.Shell, smooth.Layer }
     s.start.picked = to
     s.start.button = b
     smooth.Layer.repaint(0, s.lay.panel_h)
+}
+
+/// What can be done with an entry: 1 opens it, 2 opens it as administrator, 3 shows its file, 4 pins it to the bar or takes
+/// it from there, 5 leads to where it is uninstalled. `file` is its program, `with` what that is started with.
+pub fn entry_lines(e: Entry, file: str, with: str, pinned: bool) -> Vec<(i32, str)> {
+    let v: Vec<(i32, str)> = []
+    if e.kind != .App && e.kind != .File && e.kind != .Tool { return v }
+    v.push((1, smooth.t("Open")))
+    if e.kind == .Tool || (is_program(e) && !file.is_empty() && smooth.folder.may_admin(file)) { v.push((2, smooth.t("Run as administrator"))) }
+    if !file.is_empty() { v.push((3, smooth.t("Open file location"))) }
+    if e.kind != .App { return v }
+    // A program that only becomes this app by what it is started with cannot be told from others on the bar.
+    if pinned || e.key == "explorer" || (!file.is_empty() && with.is_empty()) { v.push((0, "-")); v.push((4, if pinned { smooth.t("Unpin from bar") } else { smooth.t("Pin to bar") })) }
+    if e.key != "explorer" { v.push((0, "-")); v.push((5, smooth.t("Uninstall"))) }
+    v
+}
+
+fn start_menu(mut s: State, i: u64, x: i32, y: i32) needs { smooth.Shell, smooth.Win, smooth.Files, smooth.Layer } {
+    let e = s.start.items[i].entry.clone()
+    let buf = Vec.filled<u8>(4000, 0u8)
+    let n = if e.kind == .App || e.kind == .File { smooth.Shell.program_of(std.bytes.of_str(e.key), mut buf.items.slice_mut(0, 4000)) } else { 0 }
+    let told = text_of(buf, if n > 4000 { 0 } else { n }).split("\t")
+    let file = if told.len() < 2 { "" } else { told[0].clone() }
+    let with = if told.len() < 2 { "" } else { told[1].clone() }
+    let at = NONE
+    for k in 0..s.apps.len() { if s.apps[k].start == e.key || (e.key == "explorer" && s.apps[k].key == e.key) || (!file.is_empty() && with.is_empty() && smooth.system.same(s.apps[k].key, file)) { at = k.to_i32(); break } }
+    let lines = entry_lines(e, file, with, at >= 0 && s.apps[at.to_u64()].pinned)
+    if lines.is_empty() { return }
+    s.start.picked = i.to_i32()
+    smooth.Layer.repaint(0, s.lay.panel_h)
+    let text: Vec<str> = []
+    for l in lines { text.push(l.1.clone()) }
+    let got = smooth.Layer.menu(std.bytes.of_str(std.text.join(text, "\n")), s.lay.panel + x, y).to_u64()
+    if got == 0 || got > lines.len() { return }
+    let what = lines[got - 1].0
+    if what == 1 || what == 2 {
+        let back = use_entry(mut s, e, what == 2)
+        close_start(mut s, back)
+    }
+    else if what == 3 { close_start(mut s, false); smooth.Shell.show_file(std.bytes.of_str(file)) }
+    else if what == 4 { pin_entry(mut s, e, file, at) }
+    else if what == 5 { close_start(mut s, false); smooth.Shell.launch(std.bytes.of_str("ms-settings:appsfeatures")) }
+}
+/// Pins an app to the bar, or takes it from there. Start stays open.
+fn pin_entry(mut s: State, e: Entry, file: str, at: i32) needs { smooth.Shell, smooth.Layer } {
+    if at >= 0 {
+        let k = at.to_u64()
+        s.apps[k].pinned = !s.apps[k].pinned
+        if !s.apps[k].pinned && s.apps[k].windows.is_empty() { let _ = s.apps.remove(k) ?? return }
+    } else { let key = if file.is_empty() { e.key.clone() } else { file.clone() }; s.apps.push(App { key: key.clone(), start: key, pinned: true }) }
+    remember(s)
+    follow(mut s)
+    let scroll = s.start.scroll
+    search(mut s)
+    s.start.scroll = scroll
+    arrange(mut s)
 }
 
 fn start_click(mut s: State, x: i32, y: i32) needs { smooth.Shell, smooth.Win, smooth.Files, smooth.Layer } {

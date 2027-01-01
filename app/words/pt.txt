@@ -930,3 +930,8 @@ Instalar agora
 Verificar agora
 Ocultar a barra de tarefas do Windows
 Ela volta quando o Bloody Smooth é fechado
+Configurações de localização
+O Windows oculta as redes
+Nenhuma rede encontrada
+Aparecem quando os apps podem usar a localização
+Desinstalar

@@ -11,6 +11,9 @@ pub extern service Taskbar {
     fn rest(n: u32, @ptr all: [u8], every: i32, ms: u32, what: u32) -> u32 = "MsgWaitForMultipleObjects";
     fn message(@ptr mut m: [u8], h: u64, from: u32, to: u32, how: u32) -> i32 = "PeekMessageW";
     fn pass_on(@ptr m: [u8]) -> i64 = "DispatchMessageW";
+    fn style_set(h: u64, which: i32, v: i64) -> i64 = "SetWindowLongPtrW";
+    fn faint(h: u64, colour: u32, how_much: u8, what: u32) -> i32 = "SetLayeredWindowAttributes";
+    fn faint_now(h: u64, mut colour: u32, mut how_much: u8, mut what: u32) -> i32 = "GetLayeredWindowAttributes";
     @c_symbol("smooth_taskbar_shown")
     fn shown() -> std.ffi.CFn<fn(u64, u32, u64, i32, i32, u32, u32) -> ()>;
     @c_symbol("smooth_taskbar_away")
@@ -19,6 +22,8 @@ pub extern service Taskbar {
 
 const KIND: str = "Shell_TrayWnd"
 const KIND_2: str = "Shell_SecondaryTrayWnd"
+/// The list of hidden icons.
+pub const HIDDEN: str = "TopLevelWindowForOverflowXamlIsland"
 const LOOK: u32 = 2000
 const SHOWN: u32 = 0x8002
 
@@ -57,8 +62,38 @@ fn write_note(alone: bool) -> bool needs { smooth.os.Os } {
 
 // ---- Hiding and showing ----
 
+const LAYERED: u32 = 0x80000
+const THROUGH: u32 = 0x20
+/// How a window of the taskbar looks: as ever, hardly visible, or that and clicks go through it to what is below.
+pub const AS_EVER: u32 = 0
+pub const UNSEEN: u32 = 1
+pub const NOTHING_THERE: u32 = 2
+/// So little of a window is seen that nobody notices it, but it can still be clicked, unlike one that is not seen at all.
+const HARDLY: u8 = 1
+
+/// Makes a window of the taskbar look like that. One that is see-through already has its own way of being drawn, which is
+/// left alone.
+pub fn fade(h: u64, how: u32) needs { smooth.os.Os, Taskbar } {
+    if h == 0 { return }
+    let style = smooth.os.Os.style(h, -20).to_u32()
+    let colour: u32 = 0
+    let much: u8 = 255
+    let what: u32 = 0
+    let ours = style & LAYERED != 0 && Taskbar.faint_now(h, mut colour, mut much, mut what) != 0 && what & 2 != 0 && much == HARDLY
+    if how == AS_EVER {
+        if !ours { return }
+        let _ = Taskbar.faint(h, 0, 255, 2)
+        let _ = Taskbar.style_set(h, -20, (style & ~(LAYERED | THROUGH)).to_i64())
+        return
+    }
+    if style & LAYERED != 0 && !ours { return }
+    let wanted = if how == NOTHING_THERE { style | LAYERED | THROUGH } else { (style | LAYERED) & ~THROUGH }
+    if wanted != style { let _ = Taskbar.style_set(h, -20, wanted.to_i64()) }
+    if !ours { let _ = Taskbar.faint(h, 0, HARDLY, 2) }
+}
+
 /// Shows or hides all taskbars, one for each screen. Returns whether there was one.
-fn show_all(on: bool) -> bool needs { smooth.os.Os, Taskbar } {
+fn show_all(on: bool, faint: bool) -> bool needs { smooth.os.Os, Taskbar } {
     let any = false
     for kind in [KIND, KIND_2] {
         let class = smooth.os.wide(kind)
@@ -67,6 +102,8 @@ fn show_all(on: bool) -> bool needs { smooth.os.Os, Taskbar } {
             h = Taskbar.next(0, h, class, 0)
             if h == 0 { break }
             any = true
+            // Explorer shows it now and then by itself, and nobody is to see that before it is hidden again.
+            fade(h, if on && !faint { AS_EVER } else { UNSEEN })
             if (smooth.os.Os.is_shown(h) != 0) != on { let _ = smooth.os.Os.window_show(h, if on { 8 } else { 0 }) }
         }
     }
@@ -90,7 +127,8 @@ fn bring_back(only: u32) needs { smooth.os.Os, Taskbar } {
     let (pid, alone) = read_note() ?? return
     if only != 0 && pid != only { return }
     // Explorer may be starting.
-    for _ in 0..40 { if show_all(true) { break }; smooth.os.Os.sleep(250) }
+    for _ in 0..40 { if show_all(true, false) { break }; smooth.os.Os.sleep(250) }
+    fade(smooth.os.Os.window_named(smooth.os.wide(HIDDEN), .None), AS_EVER)
     set_alone(alone)
     let _ = smooth.os.Os.file_delete(smooth.os.wide(note()))
 }
@@ -126,7 +164,7 @@ fn keep_away(quit: u64) needs { smooth.os.Os, Taskbar } {
             listened = thread
             if thread != 0 { set_alone(true) }
         }
-        if !is_lent() { let _ = show_all(false) }
+        if !is_lent() { let _ = show_all(false, false) }
         if Taskbar.rest(1, one, 0, LOOK, 0x4FF) == 0 { break }
         while Taskbar.message(mut m.slice_mut(0, 48), 0, 0, 0, 1) != 0 { let _ = Taskbar.pass_on(m) }
     }
@@ -161,9 +199,12 @@ pub fn taskbar(on: u32) needs { smooth.os.Os, Taskbar } {
     }
 }
 
-/// The icons beside the clock can only be clicked where Windows shows them.
-pub fn lend(on: bool) needs { smooth.os.Os, Taskbar } {
-    if smooth.os.with<Away, bool>(smooth.os.TASKBAR, nothing, { mut a => if a.thread != 0 { a.lent = on }; a.thread != 0 }) { let _ = show_all(on) }
+/// The icons beside the clock can only be clicked where Windows shows them. So the taskbar is there for a moment, but nobody
+/// sees it. Returns whether it is one that is away otherwise.
+pub fn lend(on: bool) -> bool needs { smooth.os.Os, Taskbar } {
+    let away = smooth.os.with<Away, bool>(smooth.os.TASKBAR, nothing, { mut a => if a.thread != 0 { a.lent = on }; a.thread != 0 })
+    if away { let _ = show_all(on, true) }
+    away
 }
 
 // ---- The process that waits ----
@@ -183,7 +224,7 @@ pub fn guard(bar: [u8], waits: u32) needs { smooth.os.Os, Taskbar } {
 
 /// For "--restore": whatever happened, the taskbar comes back.
 @export("sb_restore")
-pub fn restore() needs { smooth.os.Os, Taskbar } { if read_note() is .Some { value: _ } { bring_back(0) } else { let _ = show_all(true) } }
+pub fn restore() needs { smooth.os.Os, Taskbar } { if read_note() is .Some { value: _ } { bring_back(0) } else { let _ = show_all(true, false) } }
 
 /// Two bars would lie on top of each other. The same program does not start twice (0). Another file, such as a version that
 /// was just downloaded, takes the place of the one that runs (1).

@@ -930,3 +930,8 @@ Cài đặt ngay
 Kiểm tra ngay
 Ẩn thanh tác vụ của Windows
 Thanh này trở lại khi Bloody Smooth đóng
+Cài đặt vị trí
+Windows đang ẩn các mạng
+Không tìm thấy mạng nào
+Mạng sẽ hiện khi ứng dụng được dùng vị trí
+Gỡ cài đặt

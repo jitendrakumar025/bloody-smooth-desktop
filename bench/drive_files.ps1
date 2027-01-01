@@ -1,7 +1,7 @@
-# Drives what came to the folder window since 0.20, with the real mouse and keys on throwaway files: -Part undo, drag, tiles, look, zip, many, views, bin, pane, far or frame.
+# Drives what came to the folder window since 0.20, with the real mouse and keys on throwaway files: -Part undo, wipe, drag, tiles, look, zip, many, views, bin, pane, far or frame.
 # The bin part uses a made-up Recycle Bin, never the real one. The far part uses a made-up network and only writes down what would be started as administrator.
 # The clipboard gets its text back at the end; the undo part does not start when it holds anything else.
-param([string]$Exe, [string]$Dir, [ValidateSet('undo', 'drag', 'tiles', 'look', 'zip', 'many', 'views', 'bin', 'pane', 'far', 'frame')][string]$Part = 'undo', [switch]$Light)
+param([string]$Exe, [string]$Dir, [ValidateSet('undo', 'wipe', 'drag', 'tiles', 'look', 'zip', 'many', 'views', 'bin', 'pane', 'far', 'frame')][string]$Part = 'undo', [switch]$Light)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @'
 using System; using System.Drawing; using System.Drawing.Imaging; using System.IO; using System.Runtime.InteropServices; using System.Text;
@@ -123,8 +123,9 @@ function Drag($a, $b, $then) {
 }
 function Key([int[]]$all) {
   if ([U]::GetForegroundWindow() -ne $h) { $w = [U]::GetForegroundWindow(); $o = 0; [void][U]::GetWindowThreadProcessId($w, [ref]$o); $c = New-Object Text.StringBuilder 80; [void][U]::GetClassName($w, $c, 80); Check "our window has the keyboard before key $all, not a $c of $(if ($mine -contains [int]$o) { 'ours' } else { 'another program' })" $false; return }
-  foreach ($c in $all) { [U]::keybd_event($c, 0, 0, $zero); Rest 15 }
-  for ($i = $all.Count - 1; $i -ge 0; $i--) { [U]::keybd_event($all[$i], 0, 2, $zero); Rest 15 }
+  # Delete and the arrows are told apart from those of the number pad, with which Windows lets go of Shift.
+  foreach ($c in $all) { [U]::keybd_event($c, 0, [int]($c -ge 0x21 -and $c -le 0x2E), $zero); Rest 15 }
+  for ($i = $all.Count - 1; $i -ge 0; $i--) { $c = $all[$i]; [U]::keybd_event($c, 0, 2 + [int]($c -ge 0x21 -and $c -le 0x2E), $zero); Rest 15 }
   Rest 180
 }
 function Name($s) { $e = [U]::FindWindowEx($h, $zero, 'Edit', $none); if ($e -eq $zero) { return $false }; [void][U]::SendMessageW($e, 0xC, $zero, $s); Rest 80; [void][U]::PostMessageW($e, 0x100, [IntPtr]13, $zero); Rest 250; $true }
@@ -142,6 +143,8 @@ function Pick($text) {
 }
 # The name of what is picked, read from the field for a new name, which is closed again.
 function Called { Key 0x71; $e = [U]::FindWindowEx($h, $zero, 'Edit', $none); if ($e -eq $zero) { return '' }; $s = New-Object Text.StringBuilder 300; [void][U]::SendMessageW($e, 0xD, [IntPtr]300, $s); Key 0x1B; "$s" }
+# Closes the menu of Windows, whose own window has the keyboard meanwhile.
+function Leave { $o = 0; [void][U]::GetWindowThreadProcessId([U]::GetForegroundWindow(), [ref]$o); if ($mine -contains [int]$o) { [U]::keybd_event(0x1B, 0, 0, $zero); [U]::keybd_event(0x1B, 0, 2, $zero) }; Rest 400 }
 function Real-Bin { @((New-Object -ComObject Shell.Application).NameSpace(10).Items()).Count }
 # Puts something into the made-up bin, with the note that Windows would keep beside it.
 function Discard($id, $was, $folder) {
@@ -201,7 +204,7 @@ elseif ($Part -eq 'far') {
   "ALPHA", "BETA!", "GAMMA?", "ALPHA\Films=$Work\films", "ALPHA\Empty=$Work\empty" | Set-Content "$Work\net.txt" -Encoding ASCII
   $env:BLOODY_SMOOTH_TEST_NET = "$Work\net.txt"; $env:BLOODY_SMOOTH_TEST_ADMIN = "$Work\admin.txt"
 }
-elseif ($Part -in 'undo', 'drag') { foreach ($n in 'a1.txt', 'a2.txt', 'a10.txt', 'keep.txt') { Set-Content "$in\$n" $n } }
+elseif ($Part -in 'undo', 'wipe', 'drag') { foreach ($n in 'a1.txt', 'a2.txt', 'a10.txt', 'keep.txt') { Set-Content "$in\$n" $n } }
 else {
   Remove-Item "$in\Target"; $i = 0
   foreach ($c in $red, $blue, $green, $gold, $red, $green) { $i++; [U]::Picture("$in\p$i.png", 600, 400, $c, $c, 1) }
@@ -217,6 +220,21 @@ else {
 }
 try {
   $h = Start-Files $in
+  if ($Part -eq 'wipe') {
+    # Rows: Sub, Target, a1, a2, a10, keep. Only these files of the test are deleted for good.
+    $had = (InBin).Count
+    Press 300 (Row 2); Key 0x10, 0x2E; Rest 400; Shot 'wipe-asks'; Check 'Shift+Delete asks first' (Is 'a1.txt'); Key 0x1B; Rest 400; Check 'Escape keeps the file' (Is 'a1.txt')
+    Key 0x10, 0x2E; Rest 300; Key 0x0D; Check 'Enter deletes it' (Until { -not (Is 'a1.txt') }); Rest 1200; Check 'past the Recycle Bin' ((InBin).Count -eq $had)
+    Press 300 (Row 0); Set-Content "$in\Sub\inner.txt" 'i'; Key 0x10, 0x2E; Rest 300; Key 0x0D; Check 'a folder with something in it, too' (Until { -not (Is 'Sub') }); Rest 1200; Check 'which is not in the bin either' ((InBin).Count -eq $had)
+    Key 0x11, 0x5A; Rest 600; Check 'there is nothing to undo' (-not (Is 'Sub') -and -not (Is 'a1.txt'))
+    # Rows: Target, a2, a10, keep. The whole menu of Windows, with what other programs have added to it.
+    Press 300 (Row 1); Press 300 (Row 1) 8 16; Pick 'Menu of Windows'; $q = New-Object System.Drawing.Point
+    $c = [Diagnostics.Stopwatch]::StartNew(); Check 'which opens' (Until { [U]::Line($mine[0], 'P&roperties', [ref]$q) } 8000); "after $($c.ElapsedMilliseconds) ms"; Check 'with an entry of a Store app' ([U]::Line($mine[0], 'Edit in Notepad', [ref]$q)); Rest 300; Shot 'wipe-windows'
+    Pick 'Create &shortcut'; Check 'an entry of it does its work' (Until { @(Get-ChildItem $in -Filter '*.lnk').Count -eq 1 }); Rest 800
+    [U]::keybd_event(0x10, 0, 0, $zero); Press 300 (Row 1) 8 16; [U]::keybd_event(0x10, 0, 2, $zero); Check 'Shift and the right button lead there at once' (Until { [U]::Line($mine[0], 'P&roperties', [ref]$q) } 8000); Leave; Check 'Escape closes it' (-not [U]::Line($mine[0], 'P&roperties', [ref]$q))
+    Press 300 500; [U]::keybd_event(0x10, 0, 0, $zero); Press 300 500 8 16; [U]::keybd_event(0x10, 0, 2, $zero); Check 'the folder itself has one' (Until { [U]::Line($mine[0], 'P&roperties', [ref]$q) } 8000); Shot 'wipe-folder'; Leave
+    "memory: $([math]::Round((Get-Process -Id $mine[0]).PrivateMemorySize64 / 1MB, 1)) MB"
+  }
   if ($Part -eq 'undo') {
     # Rows: Sub, Target, a1, a2, a10, keep
     Press 300 (Row 2); Key 0x11, 0x43; Twice 300 (Row 0); Check 'a double click opens a folder' (Until { (Title) -like '*\in\Sub' })
@@ -472,6 +490,8 @@ try {
   foreach ($c in 0x10, 0x11) { [U]::keybd_event($c, 0, 2, $zero) }
   [void][U]::SetCursorPos($old.X, $old.Y)
   foreach ($i in $mine) { $w = Window $i; if ($w -ne $zero) { [void][U]::PostMessageW($w, 0x10, $zero, $zero) } }; Rest 900
+  # After an entry of Windows' menu the program stays for up to ten seconds, for what that began.
+  if ($Part -eq 'wipe') { $c = [Diagnostics.Stopwatch]::StartNew(); [void](Until { -not (Get-Process -Id $mine -ErrorAction SilentlyContinue) } 12000); "gone after $($c.ElapsedMilliseconds) ms" }
   foreach ($i in $mine) { if (Get-Process -Id $i -ErrorAction SilentlyContinue) { Check "window $i closes itself" $false; Stop-Process -Id $i -Force } }
   # Only what this test deleted leaves the bin again: the files and the notes Windows keeps beside them.
   foreach ($i in InBin) { $p = $i.Path; Remove-Item -LiteralPath $p, (Join-Path (Split-Path $p) ('$I' + (Split-Path $p -Leaf).Substring(2))) -Recurse -Force }

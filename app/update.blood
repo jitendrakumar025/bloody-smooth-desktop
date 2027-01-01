@@ -3,7 +3,7 @@
 namespace smooth.bar
 
 /// The version of this program. `package.blood` has it too.
-pub const VERSION: str = "0.39.0"
+pub const VERSION: str = "0.39.1"
 
 /// What is known, as `swap.blood` says it.
 pub const U_NOTHING: i32 = 0

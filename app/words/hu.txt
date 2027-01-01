@@ -930,3 +930,8 @@ Telepítés
 Keresés most
 A Windows tálcájának elrejtése
 Visszatér, amikor a Bloody Smooth bezárul
+Helymeghatározás beállításai
+A Windows elrejti a hálózatokat
+Nem található hálózat
+Megjelennek, ha az appok használhatják a helyadatokat
+Eltávolítás

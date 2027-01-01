@@ -641,6 +641,22 @@ fn let_go(mut s: State) needs { smooth.Layer } {
 
 fn grey(on: bool) -> str { if on { "" } else { "!" } }
 
+/// Where the menu opens that the keyboard asks for: at the row, or at the top of the list.
+fn menu_place(s: State) -> (i32, i32) {
+    let a = place(s, if picked(s) > 0 && s.at >= 0 { s.at } else { 0 })
+    (a.x + 30, std.num.clamp<i32>(a.y + a.h / 2, 80, s.h - 40))
+}
+/// Whether Windows has a menu of its own for what is picked, or for the folder.
+fn theirs(s: State) -> bool { !binned(s) && !s.inside && !netted(s) && (picked(s) > 0 || (!path(s).is_empty() && s.readable)) }
+/// The whole menu of Windows, for what other programs have added to it.
+fn their_menu(mut s: State, x: i32, y: i32) needs { smooth.Layer, smooth.Files, smooth.os.Os } {
+    if !theirs(s) { return }
+    let some = picked(s) > 0
+    let what = if !some { path(s).to_owned() } else if path(s).is_empty() { below(path(s), s.entries[s.at.to_u64()].name) } else { paths(s) }
+    let p = smooth.Layer.place_of(x, y)
+    smooth.Files.theirs(std.bytes.of_str(what), if some { 0 } else { 1 }, (p & 0xFFFFFFFF).to_u32().to_i32(), (p >> 32).to_u32().to_i32())
+}
+
 /// The menu of the picked rows, or of the folder itself when nothing is picked.
 fn more(mut s: State, x: i32, y: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell, smooth.os.Os } {
     if binned(s) { bin_menu(mut s, x, y); return }
@@ -657,7 +673,7 @@ fn more(mut s: State, x: i32, y: i32) needs { smooth.Win, smooth.Layer, smooth.F
     let further = !whole.is_empty() && s.entries[s.at.to_u64()].name.contains("\\")
     let text: Vec<str> = []
     let ids: Vec<i32> = []
-    let all: [(i32, str); 29] = [
+    let all: [(i32, str); 30] = [
         (1, "${grey(one)}${smooth.t("Open")}\t${smooth.keys("Enter")}")
         (if program { 23 } else { -1 }, smooth.t("Run as administrator"))
         (if free && !whole.is_empty() && !s.entries[s.at.to_u64()].dir { 25 } else { -1 }, smooth.t("Open with"))
@@ -685,6 +701,7 @@ fn more(mut s: State, x: i32, y: i32) needs { smooth.Win, smooth.Layer, smooth.F
         (17, "${grey(here && (some || path(s) != NET))}${smooth.t("Copy as path")}")
         (18, "${grey(free)}${smooth.t("Open in Terminal")}")
         (24, "${grey(free)}${smooth.t("Open PowerShell as administrator")}")
+        (if theirs(s) { 28 } else { -1 }, "${smooth.t("Menu of Windows")}\t${smooth.keys("Shift+right click")}")
         (19, "${grey(free)}${smooth.t("Properties")}")
         (-1, "")
     ]
@@ -716,6 +733,7 @@ fn more(mut s: State, x: i32, y: i32) needs { smooth.Win, smooth.Layer, smooth.F
     else if got == 24 { run_tool(mut s, ADMIN) }
     else if got == 25 { smooth.Files.open_with(std.bytes.of_str(whole)) }
     else if got == 26 { let _ = smooth.Files.links(std.bytes.of_str(""), std.bytes.of_str(path(s))) }
+    else if got == 28 { their_menu(mut s, x, y) }
     else if got == 27 { let _ = smooth.Files.links(std.bytes.of_str(what), std.bytes.of_str(path(s))) }
 }
 
@@ -736,9 +754,9 @@ fn click(mut s: State, x: i32, y: i32, how: i32) needs { smooth.Win, smooth.Laye
                 if !s.entries[i.to_u64()].picked { pick(mut s, i, 0) }
                 s.at = i
                 all_of()
-                more(mut s, x, y)
+                if how & smooth.SHIFT != 0 && theirs(s) { their_menu(mut s, x, y) } else { more(mut s, x, y) }
             }
-            .List => { pick(mut s, NONE, 0); all_of(); more(mut s, x, y) }
+            .List => { pick(mut s, NONE, 0); all_of(); if how & smooth.SHIFT != 0 && theirs(s) { their_menu(mut s, x, y) } else { more(mut s, x, y) } }
             _ => {}
         }
         return
@@ -858,7 +876,8 @@ fn key(mut s: State, code: i32, how: i32) needs { smooth.Win, smooth.Layer, smoo
     else if code == 35 { step(mut s, rows(s) - 1, how) }
     else if code == 13 { open(mut s) }
     else if code == 8 { run_tool(mut s, BACK) }
-    else if code == 46 { if !shift { run_tool(mut s, TRASH) } }
+    else if code == 46 { if shift && possible(s, TRASH) { ask_erase(mut s, false) } else if !shift { run_tool(mut s, TRASH) } }
+    else if code == 93 { let (x, y) = menu_place(s); if shift { their_menu(mut s, x, y) } else { more(mut s, x, y) } }
     else if code == 113 { run_tool(mut s, RENAME) }
     else if code == 116 { run_tool(mut s, REFRESH) }
     else if code == 27 && smooth.Files.progress() > 0 { smooth.Files.progress_stop() }

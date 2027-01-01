@@ -930,3 +930,8 @@ Nainstalovat
 Zkontrolovat
 Skrýt hlavní panel Windows
 Vrátí se, když Bloody Smooth skončí
+Nastavení polohy
+Windows sítě skrývá
+Nebyly nalezeny žádné sítě
+Objeví se, až aplikace smí používat polohu
+Odinstalovat

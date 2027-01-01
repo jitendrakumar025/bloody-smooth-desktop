@@ -36,7 +36,7 @@ const RIGHT: u32 = 1
 const DOUBLE: u32 = 2
 const MIDDLE: u32 = 3
 const BAR: str = "Shell_TrayWnd"
-const HIDDEN: str = "TopLevelWindowForOverflowXamlIsland"
+const HIDDEN: str = smooth.taskbar.HIDDEN
 
 struct Icon {
     number: u32 = 0
@@ -294,6 +294,8 @@ fn next_click(only_this: u32) -> u32 needs { smooth.os.Os } {
     })
 }
 
+fn next_waits() -> bool needs { smooth.os.Os } { smooth.os.with<Icons, bool>(smooth.os.TRAY, nothing, { mut t => !t.clicks.is_empty() }) }
+
 /// A button that is held down while the pointer goes elsewhere would be let go in the wrong place.
 fn wait_buttons() needs { smooth.os.Os, Tray } {
     for _ in 0..100 { if (Tray.key(1) | Tray.key(2) | Tray.key(4)) & 0x8000 == 0 { return }; smooth.os.Os.sleep(10) }
@@ -326,21 +328,70 @@ fn part_of(at: i32, from: i32, size: i32) -> i32 {
     (((at - from).to_i64() * 65536 + s / 2) / s + 32768 / s).to_i32()
 }
 
-/// Clicks on an icon where Windows shows it: on the taskbar, or in the list of hidden ones, which is opened first.
-fn click_on(who: [u8], number: u32, promoted: bool, asked: u32) needs { smooth.os.Os, smooth.shell.Keyboard, Tray } {
+/// Whether a menu is open, as Windows makes them.
+fn menu_open() -> bool needs { smooth.os.Os } {
+    let kind = smooth.os.wide("#32768")
+    let h = smooth.os.Os.window_find(0, 0, kind, 0)
+    while h != 0 { if smooth.os.Os.is_shown(h) != 0 { return true }; h = smooth.os.Os.window_find(0, h, kind, 0) }
+    false
+}
+/// Waits until the program has opened its menu after a click with the right button. While the taskbar goes away, Windows
+/// brings another window to the front, and that would close a menu that is about to open.
+fn wait_menu() needs { smooth.os.Os } {
+    let own: u32 = 0
+    for _ in 0..100 {
+        if menu_open() || next_waits() { return }
+        // Programs bring a window of their own to the front first, and the menu follows. Some show only that window.
+        let h = smooth.os.Os.front()
+        own = if h != 0 && !in_front(BAR) && !in_front(HIDDEN) { own + 1 } else { 0 }
+        if own > 33 { return }
+        smooth.os.Os.sleep(15)
+    }
+}
+/// The list of hidden icons may stay open behind a menu. Only Escape closes it, and only while it has the keyboard. When
+/// another window has that, it stays as it is, and the next click finds it open.
+fn wait_list(list: u64) needs { smooth.os.Os, smooth.shell.Keyboard } {
+    let gone: u32 = 0
+    for _ in 0..600 {
+        if list == 0 || smooth.os.Os.is_shown(list) == 0 || next_waits() { return }
+        gone = if menu_open() || !in_front(HIDDEN) { 0 } else { gone + 1 }
+        if gone > 10 { close_list(list); return }
+        smooth.os.Os.sleep(50)
+    }
+}
+
+/// A taskbar that is hidden while it has the keyboard keeps it for a moment. Windows then brings another window to the front
+/// at any time, and the list that the next click opens would close again. So the window that was in front gets it back.
+fn give_back(before: u64) needs { smooth.os.Os } {
+    if before == 0 || !in_front(BAR) { return }
+    let _ = smooth.os.Os.window_front(before)
+    for _ in 0..20 { if !in_front(BAR) { return }; smooth.os.Os.sleep(15) }
+}
+
+/// Clicks on an icon where Windows shows it: on the taskbar, or in the list of hidden ones, which is opened first. False
+/// when it did not come to a click.
+fn click_on(who: [u8], number: u32, promoted: bool, asked: u32, unseen: bool) -> bool needs { smooth.os.Os, smooth.shell.Keyboard, smooth.taskbar.Taskbar, Tray } {
     let how = asked
     // Win+B goes to the arrow beside the clock, and brings back a taskbar that hides.
     // After a click with the right button the list may still be open.
     let list = list_window()
     let open = list != 0 && smooth.os.Os.is_shown(list) != 0
+    if unseen { smooth.taskbar.fade(list, smooth.taskbar.UNSEEN) }
     if !open || promoted {
         smooth.shell.press([0x5B, 0x42, -0x42, -0x5B])
-        if !wait_front(BAR, 1000) { return }
+        if !wait_front(BAR, 1000) { return false }
     }
     if !open && !promoted {
         smooth.shell.press([0x0D, -0x0D])
-        if !wait_front(HIDDEN, 1500) { if in_front(BAR) { smooth.shell.press([0x1B, -0x1B]) }; return }
+        if !wait_front(HIDDEN, 1500) { if in_front(BAR) { smooth.shell.press([0x1B, -0x1B]) }; return false }
     }
+    // Behind a menu the list stays open without the keyboard. A click would then sometimes only bring it to the front.
+    if open && !promoted && !in_front(HIDDEN) {
+        let _ = smooth.os.Os.window_front(list)
+        let _ = wait_front(HIDDEN, 300)
+    }
+    // The first time the list only exists from here on.
+    if unseen && !promoted { smooth.taskbar.fade(list_window(), smooth.taskbar.UNSEEN) }
     // It slides in. The place counts when it has stayed the same for a moment.
     let r = (0i32, 0i32, 0i32, 0i32)
     let last = r
@@ -358,7 +409,7 @@ fn click_on(who: [u8], number: u32, promoted: bool, asked: u32) needs { smooth.o
     let under = if r.2 > r.0 { Tray.window_at(point(x, y)) } else { 0 }
     if under != 0 { under = smooth.os.Os.root(under, 2) }
     // Nothing else may get the click.
-    if under == 0 || smooth.os.class_of(under) != (if promoted { BAR } else { HIDDEN }) { if in_front(BAR) || in_front(HIDDEN) { smooth.shell.press([0x1B, -0x1B]) }; return }
+    if under == 0 || smooth.os.class_of(under) != (if promoted { BAR } else { HIDDEN }) { if in_front(BAR) || in_front(HIDDEN) { smooth.shell.press([0x1B, -0x1B]) }; return false }
     // The second half of a double click may have come in the meantime.
     if how == LEFT && next_click(number << 2 | DOUBLE) != 0 { how = DOUBLE }
     wait_buttons()
@@ -375,12 +426,13 @@ fn click_on(who: [u8], number: u32, promoted: bool, asked: u32) needs { smooth.o
     for k in 1..n { in_all.put_u32_le(k * 40 + 20, if k % 2 == 1 { down } else { down << 1 }) }
     let _ = Tray.send(n.to_u32(), in_all, 40)
     // A menu opens at the pointer, which stays there for it.
-    if how == RIGHT { return }
+    if how == RIGHT { wait_menu(); return true }
     smooth.os.Os.sleep(120)
     // Back to where it was, unless it has been moved since.
     let (now_x, now_y) = pointer()
     if now_x - x < 3 && x - now_x < 3 && now_y - y < 3 && y - now_y < 3 { let _ = Tray.point_to(old_x, old_y) }
     if in_front(HIDDEN) { close_list(list_window()) }
+    true
 }
 
 // ---- The thread, and what the bar asks ----
@@ -402,6 +454,7 @@ fn run() needs { smooth.os.Os, smooth.os.Com, smooth.shell.Keyboard, smooth.task
     let listed: Vec<str> = []
     let sum: u64 = 0
     let again: u64 = 0
+    let before: u64 = 0
     loop {
         loop {
             let c = next_click(0)
@@ -413,9 +466,23 @@ fn run() needs { smooth.os.Os, smooth.os.Com, smooth.shell.Keyboard, smooth.task
                 found
             })
             if who.is_empty() { continue }
-            smooth.taskbar.lend(true)
-            click_on(who, c >> 2, promoted, c & 3)
-            smooth.taskbar.lend(false)
+            if !in_front(BAR) && !in_front(HIDDEN) { before = smooth.os.Os.front() }
+            let unseen = smooth.taskbar.lend(true)
+            // Nothing was clicked when it fails, so a second try can do no harm.
+            if !click_on(who, c >> 2, promoted, c & 3, unseen) {
+                smooth.os.Os.sleep(150)
+                let _ = click_on(who, c >> 2, promoted, c & 3, unseen)
+            }
+            if unseen { give_back(before) }
+            let _ = smooth.taskbar.lend(false)
+            let list = list_window()
+            if c & 3 == RIGHT {
+                // It stays open behind a menu, and would be in the way of clicks there without being seen.
+                if unseen { smooth.taskbar.fade(list, smooth.taskbar.NOTHING_THERE) }
+                wait_list(list)
+                if unseen { give_back(before) }
+            }
+            if unseen { smooth.taskbar.fade(list, if smooth.os.Os.is_shown(list) != 0 { smooth.taskbar.NOTHING_THERE } else { smooth.taskbar.AS_EVER }) }
         }
         let all = smooth.os.with<Icons, bool>(smooth.os.TRAY, nothing, { mut t => std.mem.replace(mut t.all, false) })
         // A program may show its icon some time after it has started, so there is a second look soon after a change.

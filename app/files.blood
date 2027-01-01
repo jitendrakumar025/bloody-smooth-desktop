@@ -57,6 +57,8 @@ const RENAME: u32 = 3
 const MADE: u32 = 4
 const RESTORE: u32 = 7
 const ERASE: u32 = 8
+/// Deletes ordinary files for good. The question comes before, in the window.
+const WIPE: u32 = 9
 
 /// Whether an operation is a new one, or undoes or does again what was done.
 const NEW: u32 = 0
@@ -428,7 +430,7 @@ fn restore(op: u64, it: u64, path: str) -> i32 needs { smooth.os.Os, smooth.os.C
 /// The flags of Windows for an operation.
 fn flags(j: Job) -> u32 {
     // For good, and only what was asked about in the window before.
-    if j.back == 0 && j.kind == ERASE { return 0x10 }
+    if j.back == 0 && (j.kind == ERASE || j.kind == WIPE) { return 0x10 }
     // With undoing in Explorer too, and without a question before a folder is made.
     let f: u32 = 0x40 | 0x20000000 | 0x200
     if j.same { f |= 8 }
@@ -441,7 +443,7 @@ fn flags(j: Job) -> u32 {
 pub fn worker(job: u64) -> u32 { provide { smooth.os.Os, Files, std.Unsafe } { provide { smooth.os.Com } { work(smooth.os.taken<Job>(job)) } }; 0 }
 
 fn work(j: Job) needs { smooth.os.Os, smooth.os.Com, Files } {
-    begins(j.kind)
+    begins(if j.kind == WIPE { ERASE } else { j.kind })
     let _ = smooth.os.Os.com_begin(0, 2 | 4)
     let bin = j.back == 0 && (j.kind == RESTORE || j.kind == ERASE)
     let made = Record { all: [] }
@@ -493,7 +495,7 @@ fn ask_for(op: u64, j: Job, mut asked: Vec<u64>) needs { smooth.os.Os, smooth.os
         let hr: i32 = -1
         if j.kind == COPY { hr = smooth.os.com4(op, 16, it, to, 0, 0) }
         else if j.kind == MOVE { hr = smooth.os.com4(op, 14, it, to, 0, 0) }
-        else if j.kind == TRASH || j.kind == ERASE { hr = smooth.os.com2(op, 18, it, 0) }
+        else if j.kind == TRASH || j.kind == ERASE || j.kind == WIPE { hr = smooth.os.com2(op, 18, it, 0) }
         else if j.kind == RESTORE { hr = restore(op, it, p) }
         else if j.kind == RENAME { let name = smooth.os.wide(names[i]); hr = smooth.os.com3(op, 12, it, smooth.os.at_wide(mut name), 0); smooth.os.keep(name) }
         if hr >= 0 { asked.push(mark(path_of(it))) }
@@ -573,6 +575,9 @@ pub fn trash(paths: [u8]) -> u32 needs { smooth.os.Os, Files, smooth.find.Finder
 /// Puts things in the Recycle Bin back to where they were (0), or deletes them for good (1). Each path is one in the bin.
 @export("sb_bin_do")
 pub fn bin_do(what: u32, paths: [u8]) -> u32 needs { smooth.os.Os, Files, smooth.find.Finder } { begin(Job { kind: if what != 0 { ERASE } else { RESTORE }, paths: std.text.from_utf8_lossy(paths) }) }
+/// Deletes the files, one path per line, for good.
+@export("sb_wipe")
+pub fn wipe(paths: [u8]) -> u32 needs { smooth.os.Os, Files, smooth.find.Finder } { begin(Job { kind: WIPE, paths: std.text.from_utf8_lossy(paths) }) }
 /// Renames files, a line with the path and one with the new name for each, as one operation. Those that make room for others come first.
 @export("sb_rename")
 pub fn rename(paths: [u8], names: [u8]) -> u32 needs { smooth.os.Os, Files, smooth.find.Finder } { begin(Job { kind: RENAME, paths: std.text.from_utf8_lossy(paths), to: std.text.from_utf8_lossy(names) }) }

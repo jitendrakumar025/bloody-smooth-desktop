@@ -380,6 +380,7 @@ fn click(mut s: State, x: i32, y: i32, how: i32) needs { smooth.Shell, smooth.Wi
     }
     if s.start.open && in_side(s, x, y) {
         if how & (smooth.RIGHT | smooth.MIDDLE) == 0 { start_click(mut s, x - s.lay.panel, y) }
+        else if how & smooth.RIGHT != 0 { let i = item_at(s.start, x - s.lay.panel, y, view_height(s)); if i >= 0 { start_menu(mut s, i.to_u64(), x - s.lay.panel, y) } }
         return
     }
     let hit = at(s, x, y)

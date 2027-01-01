@@ -215,7 +215,7 @@ fn bit_name(s: State, part: Part) -> (i32, u32, u32, str) {
         .Gear => (3041, b, 0, smooth.t("Windows settings"))
         .Off => (3042, b, 0, smooth.t("Power@off"))
         .Return => (3043, b, 0, smooth.t("Back"))
-        .More => (3044, b, 0, smooth.t("More in Windows settings"))
+        .More => (3044, b, 0, if hides(q) { "${more_text(q)}, ${no_networks(q)}" } else { more_text(q) })
         .Level { i } => (3300 + i, smooth.AS_SLIDER, 0, smooth.tr("Volume of {0}", ["${q.mixers[i.to_u64()].name}"]))
         .Pin { i } => (3400 + i, c, only_if(q.icons[i.to_u64()].on, smooth.IS_ON), smooth.tr("Keep {0} on the bar", ["${q.icons[i.to_u64()].name}"]))
         .Row { i } => {

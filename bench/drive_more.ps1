@@ -1,5 +1,5 @@
-﻿# Drives the tray icons, the arrangement with names and the new islands, and the tone of the timer. -Part tray, row or tone. -Rush clicks tray icons quickly one after another.
-param([string]$Exe, [string]$Dir, [int]$Apps, [ValidateSet('tray', 'row', 'tone')][string]$Part = 'tray', [string]$Sound, [switch]$Rush)
+﻿# Drives the tray icons, the arrangement with names and the new islands, and the tone of the timer. -Part tray, row or tone. -Rush clicks tray icons quickly one after another. -Menu opens the menus of tray icons with the right button.
+param([string]$Exe, [string]$Dir, [int]$Apps, [ValidateSet('tray', 'row', 'tone')][string]$Part = 'tray', [string]$Sound, [switch]$Rush, [switch]$Menu)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @'
 using System; using System.Runtime.InteropServices;
@@ -15,9 +15,35 @@ public class U {
   [DllImport("user32")] public static extern bool IsWindow(IntPtr h);
   [DllImport("user32")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
   [DllImport("user32")] public static extern IntPtr WindowFromPoint(System.Drawing.Point p);
   [DllImport("user32")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);
+  [DllImport("user32")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32")] public static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32")] public static extern bool GetLayeredWindowAttributes(IntPtr h, out uint c, out byte a, out uint f);
+  // Whether somebody could see a window: 0 it is away, 1 it is there but hardly visible, 2 it is seen.
+  public static int Seen(IntPtr h) { if (h == IntPtr.Zero || !IsWindowVisible(h)) return 0; uint c, f; byte a; return (GetWindowLong(h, -20) & 0x80000) != 0 && GetLayeredWindowAttributes(h, out c, out a, out f) && (f & 2) != 0 && a < 3 ? 1 : 2; }
+  static IntPtr Menu(uint me) { IntPtr h = IntPtr.Zero; while ((h = FindWindowEx(IntPtr.Zero, h, "#32768", null)) != IntPtr.Zero) { uint o; GetWindowThreadProcessId(h, out o); if (o == me && IsWindowVisible(h)) return h; } return IntPtr.Zero; }
+  public static string Fronts = ""; public static int First, Last, Bar, List; public static bool Deaf, Done;
+  // A menu holds up the thread it is on, so another one watches, and closes it with Escape after a while.
+  public static void Watch(uint me, int ms) {
+    First = Last = -1; Bar = List = 0; Fronts = ""; IntPtr was = IntPtr.Zero; Deaf = Done = false;
+    var t = new System.Threading.Thread(() => {
+      IntPtr bar = FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Shell_TrayWnd", null); var c = System.Diagnostics.Stopwatch.StartNew();
+      while (c.ElapsedMilliseconds < ms) {
+        IntPtr now = GetForegroundWindow(); if (now != was) { was = now; var s = new System.Text.StringBuilder(80); GetClassName(now, s, 80); Fronts += c.ElapsedMilliseconds + " " + s.ToString().Split('.')[0] + " " + now.ToString("x") + "; "; }
+        if (Menu(me) != IntPtr.Zero) { Last = (int)c.ElapsedMilliseconds; if (First < 0) First = Last; }
+        if (Seen(bar) == 2) Bar++; if (Seen(FindWindowEx(IntPtr.Zero, IntPtr.Zero, "TopLevelWindowForOverflowXamlIsland", null)) == 2) List++;
+        System.Threading.Thread.Sleep(10);
+      }
+      keybd_event(0x1B, 0, 0, IntPtr.Zero); keybd_event(0x1B, 0, 2, IntPtr.Zero); System.Threading.Thread.Sleep(300);
+      // One without the keyboard would hold up the test for ever.
+      IntPtr h = Menu(me); if (h != IntPtr.Zero) { Deaf = true; PostMessageW(h, 0x1F, IntPtr.Zero, IntPtr.Zero); PostMessageW(h, 0x100, (IntPtr)0x1B, IntPtr.Zero); }
+      Done = true;
+    }); t.IsBackground = true; t.Start();
+  }
   [DllImport("user32")] public static extern bool FlashWindowEx(ref F f);
   [DllImport("user32")] public static extern bool GetLastInputInfo(ref LI l);
   [DllImport("user32")] public static extern void keybd_event(byte v, byte s, uint f, IntPtr e);
@@ -109,6 +135,23 @@ try {
     Shot 'tray-0'; $w0 = Wide; Go ($q.L + 20 * $k) $y; Press 2 4; Rest 700; Check 'the arrow opens the list' (IsOpen); Shot 'tray-1-list'; $r = Rect (Bar)
     Go ($r.L + 343 * $k) ($r.T + 81 * $k); Press 2 4; Rest 300; Check 'pinned, and remembered' ((Get-Content "$env:BLOODY_SMOOTH_HOME\settings.txt") -match '^tray_shown=.*powershell'); Shot 'tray-2-pinned'
     [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Rest 400; Check 'Escape closes it' (-not (IsOpen)); $q = Rect (Bar); Check "the island is wider ($w0, $(Wide))" ((Wide) -gt $w0); Shot 'tray-3-bar'
+    if ($Menu) {
+      # Each icon gets a menu, made as most programs make theirs.
+      foreach ($i in $icons) { $cm = New-Object System.Windows.Forms.ContextMenu; foreach ($t in 'Open', 'Settings', 'Quit') { [void]$cm.MenuItems.Add("$($i.Text): $t") }; if ($i -eq $icons[0]) { $i.ContextMenu = $cm } else { $late = $cm } }
+      # The second program takes a moment before it opens its menu, as larger ones do.
+      $own = New-Object System.Windows.Forms.Form; $own.FormBorderStyle = 'None'; $own.ShowInTaskbar = $false; $own.StartPosition = 'Manual'; $own.Bounds = New-Object System.Drawing.Rectangle -200, -200, 10, 10; $own.Show()
+      $wait = New-Object System.Windows.Forms.Timer; $wait.Interval = 250; $wait.add_Tick({ $wait.Stop(); [void][U]::SetForegroundWindow($own.Handle); $late.Show($own, $own.PointToClient([System.Windows.Forms.Cursor]::Position)) })
+      $icons[1].add_MouseUp({ param($s, $e) if ($e.Button -eq 'Right') { $wait.Start() } })
+      $shows = 0; $flash = 0; $stays = 0; $n = $(if ($env:TRIES) { [int]$env:TRIES } else { 10 })
+      for ($j = 0; $j -lt $n; $j++) {
+        $q = Rect (Bar); Go ($q.L + $(if ($j % 2) { 72 } else { 46 }) * $k) $y; $raw.Clear(); [U]::Watch($PID, 2200); Press 8 16; while (-not [U]::Done) { Rest 30 }
+        "      menu from $([U]::First) to $([U]::Last) ms, taskbar seen $([U]::Bar) times, list seen $([U]::List) times$(if ([U]::Deaf) { ', Escape did not close it' })"
+        if ([U]::First -ge 0) { $shows++ }; if ([U]::First -lt 0 -or $env:ALL) { "      try $j, the icon got: $($raw -join ', '); in front: $([U]::Fronts)" }; if ([U]::Last -gt 2000) { $stays++ }; if ([U]::Bar) { $flash++ }; Rest $(if ($env:FROM) { [int]$env:FROM + 30 * ($j * 7 % 17) } else { 200 + 170 * ($j * 3 % 5) })
+      }
+      Check "the menu came $shows of $n times" ($shows -eq $n); Check "and stayed $stays times" ($stays -eq $n); "the taskbar was seen $flash times"; if ($env:BLOODY_SMOOTH_TEST_TASKBAR) { Check 'nobody saw the taskbar' ($flash -eq 0) }
+      $l = [U]::FindWindowEx($zero, $zero, 'TopLevelWindowForOverflowXamlIsland', $none); $x = [U]::GetWindowLong($l, -20); Check 'the list of Windows is in nobody''s way' (($x -band 0x80000) -eq 0 -or ($x -band 0x20) -ne 0)
+      return
+    }
     if ($Rush) {
       # The names of the two, by place.
       $at = @{}; foreach ($n in 46, 72) { $log.Clear(); Go ($q.L + $n * $k) $y; Press 2 4; [void](Until 4000 { $log.Count -gt 0 }); $at[$n] = ([string]$log[0]) -replace ' Left$', ''; Rest 1200 }

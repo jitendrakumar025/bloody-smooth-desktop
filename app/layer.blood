@@ -1075,6 +1075,15 @@ fn chosen(lines: str, x: i32, y: i32) -> u32 needs { smooth.os.Os, smooth.os.Com
     got
 }
 
+/// Where on the screens a place in the window is: x in the lower half, y in the upper one.
+@export("layer_place")
+pub fn place_of(x: i32, y: i32) -> u64 needs { smooth.os.Os, smooth.window.Win, Own } {
+    let (off_x, off_y) = aside(is_bar())
+    let p: [i32; 2] = [px(x) + off_x, down(y) + off_y]
+    let _ = smooth.window.Win.to_screen(win(), mut p)
+    p[0].to_u32().to_u64() | p[1].to_u32().to_u64() << 32
+}
+
 // ---- The keyboard ----
 
 /// Brings a window to the front. Windows allows that to the program in front and to the one that sent the last key. So a key

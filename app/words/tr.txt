@@ -930,3 +930,8 @@ Yeni sürüm
 Şimdi denetle
 Windows görev çubuğunu gizle
 Bloody Smooth kapanınca geri gelir
+Konum ayarları
+Windows ağları gizliyor
+Ağ bulunamadı
+Uygulamalar konumu kullanabilince görünürler
+Kaldır

@@ -23,6 +23,9 @@ extern service Shell {
     fn minimize(window: u64) = "sb_minimize";
     fn end(window: u64) = "sb_end";
     fn launch(what: [u8]) = "sb_launch";
+    /// The program file behind something in Start, a tab, and what it is started with.
+    fn program_of(what: [u8], mut out: [u8]) -> u64 = "sb_program_of";
+    fn show_file(path: [u8]) = "sb_tasks_find";
     fn win_key(letter: u32) = "sb_win_key";
     fn accent(of: u32) -> u32 = "sb_accent";
     fn peek(windows: [u8], x: i32) = "sb_peek";
@@ -151,6 +154,9 @@ extern service Files {
     fn pins_news(mut out: [u8]) -> u64 = "sb_pins_news";
     /// The Recycle Bin: what is in it, and putting things back (0) or deleting them for good (1): `bin.blood`.
     fn bin_list(mut out: [u8]) -> u64 = "sb_bin_list";
+    /// The whole menu of Windows, with what other programs have added to it: `theirs.blood`.
+    fn theirs(paths: [u8], inside: u32, x: i32, y: i32) = "sb_theirs";
+    fn wipe(paths: [u8]) -> u32 = "sb_wipe";
     fn bin_do(what: u32, paths: [u8]) -> u32 = "sb_bin_do";
     fn terminal(dir: [u8]) = "sb_terminal";
     /// Starts a program or a file (0), or PowerShell in a folder (1), as administrator. Windows always asks first.
@@ -247,6 +253,7 @@ extern service Layer {
     fn edit_name(s: [u8]) = "sb_edit_name";
     fn edit_text(mut out: [u8]) -> u64 = "sb_edit_text";
     fn edit_end() = "sb_edit_end";
+    fn place_of(x: i32, y: i32) -> u64 = "layer_place";
     fn menu(lines: [u8], x: i32, y: i32) -> u32 = "sb_menu";
     fn width() -> u32 = "sb_width";
     fn height() -> u32 = "sb_height";

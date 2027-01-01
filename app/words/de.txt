@@ -930,3 +930,8 @@ Installieren
 Jetzt suchen
 Taskleiste von Windows ausblenden
 Sie kommt zurück, wenn Bloody Smooth endet
+Standorteinstellungen
+Windows verbirgt die Netzwerke
+Keine Netzwerke gefunden
+Sie erscheinen, sobald Apps den Standort nutzen dürfen
+Deinstallieren

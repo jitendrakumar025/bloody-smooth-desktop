@@ -930,3 +930,8 @@ d日 ddd
 立即检查
 隐藏 Windows 任务栏
 Bloody Smooth 退出后会恢复
+位置设置
+Windows 隐藏了网络
+未找到网络
+允许应用使用位置后即会显示
+卸载
