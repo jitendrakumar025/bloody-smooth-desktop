@@ -1,5 +1,5 @@
 /// Puts the words of a language where `words.blood` marked an English text: 14 begins a text, 16 stands before each part
-/// that is filled in, 15 ends it, and 17 begins names of keys. `native/words.c` knows which language it is and calls this
+/// that is filled in, 15 ends it, and 17 begins names of keys. `language.blood` knows which language it is and calls this
 /// from any thread, so nothing is kept here. The words are in `words_table.blood`, which `bench/words.js` makes from the
 /// files in `words`. The languages are numbered in the order that it has them in.
 namespace smooth.tongue
@@ -227,7 +227,6 @@ fn letters(s: [u8], small: bool) -> Vec<u32> {
 // ---- Which language ----
 
 /// The number of a language that Windows names like "de-AT", or -1 when there are no words for it.
-@export("sb_tongue_of")
 pub fn tongue_of(tag: [u8]) -> i32 {
     let t = std.text.ascii_lower_str(std.text.from_utf8_lossy(tag))
     if t.starts_with("zh") { return if t.contains("-hant") || t.contains("-tw") || t.contains("-hk") || t.contains("-mo") { TRADITIONAL } else { SIMPLIFIED } }
@@ -236,11 +235,3 @@ pub fn tongue_of(tag: [u8]) -> i32 {
     for i in 0..16 { if t.starts_with(all[i]) { return i.to_i32() } }
     -1
 }
-
-// ---- For native/words.c ----
-
-@export("sb_words_said")
-pub fn say_out(to: i32, s: [u8], mut out: [u8]) -> u64 { say(to, s, mut out) }
-
-@export("sb_days_typed")
-pub fn days_typed_out(to: i32, s: [u8], mut out: [u8]) -> u64 { days_typed(to, s, mut out) }

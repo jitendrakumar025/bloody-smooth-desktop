@@ -110,7 +110,7 @@ fn scroll_side(mut s: State, by: i32) needs { smooth.Layer } {
     if top != s.side_top { s.side_top = top; s.hot = .Nothing; all_of() }
 }
 
-fn side_click(mut s: State, i: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+fn side_click(mut s: State, i: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os } {
     let line = side(s)[i.to_u64()].clone()
     if line.kind == .FilesHead { fold(mut s, line.kind) }
     else if line.kind == .Map { smooth.Files.far_map() }
@@ -119,7 +119,7 @@ fn side_click(mut s: State, i: i32) needs { smooth.Win, smooth.Layer, smooth.Fil
 }
 
 /// Takes over a new list of what is pinned, and keeps it for the next window.
-fn on_pins(mut s: State) needs { smooth.Layer, smooth.Files, smooth.Shell, smooth.os.Os, smooth.zip.Desk } {
+fn on_pins(mut s: State) needs { smooth.Layer, smooth.Files, smooth.Shell, smooth.os.Os } {
     let buf = Vec.filled<u8>(65536, 0u8)
     let n = smooth.Files.pins_news(mut buf.items.slice_mut(0, 65536))
     if n == 0 { return }

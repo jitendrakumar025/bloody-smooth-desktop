@@ -1,0 +1,605 @@
+/// What a folder window does to files. Copying, moving, renaming and deleting go through Windows' own file operation, so
+/// progress, name conflicts, missing rights and Explorer's undo work as people know them. Each operation has a thread of its
+/// own, and the window stays usable meanwhile.
+namespace smooth.files
+
+extern service Files {
+    fn item_of(id: u64, @ptr kind: [u8], mut out: u64) -> i32 = "SHCreateItemFromIDList";
+    fn id_of(it: u64, mut out: u64) -> i32 = "SHGetIDListFromObject";
+    fn id_at(@ptr path: [u16]) -> u64 = "ILCreateFromPathW";
+    fn folders_make(h: u64, @ptr path: [u16], safety: u64) -> i32 = "SHCreateDirectoryExW";
+    fn told(what: i32, flags: u32, @ptr path: [u16], b: u64) = "SHChangeNotify";
+    /// The window that an operation is for, and telling it that the operation is over.
+    fn job() -> u64 = "layer_job";
+    fn job_done(h: u64) = "layer_job_done";
+    fn is_bar() -> bool = "layer_glass";
+    fn is_ours(h: u64) -> bool = "layer_ours";
+    fn bring(h: u64) = "layer_front";
+
+    @c_symbol("smooth_files_work")
+    fn worker() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("smooth_files_forward")
+    fn forwarder() -> std.ffi.CFn<fn(u64) -> u32>;
+    // What Windows calls while an operation goes on. It passes as many of the seven as each has.
+    @c_symbol("smooth_sink_ask")
+    fn on_ask() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_sink_one")
+    fn on_count() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_sink_nothing")
+    fn on_nothing() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_sink_clear")
+    fn on_clear() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_sink_before")
+    fn on_before() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_sink_renamed")
+    fn on_renamed() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_sink_moved")
+    fn on_moved() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_sink_copied")
+    fn on_copied() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_sink_deleted")
+    fn on_deleted() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_meter_far")
+    fn on_far() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_meter_time")
+    fn on_time() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_meter_state")
+    fn on_state() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    /// The address of such a function.
+    fn address(f: std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>, from: u64, n: u64) -> u64 = "memmove";
+}
+
+/// The kinds of operations. 5 and 6 are packing and unpacking in `zip.blood`.
+const COPY: u32 = 0
+const MOVE: u32 = 1
+const TRASH: u32 = 2
+const RENAME: u32 = 3
+const MADE: u32 = 4
+const RESTORE: u32 = 7
+const ERASE: u32 = 8
+
+/// Whether an operation is a new one, or undoes or does again what was done.
+const NEW: u32 = 0
+const UNDO: u32 = 1
+const REDO: u32 = 2
+
+/// `WM_APP` + 5: something in the window looks different.
+const LOOK: u32 = 0x8005
+/// What stands for the Recycle Bin where a folder is expected.
+pub const BIN: str = "::bin"
+
+// ---- What can be undone ----
+
+/// Where something is now, as Windows knows things, and where it was before. What was nowhere before goes to the Recycle Bin
+/// when that is undone.
+struct Record { all: Vec<(u64, str)> }
+impl smooth.os.Kept for Record {
+    fn store(x: Record, mut to: smooth.os.Out) { to.num(x.all.len()); for m in x.all { to.num(m.0); to.text(m.1) } }
+    fn fetch(mut from: smooth.os.In) -> Record { let x = Record { all: [] }; for _ in 0..from.num() { let id = from.num(); x.all.push((id, from.text())) }; x }
+}
+/// The kind of each record and where it is, the last one at the end.
+struct Past { undo: Vec<(u32, u64)>, redo: Vec<(u32, u64)>, partly: bool }
+fn no_past() -> Past { Past { undo: [], redo: [], partly: false } }
+impl smooth.os.Kept for Past {
+    fn store(x: Past, mut to: smooth.os.Out) {
+        to.yes(x.partly)
+        to.num(x.undo.len())
+        for r in x.undo { to.num(r.0.to_u64()); to.num(r.1) }
+        to.num(x.redo.len())
+        for r in x.redo { to.num(r.0.to_u64()); to.num(r.1) }
+    }
+    fn fetch(mut from: smooth.os.In) -> Past {
+        let x = Past { undo: [], redo: [], partly: from.yes() }
+        for _ in 0..from.num() { let kind = from.num().to_u32(); x.undo.push((kind, from.num())) }
+        for _ in 0..from.num() { let kind = from.num().to_u32(); x.redo.push((kind, from.num())) }
+        x
+    }
+}
+const DEEP: u64 = 50
+
+fn forget(r: Record) needs { smooth.os.Os } { for m in r.all { smooth.os.Os.task_free(m.0) } }
+
+fn remember(kind: u32, r: Record, way: u32) needs { smooth.os.Os } {
+    if r.all.is_empty() { return }
+    let at = smooth.os.hand<Record>(r)
+    let gone = smooth.os.with<Past, Vec<u64>>(smooth.os.UNDO, no_past, { mut p =>
+        let old: Vec<u64> = []
+        // Something new makes it impossible to go on with what was undone.
+        if way == NEW { for x in p.redo { old.push(x.1) }; p.redo = [] }
+        if way == UNDO { p.redo.push((kind, at)) } else { p.undo.push((kind, at)) }
+        if p.redo.len() > DEEP { old.push(p.redo[0].1); let _ = p.redo.remove(0) ?? (0u32, 0u64) }
+        if p.undo.len() > DEEP { old.push(p.undo[0].1); let _ = p.undo.remove(0) ?? (0u32, 0u64) }
+        old
+    })
+    for g in gone { forget(smooth.os.taken<Record>(g)) }
+}
+/// Lets something that was just made at this path be undone.
+pub fn remember_made(paths: Vec<str>) needs { smooth.os.Os, Files } {
+    let r = Record { all: [] }
+    for p in paths { let id = Files.id_at(smooth.os.wide(p)); if id != 0 { r.all.push((id, "")) } }
+    remember(MADE, r, NEW)
+}
+
+/// What the next undoing (0) or doing again (1) is about: 0 for nothing, or else copying 1, moving 2, deleting 3, renaming 4, making 5.
+@export("sb_undo_kind")
+pub fn undo_kind(again: u32) -> u32 needs { smooth.os.Os } {
+    if !smooth.os.begun(smooth.os.UNDO) { return 0 }
+    smooth.os.with<Past, u32>(smooth.os.UNDO, no_past, { mut p =>
+        let n = if again != 0 { p.redo.len() } else { p.undo.len() }
+        if n == 0 { 0 } else if again != 0 { p.redo[n - 1].0 + 1 } else { p.undo[n - 1].0 + 1 }
+    })
+}
+/// Undoes the last thing this window did to files (0), or does again what was undone (1).
+@export("sb_undo")
+pub fn undo(again: u32) -> u32 needs { smooth.os.Os, Files, smooth.find.Finder } {
+    let (kind, at) = smooth.os.with<Past, (u32, u64)>(smooth.os.UNDO, no_past, { mut p =>
+        p.partly = false
+        if again != 0 { p.redo.pop() ?? (0u32, 0u64) } else { p.undo.pop() ?? (0u32, 0u64) }
+    })
+    if at == 0 { return 0 }
+    begin(Job { kind: kind, way: if again != 0 { REDO } else { UNDO }, back: at })
+}
+/// Whether something of the last undoing could not be brought back. It is told once.
+@export("sb_undo_partly")
+pub fn undo_partly() -> u32 needs { smooth.os.Os } {
+    if smooth.os.begun(smooth.os.UNDO) && smooth.os.with<Past, bool>(smooth.os.UNDO, no_past, { mut p => std.mem.replace(mut p.partly, false) }) { 1 } else { 0 }
+}
+
+// ---- How far it is ----
+
+// Windows' own progress window takes the keyboard for a moment, even when all is done at once. So the folder window shows
+// how far an operation is by itself. Questions still come from Windows.
+
+/// `finished` counts the operations that came to their end since somebody asked, `made` is what the last one made, and
+/// `meter` what Windows tells how far it is. What begins with `zip` is about the one thread that packs or unpacks.
+struct Now {
+    running: u64 = 0, doing: u32 = 0, percent: u32 = 0, stopping: bool = false, since: u64 = 0, told: u64 = 0, finished: u32 = 0, made: str = "", meter: u64 = 0
+    zip_thread: u32 = 0, zip_done: u64 = 0, zip_all: u64 = 0, zip_made: str = ""
+}
+fn nothing() -> Now { Now {} }
+impl smooth.os.Kept for Now {
+    fn store(x: Now, mut to: smooth.os.Out) {
+        to.num(x.running); to.num(x.doing.to_u64()); to.num(x.percent.to_u64()); to.yes(x.stopping); to.num(x.since); to.num(x.told); to.num(x.finished.to_u64()); to.text(x.made); to.num(x.meter)
+        to.num(x.zip_thread.to_u64()); to.num(x.zip_done); to.num(x.zip_all); to.text(x.zip_made)
+    }
+    fn fetch(mut from: smooth.os.In) -> Now {
+        Now {
+            running: from.num(), doing: from.num().to_u32(), percent: from.num().to_u32(), stopping: from.yes(), since: from.num(), told: from.num(), finished: from.num().to_u32(), made: from.text(), meter: from.num()
+            zip_thread: from.num().to_u32(), zip_done: from.num(), zip_all: from.num(), zip_made: from.text()
+        }
+    }
+}
+fn now<R>(f: (mut Now) -> R from { f }) -> R needs { smooth.os.Os } { smooth.os.with<Now, R>(smooth.os.JOBS, nothing, f) }
+
+/// How far the operation is that takes longer than a moment: its kind as in `undo_kind` times 1000, and the percent. 0 when there is none.
+@export("sb_progress")
+pub fn progress() -> u32 needs { smooth.os.Os } {
+    let t = smooth.os.Os.ticks()
+    now({ mut n => if n.running == 0 || t.saturating_sub(n.since) < 300 { 0u32 } else { (n.doing + 1) * 1000 + std.num.min(n.percent, 100) } })
+}
+@export("sb_progress_stop")
+pub fn progress_stop() needs { smooth.os.Os } { now({ mut n => { n.stopping = true } }) }
+/// Whether any operation is under way. Undoing has to wait for it.
+@export("sb_busy")
+pub fn busy() -> u32 needs { smooth.os.Os } { if now({ mut n => n.running > 0 }) { 1 } else { 0 } }
+/// How many operations came to their end since the last time this was asked.
+@export("sb_finished")
+pub fn finished() -> u32 needs { smooth.os.Os } { now({ mut n => std.mem.replace(mut n.finished, 0u32) }) }
+/// The name of what the last operation made, once.
+@export("sb_made")
+pub fn made(mut out: [u8]) -> u64 needs { smooth.os.Os } { let name = now({ mut n => std.mem.replace(mut n.made, "") }); smooth.system.give(name, mut out) }
+
+fn begins(kind: u32) needs { smooth.os.Os } { let t = smooth.os.Os.ticks(); now({ mut n => { n.doing = kind; n.percent = 0; n.stopping = false; n.since = t } }) }
+/// An operation that is not one of Windows begins, and ends.
+pub fn starts() needs { smooth.os.Os } { now({ mut n => { n.running += 1 } }) }
+pub fn ends() needs { smooth.os.Os } { now({ mut n => { n.running = n.running.saturating_sub(1); n.finished += 1 } }) }
+
+/// So much is done of all there is to do. The window is told now and then.
+fn far(done: u64, all: u64) needs { smooth.os.Os } {
+    let t = smooth.os.Os.ticks()
+    let part = if all == 0 { 0u32 } else { (done.to_f64() * 100.0 / all.to_f64()).to_u32() }
+    let tell = now({ mut n => n.percent = part; let late = t - n.told > 100; if late { n.told = t }; late })
+    if tell { let _ = smooth.os.Os.post(smooth.os.Os.window(), LOOK, 0, 0) }
+}
+
+// ---- For `zip.blood` ----
+
+// Its work counts as an operation like those of Windows, with the same percent, stopping and undoing. Only one at a time.
+
+pub fn zip_begin() -> bool needs { smooth.os.Os } { now({ mut n => let free = n.running == 0; if free { n.running = 1 }; free }) }
+pub fn zip_here(kind: u32) needs { smooth.os.Os } {
+    begins(kind)
+    let me = smooth.os.Os.thread_id()
+    now({ mut n => { n.zip_thread = me; n.zip_done = 0; n.zip_all = 0; n.zip_made = "" } })
+}
+/// How many bytes there are to do, and that some more are done. Returns whether it has to stop. Other threads than the one
+/// that packs or unpacks are never stopped.
+pub fn zip_all(bytes: u64) needs { smooth.os.Os } { now({ mut n => { n.zip_all = bytes } }) }
+pub fn zip_more(bytes: u64) -> bool needs { smooth.os.Os } {
+    let me = smooth.os.Os.thread_id()
+    let (mine, done, all, stop) = now({ mut n =>
+        let mine = n.zip_thread == me
+        if mine { n.zip_done += bytes }
+        (mine, n.zip_done, n.zip_all, n.stopping)
+    })
+    if !mine { return false }
+    if bytes > 0 { far(done, all) }
+    stop
+}
+pub fn zip_made(path: str) needs { smooth.os.Os } { now({ mut n => { n.zip_made = path.clone() } }) }
+pub fn zip_end() needs { smooth.os.Os, Files } {
+    let path = now({ mut n => n.zip_thread = 0; std.mem.replace(mut n.zip_made, "") })
+    if !path.is_empty() { let name = smooth.disk.last_part(path); remember_made([path]); now({ mut n => { n.made = name.clone() } }) }
+    ends()
+}
+
+// ---- What Windows tells of an operation ----
+
+// Windows gets an object of ours, which is only memory: first where its functions are, then what they share. Windows tells of
+// each file there, also of those inside of folders. Only what was asked for by itself counts.
+
+/// A sorted list with a number for each path that was asked for, and how many.
+const ASKED: u64 = 8
+const COUNT: u64 = 16
+/// The last of a chain of things that were made, and what there was already at the place something goes to.
+const DONE: u64 = 24
+const THERE: u64 = 32
+const LOST: u64 = 40
+/// 1 for the one that hears how far it is.
+const METER: u64 = 48
+const TABLE: u64 = 56
+
+struct Done { next: u64, id: u64, was: str }
+impl smooth.os.Kept for Done {
+    fn store(x: Done, mut to: smooth.os.Out) { to.num(x.next); to.num(x.id); to.text(x.was) }
+    fn fetch(mut from: smooth.os.In) -> Done { Done { next: from.num(), id: from.num(), was: from.text() } }
+}
+struct There { path: str }
+impl smooth.os.Kept for There {
+    fn store(x: There, mut to: smooth.os.Out) { to.text(x.path) }
+    fn fetch(mut from: smooth.os.In) -> There { There { path: from.text() } }
+}
+
+/// Makes such an object with these functions, behind the three that each has.
+fn object(all: [u64]) -> u64 needs { smooth.os.Os, Files } {
+    let me = smooth.os.Os.local(0x40, TABLE + (all.len + 3) * 8)
+    if me == 0 { return 0 }
+    smooth.os.put_number(me, me + TABLE)
+    let one = Files.address(Files.on_count(), 0, 0)
+    smooth.os.put_number(me + TABLE, Files.address(Files.on_ask(), 0, 0))
+    smooth.os.put_number(me + TABLE + 8, one)
+    smooth.os.put_number(me + TABLE + 16, one)
+    for i in 0..all.len { smooth.os.put_number(me + TABLE + (i + 3) * 8, all[i]) }
+    me
+}
+fn sink() -> u64 needs { smooth.os.Os, Files } {
+    let no = Files.address(Files.on_nothing(), 0, 0)
+    let clear = Files.address(Files.on_clear(), 0, 0)
+    let before = Files.address(Files.on_before(), 0, 0)
+    object([no, no, clear, Files.address(Files.on_renamed(), 0, 0), before, Files.address(Files.on_moved(), 0, 0), before, Files.address(Files.on_copied(), 0, 0)
+        clear, Files.address(Files.on_deleted(), 0, 0), no, no, no, no, no, no])
+}
+/// The one that hears how far it is stays for good.
+fn meter() -> u64 needs { smooth.os.Os, Files } {
+    let known = now({ mut n => n.meter })
+    if known != 0 { return known }
+    let no = Files.address(Files.on_nothing(), 0, 0)
+    let fresh = object([no, no, no, no, Files.address(Files.on_far(), 0, 0), no, no, no, no, Files.address(Files.on_time(), 0, 0), Files.address(Files.on_state(), 0, 0)])
+    if fresh != 0 { smooth.os.put_number(fresh + METER, 1) }
+    now({ mut n => { n.meter = fresh } })
+    fresh
+}
+
+fn path_of(it: u64) -> str needs { smooth.os.Os, smooth.os.Com } { if it == 0 { "" } else { smooth.os.name_in(it, 0x80028000) } }
+fn in_bin(path: str) -> bool { std.text.ascii_lower_str(path).contains("$$recycle.bin") }
+fn mark(path: str) -> u64 { std.hash.fnv1a(std.bytes.of_str(std.text.ascii_lower_str(path))) }
+
+fn own(me: u64, path: str) -> bool needs { smooth.os.Os } {
+    let all = smooth.os.number_at(me + ASKED)
+    let want = mark(path)
+    let from: u64 = 0
+    let to = smooth.os.number_at(me + COUNT)
+    while from < to {
+        let i = from + (to - from) / 2
+        let is = smooth.os.number_at(all + i * 8)
+        if is == want { return true }
+        if is < want { from = i + 1 } else { to = i }
+    }
+    false
+}
+fn clear_there(me: u64) needs { smooth.os.Os } { let old = smooth.os.number_at(me + THERE); if old != 0 { let _ = smooth.os.taken<There>(old); smooth.os.put_number(me + THERE, 0) } }
+
+/// Remembers when there already is something with the name, because replacing it cannot be undone.
+fn before(me: u64, it: u64, to: u64, name: u64) needs { smooth.os.Os, smooth.os.Com } {
+    let from = path_of(it)
+    if !own(me, from) { return }
+    clear_there(me)
+    let dir = path_of(to)
+    if dir.is_empty() || from.is_empty() { return }
+    let new_name = smooth.os.text_at(name)
+    let p = smooth.disk.join(dir, if new_name.is_empty() { smooth.disk.last_part(from) } else { new_name })
+    if smooth.os.Os.attributes(smooth.os.wide(p)) != 0xFFFFFFFF { smooth.os.put_number(me + THERE, smooth.os.hand<There>(There { path: p })) }
+}
+fn after(me: u64, it: u64, to: u64, hr: u64, moved: bool) needs { smooth.os.Os, smooth.os.Com, Files } {
+    let was = path_of(it)
+    if !own(me, was) { return }
+    let p = path_of(to)
+    let there = smooth.os.number_at(me + THERE)
+    let replaced = there != 0 && !p.is_empty() && smooth.os.peek<There, bool>(there, { t => smooth.system.same(t.path, p) })
+    if hr.to_u32().to_i32() < 0 || to == 0 || replaced { smooth.os.put_number(me + LOST, 1); return }
+    let id: u64 = 0
+    if Files.id_of(to, mut id) < 0 { return }
+    if !moved || in_bin(was) { was = "" }
+    smooth.os.put_number(me + DONE, smooth.os.hand<Done>(Done { next: smooth.os.number_at(me + DONE), id: id, was: was }))
+}
+
+fn same_bytes(a: [u8], b: [u8]) -> bool { if a.len != b.len { return false }; for i in 0..a.len { if a[i] != b[i] { return false } }; true }
+/// Whether what is asked for is this object, as one of any kind or as what it is.
+@c_fn("smooth_sink_ask")
+pub fn on_ask(me: u64, id: u64, out: u64, _a: u64, _b: u64, _c: u64, _d: u64) -> i32 {
+    let hr: i32 = -2147467262
+    provide { smooth.os.Os } {
+        let want = smooth.os.bytes_at(id, 16)
+        let own_kind = if smooth.os.number_at(me + METER) != 0 { "0c9fb851-e5c9-43eb-a370-f0677b13874c" } else { "04b0f1a7-9490-44bc-96e1-4296a31252e2" }
+        let ok = same_bytes(want, smooth.os.guid("00000000-0000-0000-c000-000000000046")) || same_bytes(want, smooth.os.guid(own_kind))
+        smooth.os.put_number(out, if ok { me } else { 0 })
+        if ok { hr = 0 }
+    }
+    hr
+}
+@c_fn("smooth_sink_one")
+pub fn on_count(_me: u64, _a: u64, _b: u64, _c: u64, _d: u64, _e: u64, _f: u64) -> i32 { 1 }
+@c_fn("smooth_sink_nothing")
+pub fn on_nothing(_me: u64, _a: u64, _b: u64, _c: u64, _d: u64, _e: u64, _f: u64) -> i32 { 0 }
+@c_fn("smooth_sink_clear")
+pub fn on_clear(me: u64, _a: u64, _b: u64, _c: u64, _d: u64, _e: u64, _f: u64) -> i32 { provide { smooth.os.Os } { clear_there(me) }; 0 }
+@c_fn("smooth_sink_before")
+pub fn on_before(me: u64, _flags: u64, it: u64, to: u64, name: u64, _a: u64, _b: u64) -> i32 { provide { smooth.os.Os, std.Unsafe } { provide { smooth.os.Com } { before(me, it, to, name) } }; 0 }
+@c_fn("smooth_sink_renamed")
+pub fn on_renamed(me: u64, _flags: u64, it: u64, _name: u64, hr: u64, to: u64, _a: u64) -> i32 { provide { smooth.os.Os, Files, std.Unsafe } { provide { smooth.os.Com } { after(me, it, to, hr, true) } }; 0 }
+@c_fn("smooth_sink_moved")
+pub fn on_moved(me: u64, _flags: u64, it: u64, _to: u64, _name: u64, hr: u64, to: u64) -> i32 { provide { smooth.os.Os, Files, std.Unsafe } { provide { smooth.os.Com } { after(me, it, to, hr, true) } }; 0 }
+@c_fn("smooth_sink_copied")
+pub fn on_copied(me: u64, _flags: u64, it: u64, _to: u64, _name: u64, hr: u64, to: u64) -> i32 { provide { smooth.os.Os, Files, std.Unsafe } { provide { smooth.os.Com } { after(me, it, to, hr, false) } }; 0 }
+@c_fn("smooth_sink_deleted")
+pub fn on_deleted(me: u64, _flags: u64, it: u64, hr: u64, to: u64, _a: u64, _b: u64) -> i32 { provide { smooth.os.Os, Files, std.Unsafe } { provide { smooth.os.Com } { after(me, it, to, hr, true) } }; 0 }
+
+@c_fn("smooth_meter_far")
+pub fn on_far(_me: u64, at: u64, all: u64, size: u64, sizes: u64, _item: u64, _items: u64) -> i32 { provide { smooth.os.Os } { if sizes != 0 { far(size, sizes) } else { far(at, all) } }; 0 }
+@c_fn("smooth_meter_time")
+pub fn on_time(_me: u64, gone: u64, left: u64, _a: u64, _b: u64, _c: u64, _d: u64) -> i32 {
+    provide { smooth.os.Os } {
+        let t = smooth.os.Os.ticks()
+        if gone != 0 { smooth.os.put_number(gone, now({ mut n => t.saturating_sub(n.since) })) }
+        if left != 0 { smooth.os.put_number(left, 0) }
+    }
+    0
+}
+/// It goes on (1), or the person does not want it any more (3).
+@c_fn("smooth_meter_state")
+pub fn on_state(_me: u64, out: u64, _a: u64, _b: u64, _c: u64, _d: u64, _e: u64) -> i32 { provide { smooth.os.Os } { smooth.os.put_half(out, if now({ mut n => n.stopping }) { 3 } else { 1 }) }; 0 }
+
+// ---- The operation ----
+
+/// `paths` has one in each line. Renaming has a new name for each in `to`. `back` is the record that is undone or done again.
+struct Job { win: u64 = 0, kind: u32, way: u32 = 0, same: bool = false, paths: str = "", to: str = "", back: u64 = 0 }
+impl smooth.os.Kept for Job {
+    fn store(x: Job, mut to: smooth.os.Out) { to.num(x.win); to.num(x.kind.to_u64()); to.num(x.way.to_u64()); to.yes(x.same); to.text(x.paths); to.text(x.to); to.num(x.back) }
+    fn fetch(mut from: smooth.os.In) -> Job { Job { win: from.num(), kind: from.num().to_u32(), way: from.num().to_u32(), same: from.yes(), paths: from.text(), to: from.text(), back: from.num() } }
+}
+
+/// The folder something is in, or the drive.
+pub fn folder_of(path: str) -> str { let i = path.rfind("\\") ?? return path.clone(); path[0..if i <= 2 { i + 1 } else { i }].clone() }
+
+/// Asks for one thing of a record to be put back. Returns its path when that is going to happen.
+fn put_back(op: u64, id: u64, was: str) -> Option<str> needs { smooth.os.Os, smooth.os.Com, Files } {
+    let it: u64 = 0
+    if Files.item_of(id, smooth.os.guid(smooth.os.ITEM), mut it) < 0 { return .None }
+    defer smooth.os.release(it)
+    let path = path_of(it)
+    if path.is_empty() || smooth.os.Os.attributes(smooth.os.wide(path)) == 0xFFFFFFFF { return .None }
+    let name = smooth.os.wide(smooth.disk.last_part(was))
+    defer smooth.os.keep(name)
+    let hr: i32 = -1
+    if was.is_empty() { hr = smooth.os.com2(op, 18, it, 0) }
+    else if smooth.system.same(folder_of(was), folder_of(path)) { hr = smooth.os.com3(op, 12, it, smooth.os.at_wide(mut name), 0) }
+    else {
+        let to = smooth.os.item(folder_of(was))
+        if to != 0 { hr = smooth.os.com4(op, 14, it, to, smooth.os.at_wide(mut name), 0); smooth.os.release(to) }
+    }
+    if hr < 0 { .None } else { .Some(path) }
+}
+
+/// Asks for something in the bin to go back to where it was. The folder it was in is made again when it is gone.
+fn restore(op: u64, it: u64, path: str) -> i32 needs { smooth.os.Os, smooth.os.Com, Files } {
+    let was = smooth.bin.was_at(path)
+    if was.is_empty() { return -1 }
+    let dir = folder_of(was)
+    let _ = Files.folders_make(0, smooth.os.wide(dir), 0)
+    let to = smooth.os.item(dir)
+    if to == 0 { return -1 }
+    let name = smooth.os.wide(smooth.disk.last_part(was))
+    let hr = smooth.os.com4(op, 14, it, to, smooth.os.at_wide(mut name), 0)
+    smooth.os.keep(name)
+    smooth.os.release(to)
+    hr
+}
+
+/// The flags of Windows for an operation.
+fn flags(j: Job) -> u32 {
+    // For good, and only what was asked about in the window before.
+    if j.back == 0 && j.kind == ERASE { return 0x10 }
+    // With undoing in Explorer too, and without a question before a folder is made.
+    let f: u32 = 0x40 | 0x20000000 | 0x200
+    if j.same { f |= 8 }
+    // Into the Recycle Bin without a question, but with one where a drive has no bin and the file would be gone.
+    if j.kind == TRASH || j.back != 0 { f |= 0x80000 | 0x10 | 0x4000 }
+    f
+}
+
+@c_fn("smooth_files_work")
+pub fn worker(job: u64) -> u32 { provide { smooth.os.Os, Files, std.Unsafe } { provide { smooth.os.Com } { work(smooth.os.taken<Job>(job)) } }; 0 }
+
+fn work(j: Job) needs { smooth.os.Os, smooth.os.Com, Files } {
+    begins(j.kind)
+    let _ = smooth.os.Os.com_begin(0, 2 | 4)
+    let bin = j.back == 0 && (j.kind == RESTORE || j.kind == ERASE)
+    let made = Record { all: [] }
+    let lost = true
+    let op: u64 = 0
+    if smooth.os.Os.com_make(smooth.os.guid("3ad05575-8857-4850-9277-11b85bdb8e09"), 0, 23, smooth.os.guid("947aab5f-0a5c-4c13-b4d6-4bf7836fc9f8"), mut op) >= 0 {
+        lost = false
+        let _ = smooth.os.com1(op, 5, flags(j).to_u64())
+        let _ = smooth.os.com1(op, 9, j.win)
+        // The bar has no place for that, so there Windows shows its own.
+        if !Files.is_bar() { let m = meter(); if m != 0 { let _ = smooth.os.com1(op, 7, m) } }
+        let asked: Vec<u64> = []
+        if j.back != 0 {
+            // The last one that was changed goes first.
+            let r = smooth.os.taken<Record>(j.back)
+            for i in 0..r.all.len() { let m = r.all[r.all.len() - 1 - i]; if put_back(op, m.0, m.1) is .Some { value: p } { asked.push(mark(p)) } else { lost = true } }
+            forget(r)
+        } else { ask_for(op, j, mut asked) }
+        if !asked.is_empty() { let more = perform(op, asked, mut made); if more { lost = true } }
+        smooth.os.release(op)
+    } else if j.back != 0 { forget(smooth.os.taken<Record>(j.back)) }
+    if bin {
+        for p in std.text.lines(j.paths) { smooth.bin.forget_one(p) }
+        // Lets the bin on the desktop look full or empty.
+        let show = smooth.os.function("shell32.dll", "SHUpdateRecycleBinIcon")
+        if show != 0 { let _ = smooth.os.Com.call0(show, 0) }
+    }
+    if j.back != 0 { smooth.os.with<Past, ()>(smooth.os.UNDO, no_past, { mut p => { p.partly = lost } }) }
+    remember(j.kind, made, j.way)
+    ends()
+    smooth.os.Os.com_end()
+    Files.job_done(j.win)
+}
+
+/// Asks for what the job says with each path that is there.
+fn ask_for(op: u64, j: Job, mut asked: Vec<u64>) needs { smooth.os.Os, smooth.os.Com, Files } {
+    let to: u64 = 0
+    if j.kind == COPY || j.kind == MOVE { to = smooth.os.item(j.to); if to == 0 { return } }
+    let names = if j.kind == RENAME { std.text.lines(j.to) } else { [] }
+    let n: u64 = 0
+    for p in std.text.lines(j.paths) {
+        let i = n
+        n += 1
+        if j.kind == RENAME && i >= names.len() { break }
+        // Nothing but what lies in the bin is put back or deleted for good.
+        if p.is_empty() || ((j.kind == RESTORE || j.kind == ERASE) && !smooth.bin.holds(p)) { continue }
+        let it = smooth.os.item(p)
+        if it == 0 { continue }
+        let hr: i32 = -1
+        if j.kind == COPY { hr = smooth.os.com4(op, 16, it, to, 0, 0) }
+        else if j.kind == MOVE { hr = smooth.os.com4(op, 14, it, to, 0, 0) }
+        else if j.kind == TRASH || j.kind == ERASE { hr = smooth.os.com2(op, 18, it, 0) }
+        else if j.kind == RESTORE { hr = restore(op, it, p) }
+        else if j.kind == RENAME { let name = smooth.os.wide(names[i]); hr = smooth.os.com3(op, 12, it, smooth.os.at_wide(mut name), 0); smooth.os.keep(name) }
+        if hr >= 0 { asked.push(mark(path_of(it))) }
+        smooth.os.release(it)
+    }
+    smooth.os.release(to)
+}
+
+/// Lets Windows do it, and puts into `made` what can be undone. Returns whether something did not work out.
+fn perform(op: u64, asked: Vec<u64>, mut made: Record) -> bool needs { smooth.os.Os, smooth.os.Com, Files } {
+    let me = sink()
+    let n = asked.len()
+    let all = smooth.os.Os.local(0, n * 8)
+    if me == 0 || all == 0 { return true }
+    let sorted = asked.clone()
+    sorted.sort_u64()
+    let b = Vec.filled<u8>(n * 8, 0u8)
+    for i in 0..n { b.put_u64_le(i * 8, sorted[i]) }
+    let _ = smooth.os.Os.copy_out(all, b, n * 8)
+    smooth.os.put_number(me + ASKED, all)
+    smooth.os.put_number(me + COUNT, n)
+    let cookie = Vec.filled<u8>(8, 0u8)
+    let hears = smooth.os.com2(op, 3, me, smooth.os.at(mut cookie)) >= 0
+    let end: u64 = if Files.is_bar() { smooth.os.Os.event(0, 1, 0, .None) } else { 0 }
+    let t: u64 = if end != 0 { smooth.os.Os.thread(0, 0, Files.forwarder(), end, 0, 0) } else { 0 }
+    let _ = smooth.os.com0(op, 21)
+    if t != 0 { let _ = smooth.os.Os.event_set(end); let _ = smooth.os.Os.wait(t, smooth.os.FOREVER); let _ = smooth.os.Os.close(t) }
+    if end != 0 { let _ = smooth.os.Os.close(end) }
+    if hears { let _ = smooth.os.com1(op, 4, std.bytes.load_u32_le(cookie, 0).to_u64()) }
+    let at = smooth.os.number_at(me + DONE)
+    while at != 0 { let d = smooth.os.taken<Done>(at); at = d.next; made.all.push((d.id, d.was)) }
+    made.all.reverse()
+    let lost = smooth.os.number_at(me + LOST) != 0
+    clear_there(me)
+    let _ = smooth.os.Os.local_free(all)
+    let _ = smooth.os.Os.local_free(me)
+    lost
+}
+
+/// The bar never has the keyboard, so the windows with which Windows shows the progress and asks what to do would stay behind
+/// all others. This brings each of them to the front once, unless another window was opened in the meantime.
+@c_fn("smooth_files_forward")
+pub fn forwarder(end: u64) -> u32 { provide { smooth.os.Os, Files } { forward(end) }; 0 }
+fn forward(end: u64) needs { smooth.os.Os, Files } {
+    let from = smooth.os.Os.front()
+    let seen: Vec<u64> = []
+    let tries: u32 = 0
+    let kind = smooth.os.wide("OperationStatusWindow")
+    while smooth.os.Os.wait(end, 60) == 258 {
+        let h = smooth.os.Os.window_find(0, 0, kind, 0)
+        while h != 0 {
+            if smooth.os.pid_of(h) == smooth.os.Os.pid() && smooth.os.Os.is_shown(h) != 0 && !seen.contains(h) {
+                let front = smooth.os.Os.front()
+                if front == h { seen.push(h); tries = 0 } else if (front == 0 || front == from || Files.is_ours(front)) && tries < 20 { tries += 1; Files.bring(h) }
+            }
+            h = smooth.os.Os.window_find(0, h, kind, 0)
+        }
+    }
+}
+
+// ---- Asking for an operation ----
+
+fn begin(move job: Job) -> u32 needs { smooth.os.Os, Files, smooth.find.Finder } {
+    smooth.find.stop()
+    starts()
+    job.win = Files.job()
+    if smooth.os.start(Files.worker(), smooth.os.hand<Job>(job)) { return 1 }
+    now({ mut n => { n.running = n.running.saturating_sub(1) } })
+    Files.job_done(job.win)
+    0
+}
+/// Copies or moves files, one path per line, into a folder.
+pub fn take(paths: str, to: str, move_it: bool, same: bool) -> u32 needs { smooth.os.Os, Files, smooth.find.Finder } { begin(Job { kind: if to == BIN { TRASH } else if move_it { MOVE } else { COPY }, same: same, paths: paths.clone(), to: to.clone() }) }
+/// For `native/drop.c`: files that were dropped on a folder.
+@export("files_take")
+pub fn dropped(paths: u64, to: u64, move_it: bool, same: bool) needs { smooth.os.Os, Files, smooth.find.Finder } { let _ = take(smooth.os.text_at(paths), smooth.os.text_at(to), move_it, same) }
+/// Moves the files, one path per line, to the Recycle Bin.
+@export("sb_trash")
+pub fn trash(paths: [u8]) -> u32 needs { smooth.os.Os, Files, smooth.find.Finder } { begin(Job { kind: TRASH, paths: std.text.from_utf8_lossy(paths) }) }
+/// Puts things in the Recycle Bin back to where they were (0), or deletes them for good (1). Each path is one in the bin.
+@export("sb_bin_do")
+pub fn bin_do(what: u32, paths: [u8]) -> u32 needs { smooth.os.Os, Files, smooth.find.Finder } { begin(Job { kind: if what != 0 { ERASE } else { RESTORE }, paths: std.text.from_utf8_lossy(paths) }) }
+/// Renames files, a line with the path and one with the new name for each, as one operation. Those that make room for others come first.
+@export("sb_rename")
+pub fn rename(paths: [u8], names: [u8]) -> u32 needs { smooth.os.Os, Files, smooth.find.Finder } { begin(Job { kind: RENAME, paths: std.text.from_utf8_lossy(paths), to: std.text.from_utf8_lossy(names) }) }
+
+/// Makes a new folder (0) or an empty text file (1) with a name that is still free, and writes that name.
+@export("sb_create")
+pub fn create(dir: [u8], text: u32, mut out: [u8]) -> u64 needs { smooth.os.Os, Files } {
+    if dir.len == 0 { return 0 }
+    let d = std.text.from_utf8_lossy(dir)
+    let what = smooth.os.said(if text != 0 { "New text document" } else { "New folder" })
+    let end = if text != 0 { ".txt" } else { "" }
+    for i in 1..1000 {
+        let name = if i == 1 { "${what}${end}" } else { "${what} (${i})${end}" }
+        let path = smooth.disk.join(d, name)
+        let p = smooth.os.wide(path)
+        let ok = if text != 0 { let f = smooth.os.Os.file(p, 0x40000000, 0, 0, 1, 0x80, 0); let made = f != smooth.os.NONE; if made { let _ = smooth.os.Os.close(f) }; made } else { smooth.os.Os.folder_make(p, 0) != 0 }
+        if ok {
+            // Explorer would find out by itself, but sometimes only seconds later.
+            Files.told(if text != 0 { 2 } else { 8 }, 0x3005, p, 0)
+            remember_made([path])
+            return smooth.system.give(name, mut out)
+        }
+        let e = smooth.os.Os.error()
+        if e != 183 && e != 80 { return 0 }
+    }
+    0
+}

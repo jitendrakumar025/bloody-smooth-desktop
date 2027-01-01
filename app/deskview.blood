@@ -1,0 +1,356 @@
+/// What the desktop shows: which files are under the pointer, how large the icons are and how they are sorted. All of it is
+/// asked from Explorer, which can take a moment, so only threads of their own come here, never the bar or the mouse.
+namespace smooth.deskview
+
+extern service Desk {
+    /// The window that was clicked, and where, as `native/desk.c` has it: two numbers of four bytes in one.
+    fn under() -> u64 = "desk_under";
+    fn place() -> u64 = "desk_at";
+    fn text_free(p: u64) = "SysFreeString";
+    fn to_window(h: u64, @ptr mut at: [u8]) -> i32 = "ScreenToClient";
+    fn parse(@ptr name: [u16], context: u64, mut id: u64, want: u32, have: u64) -> i32 = "SHParseDisplayName";
+    fn bind(from: u64, id: u64, context: u64, @ptr kind: [u8], mut out: u64) -> i32 = "SHBindToObject";
+    fn desktop(mut out: u64) -> i32 = "SHGetDesktopFolder";
+    @c_symbol("smooth_desk_change")
+    fn changer() -> std.ffi.CFn<fn(u64) -> u32>;
+}
+
+/// How the icons lie.
+const ARRANGE: i32 = 1
+const SNAP: i32 = 2
+const HIDDEN: i32 = 4
+
+/// What the last click found. Files: "d" or "f", a tab and the path, one in each line.
+struct Seen { all: [i32; 6] = [0, 0, 0, 0, 0, 0], files: str = "" }
+fn nothing() -> Seen { Seen {} }
+impl smooth.os.Kept for Seen {
+    fn store(x: Seen, mut to: smooth.os.Out) { for i in 0..6 { to.num(x.all[i].to_u64()) }; to.text(x.files) }
+    fn fetch(mut from: smooth.os.In) -> Seen {
+        Seen { all: [from.num().to_i32(), from.num().to_i32(), from.num().to_i32(), from.num().to_i32(), from.num().to_i32(), from.num().to_i32()], files: from.text() }
+    }
+}
+
+// ---- Its view ----
+
+/// A value as Explorer takes it: a kind (3 for a number) and what it is.
+fn value(kind: u8, n: u64) -> Vec<u8> { let b = Vec.filled<u8>(24, 0u8); b[0] = kind; b.put_u64_le(8, n); b }
+
+/// The view of the desktop, or 0. In a test it is the one of the folder window that stands for the desktop.
+fn view() -> u64 needs { smooth.os.Os, smooth.os.Com, Desk } {
+    let all: u64 = 0
+    if smooth.os.Os.com_make(smooth.os.guid("9ba05972-f6a8-11cf-a442-00a0c90a8f39"), 0, 23, smooth.os.guid("85cb6900-4d95-11cf-960c-0080c7f4ee85"), mut all) < 0 { return 0 }
+    let d: u64 = 0
+    if smooth.os.env("BLOODY_SMOOTH_TEST_DESK").is_empty() {
+        let where_ = value(3, 0)
+        let none = value(0, 0)
+        let h = Vec.filled<u8>(8, 0u8)
+        let slot = Vec.filled<u8>(8, 0u8)
+        if smooth.os.com6(all, 15, smooth.os.at(mut where_), smooth.os.at(mut none), 8, smooth.os.at(mut h), 1, smooth.os.at(mut slot)) == 0 { d = std.bytes.load_u64_le(slot, 0) }
+        smooth.os.keep(where_)
+        smooth.os.keep(none)
+        smooth.os.keep(h)
+    } else {
+        let n = Vec.filled<u8>(8, 0u8)
+        let _ = smooth.os.com1(all, 7, smooth.os.at(mut n))
+        for i in 0..std.bytes.load_u32_le(n, 0) {
+            let at = value(3, i.to_u64())
+            let one = smooth.picture.made(all, 8, [smooth.os.at(mut at)])
+            smooth.os.keep(at)
+            if one == 0 { continue }
+            let b = smooth.os.face(one, "d30c1661-cdaf-11d0-8a3e-00c04fc9e26e")
+            let h = smooth.picture.made(b, 37, [])
+            smooth.os.release(b)
+            if h & 0xFFFFFFFF == Desk.under() & 0xFFFFFFFF { d = one; break }
+            smooth.os.release(one)
+        }
+    }
+    smooth.os.release(all)
+    if d == 0 { return 0 }
+    let p = smooth.os.face(d, "6d5140c1-7436-11ce-8034-00aa006009fa")
+    smooth.os.release(d)
+    let which = smooth.os.guid("4c96be40-915c-11cf-99d3-00aa004ae837")
+    let kind = smooth.os.guid("000214e2-0000-0000-c000-000000000046")
+    let b = smooth.picture.made(p, 3, [smooth.os.at(mut which), smooth.os.at(mut kind)])
+    smooth.os.keep(which)
+    smooth.os.keep(kind)
+    smooth.os.release(p)
+    let s = smooth.picture.made(b, 15, [])
+    smooth.os.release(b)
+    let v: u64 = if s == 0 { 0 } else { smooth.os.face(s, "1af3a467-214f-4298-908e-06b03e0b39f9") }
+    smooth.os.release(s)
+    v
+}
+/// The same as Explorer's older kind, which knows more of windows.
+fn plain_view(v: u64) -> u64 needs { smooth.os.Os, smooth.os.Com } { smooth.os.face(v, "000214e3-0000-0000-c000-000000000046") }
+/// One of the numbers that it writes to a place.
+fn number(it: u64, n: u64) -> u32 needs { smooth.os.Os, smooth.os.Com } { let b = Vec.filled<u8>(8, 0u8); if smooth.os.com1(it, n, smooth.os.at(mut b)) < 0 { 0 } else { std.bytes.load_u32_le(b, 0) } }
+
+// ---- What is there ----
+
+/// Name, size, type and date, as Explorer numbers them.
+const COLUMNS: [u32; 4] = [10, 12, 4, 14]
+fn column(which: u32, down: bool) -> Vec<u8> {
+    let b = smooth.os.guid("b725f130-47ef-101a-a5f1-02608c9eebac")
+    for n in [which, if down { 0xFFFFFFFF } else { 1 }] { for i in 0u32..4 { b.push((n >> i * 8 & 255).to_u8()) } }
+    b
+}
+/// The column that the icons are sorted by, from 1 on, and whether from its end.
+fn sorted(v: u64) -> (u32, bool) needs { smooth.os.Os, smooth.os.Com } {
+    let b = Vec.filled<u8>(24, 0u8)
+    if smooth.os.com2(v, 28, smooth.os.at(mut b), 1) < 0 { return (0, false) }
+    for i in 0u32..4 { let c = column(COLUMNS[i.to_u64()], false); if b.view_of()[0..20] == c.view_of()[0..20] { return (i + 1, std.bytes.load_u32_le(b, 20) == 0xFFFFFFFF) } }
+    (0, false)
+}
+
+/// The folders whose files the desktop shows.
+fn own_folders() -> Vec<str> needs { smooth.os.Os } {
+    let own = smooth.os.env("BLOODY_SMOOTH_TEST_DESK_DIR")
+    if !own.is_empty() { return [own] }
+    [smooth.os.known("b4bfcc3a-db2c-424c-b029-7fe99a87c641"), smooth.os.known("c4aa340d-f20f-4863-afef-f87ef2e6ba25")]
+}
+/// Whether a file lies in one of them. Icons like that of the user's folder have a path too, but one of a folder that
+/// nobody means to rename or delete from here.
+fn lies_in(path: str, folders: Vec<str>) -> bool {
+    let i = path.rfind("\\") ?? return false
+    for f in folders { if !f.is_empty() && smooth.system.same(path[0..i].clone(), f) { return true } }
+    false
+}
+
+/// The picked files, when all of them lie on the desktop and the one that was clicked is among them, and how many.
+fn picked(v: u64, clicked: str, folders: Vec<str>) -> (str, u32) needs { smooth.os.Os, smooth.os.Com } {
+    let none = ("", 0u32)
+    let slot = Vec.filled<u8>(8, 0u8)
+    if smooth.os.com2(v, 32, 0, smooth.os.at(mut slot)) != 0 { return none }
+    let all = std.bytes.load_u64_le(slot, 0)
+    if all == 0 { return none }
+    let n = number(all, 7)
+    let good = n > 0 && n <= 1000
+    let among = false
+    let out = ""
+    for i in 0..n {
+        if !good { break }
+        let it = smooth.picture.made(all, 8, [i.to_u64()])
+        let path = if it == 0 { "" } else { smooth.os.name_in(it, 0x80058000) }
+        good = lies_in(path, folders)
+        if good {
+            if smooth.os.name_in(it, 0) == clicked { among = true }
+            let a = smooth.os.Os.attributes(smooth.os.wide(path))
+            if !out.is_empty() { out.push("\n") }
+            out.push("${if a != 0xFFFFFFFF && a & smooth.disk.FOLDER != 0 { "d" } else { "f" }}\t${path}")
+        }
+        smooth.os.release(it)
+    }
+    smooth.os.release(all)
+    if good && among { (out, n) } else { none }
+}
+
+/// What a thing at the pointer is, as screen readers are told: 34 for a file in a list. -1 when that cannot be known.
+fn role(a: u64, mut child: Vec<u8>) -> i64 needs { smooth.os.Os, smooth.os.Com } { told(a, 13, mut child) }
+/// A number that it tells of itself or of a child.
+fn told(a: u64, n: u64, mut child: Vec<u8>) -> i64 needs { smooth.os.Os, smooth.os.Com } {
+    let r = Vec.filled<u8>(24, 0u8)
+    if smooth.os.com2(a, n, smooth.os.at(mut child), smooth.os.at(mut r)) < 0 || std.bytes.load_u16_le(r, 0) != 3 { -1 } else { std.bytes.load_u32_le(r, 8).to_i64() }
+}
+
+/// For `native/desk.c`, what is at the place of the click: 0 for nothing but the desktop, 1 for files the menu is for, 2 for
+/// anything else, which is left to Windows. A file that was not picked is picked, as with a click on it.
+@export("desk_find")
+pub fn find() -> i32 { provide { smooth.os.Os, Desk, std.Unsafe } { provide { smooth.os.Com } { look() } } }
+fn look() -> i32 needs { smooth.os.Os, smooth.os.Com, Desk } {
+    let from_point = smooth.os.function("oleacc.dll", "AccessibleObjectFromPoint")
+    let slot = Vec.filled<u8>(8, 0u8)
+    let child = Vec.filled<u8>(24, 0u8)
+    let a: u64 = 0
+    if from_point != 0 && smooth.os.Com.call3(from_point, Desk.place(), smooth.os.at(mut slot), smooth.os.at(mut child), 0) >= 0 { a = std.bytes.load_u64_le(slot, 0) }
+    let what: i32 = 2
+    if a != 0 {
+        let r = role(a, mut child)
+        // The picture and the name of a file can be parts of their own.
+        if r >= 0 && r != 34 && std.bytes.load_u16_le(child, 0) == 3 && std.bytes.load_u32_le(child, 8) == 0 {
+            let up = a
+            for _ in 0..2 {
+                let d = smooth.picture.made(up, 7, [])
+                if up != a { smooth.os.release(up) }
+                up = 0
+                if d == 0 { break }
+                up = smooth.os.face(d, "618736e0-3c3d-11cf-810c-00aa00389b71")
+                smooth.os.release(d)
+                if up == 0 { break }
+                if role(up, mut child) == 34 { smooth.os.release(a); a = up; r = 34; break }
+            }
+            if up != a { smooth.os.release(up) }
+        }
+        if r >= 0 { what = if r == 34 { 1 } else { 0 } }
+    }
+    let v: u64 = if what == 2 { 0 } else { view() }
+    let files = ""
+    let count: u32 = 0
+    if what == 1 {
+        let name: u64 = if v == 0 { 0 } else { smooth.picture.made(a, 10, [smooth.os.at(mut child)]) }
+        let clicked = smooth.os.text_at(name)
+        let ok = name != 0
+        if ok {
+            let state = told(a, 14, mut child)
+            if state < 0 || state & 2 == 0 { ok = smooth.os.com2(a, 21, 1 | 2, smooth.os.at(mut child)) >= 0 }
+        }
+        let folders = own_folders()
+        for _ in 0..12 {
+            if !ok || !files.is_empty() { break }
+            let (f, n) = picked(v, clicked, folders)
+            files = f
+            count = n
+            if files.is_empty() { smooth.os.Os.sleep(15) }
+        }
+        if name != 0 { Desk.text_free(name) }
+        if files.is_empty() { what = 2 }
+    } else if what == 0 && v != 0 { let _ = smooth.os.com2(v, 15, 0xFFFFFFFF, 4) }
+    smooth.os.keep(child)
+    smooth.os.release(a)
+    let all: [i32; 6] = [if v != 0 { 1 } else { 0 }, 0, 0, 0, 0, count.to_i32()]
+    if v != 0 && what != 2 {
+        let b = Vec.filled<u8>(8, 0u8)
+        let at = smooth.os.at(mut b)
+        let _ = smooth.os.com2(v, 36, at, at + 4)
+        let f = number(v, 25)
+        let (by, down) = sorted(v)
+        all[1] = std.bytes.load_u32_le(b, 4).to_i32()
+        all[2] = (if f & 1 != 0 { ARRANGE } else { 0 }) | (if f & 4 != 0 { SNAP } else { 0 }) | (if f & 0x1000 != 0 { HIDDEN } else { 0 })
+        all[3] = by.to_i32()
+        all[4] = if down { 1 } else { 0 }
+    }
+    smooth.os.release(v)
+    smooth.os.with<Seen, ()>(smooth.os.DESK_VIEW, nothing, { mut s => { s.all = all; s.files = files.clone() } })
+    what
+}
+
+/// What the last click found: whether the view is known, the size of the icons, 1 for arranged by themselves, 2 for a grid
+/// and 4 for no icons, the column they are sorted by from 1, whether from the end, and how many files are picked.
+@export("sb_desk_about")
+pub fn about(mut out: [i32]) needs { smooth.os.Os } {
+    let all = smooth.os.with<Seen, [i32; 6]>(smooth.os.DESK_VIEW, nothing, { mut s => s.all })
+    for i in 0..std.num.min(out.len, 6) { out[i] = all[i] }
+}
+@export("sb_desk_files")
+pub fn files(mut out: [u8]) -> u64 needs { smooth.os.Os } {
+    let s = smooth.os.with<Seen, str>(smooth.os.DESK_VIEW, nothing, { mut s => s.files.clone() })
+    if s.len() > out.len { 0 } else { smooth.system.give(s, mut out) }
+}
+
+// ---- Changing it ----
+
+const ICONS: u32 = 1
+const FLAG: u32 = 2
+const SORT: u32 = 3
+const REFRESH: u32 = 4
+const RENAME: u32 = 5
+const NAME_NEW: u32 = 6
+
+struct Wish { what: u32, value: i32, name: str }
+impl smooth.os.Kept for Wish {
+    fn store(x: Wish, mut to: smooth.os.Out) { to.num(x.what.to_u64()); to.num(x.value.to_u64()); to.text(x.name) }
+    fn fetch(mut from: smooth.os.In) -> Wish { Wish { what: from.num().to_u32(), value: from.num().to_i32(), name: from.text() } }
+}
+
+/// The child of the desktop's folder with a name, as Explorer names it. To be freed.
+fn child_of(name: str) -> u64 needs { smooth.os.Os, smooth.os.Com, Desk } {
+    let f: u64 = 0
+    let own = smooth.os.env("BLOODY_SMOOTH_TEST_DESK_DIR")
+    if own.is_empty() { let _ = Desk.desktop(mut f) } else {
+        let dir: u64 = 0
+        if Desk.parse(smooth.os.wide(own), 0, mut dir, 0, 0) >= 0 { let _ = Desk.bind(0, dir, 0, smooth.os.guid("000214e6-0000-0000-c000-000000000046"), mut f) }
+        smooth.os.Os.task_free(dir)
+    }
+    if f == 0 { return 0 }
+    let u = smooth.os.wide(name)
+    let slot = Vec.filled<u8>(8, 0u8)
+    let hr = smooth.os.com6(f, 3, 0, 0, smooth.os.at_wide(mut u), 0, smooth.os.at(mut slot), 0)
+    smooth.os.keep(u)
+    smooth.os.release(f)
+    if hr < 0 { 0 } else { std.bytes.load_u64_le(slot, 0) }
+}
+/// Whether the view has an item with a name. New ones are at the end.
+fn is_there(v: u64, name: str) -> bool needs { smooth.os.Os, smooth.os.Com } {
+    let b = Vec.filled<u8>(8, 0u8)
+    let _ = smooth.os.com2(v, 7, 2, smooth.os.at(mut b))
+    let n = std.bytes.load_u32_le(b, 0).to_u64()
+    for i in 0..n {
+        let kind = smooth.os.guid(smooth.os.ITEM)
+        let one = smooth.picture.made(v, 29, [n - 1 - i, smooth.os.at(mut kind)])
+        smooth.os.keep(kind)
+        let good = one != 0 && smooth.system.same(smooth.os.name_in(one, 0x80018001), name)
+        smooth.os.release(one)
+        if good { return true }
+    }
+    false
+}
+/// Puts what was just made where the click was and lets a name be typed. Explorer hears of new files a little later.
+fn name_new(v: u64, name: str) needs { smooth.os.Os, smooth.os.Com, Desk } {
+    let id = child_of(name)
+    if id == 0 { return }
+    let p = Vec.filled<u8>(8, 0u8)
+    p.put_u64_le(0, Desk.place())
+    let s = plain_view(v)
+    let h = smooth.picture.made(s, 3, [])
+    smooth.os.release(s)
+    if h != 0 { let _ = Desk.to_window(h, mut p.slice_mut(0, 8)) }
+    let step = Vec.filled<u8>(8, 0u8)
+    let _ = smooth.os.com1(v, 12, smooth.os.at(mut step))
+    // Its picture is under the pointer then.
+    let x = std.bytes.load_u32_le(p, 0).to_i32() - std.bytes.load_u32_le(step, 0).to_i32() / 2
+    let y = std.bytes.load_u32_le(p, 4).to_i32() - std.bytes.load_u32_le(step, 4).to_i32() / 3
+    p.put_u32_le(0, std.num.max(x, 0).to_u32())
+    p.put_u32_le(4, std.num.max(y, 0).to_u32())
+    let one = Vec.filled<u8>(8, 0u8)
+    one.put_u64_le(0, id)
+    for _ in 0..40 {
+        if is_there(v, name) {
+            if h != 0 { let _ = smooth.os.com4(v, 16, 1, smooth.os.at(mut one), smooth.os.at(mut p), 0x80) }
+            // Picked alone, with the keyboard, in sight, and its name open.
+            let _ = smooth.os.com4(v, 16, 1, smooth.os.at(mut one), 0, 1 | 4 | 16 | 8 | 3)
+            break
+        }
+        smooth.os.Os.sleep(50)
+    }
+    smooth.os.keep(one)
+    smooth.os.keep(p)
+    smooth.os.Os.task_free(id)
+}
+
+@c_fn("smooth_desk_change")
+pub fn changer(wish: u64) -> u32 {
+    provide { smooth.os.Os, Desk, std.Unsafe } { provide { smooth.os.Com } {
+        let w = smooth.os.taken<Wish>(wish)
+        let _ = smooth.os.Os.com_begin(0, 2)
+        let v = view()
+        if v != 0 { change(v, w); smooth.os.release(v) }
+        smooth.os.Os.com_end()
+    } }
+    0
+}
+fn change(v: u64, w: Wish) needs { smooth.os.Os, smooth.os.Com, Desk } {
+    if w.what == ICONS { let _ = smooth.os.com2(v, 35, 1, w.value.to_u64()) } else if w.what == FLAG {
+        let bit: u32 = if w.value == ARRANGE { 1 } else if w.value == SNAP { 4 } else { 0x1000 }
+        let _ = smooth.os.com2(v, 24, bit.to_u64(), (number(v, 25) ^ bit & bit).to_u64())
+    } else if w.what == SORT && w.value >= 1 && w.value <= 4 {
+        let (was, down) = sorted(v)
+        // Large and new ones come first. The same column again turns the order around.
+        let turned = if was.to_i32() == w.value { !down } else { w.value == 2 || w.value == 4 }
+        let c = column(COLUMNS[w.value.to_u64() - 1], turned)
+        let _ = smooth.os.com2(v, 27, smooth.os.at(mut c), 1)
+        smooth.os.keep(c)
+    } else if w.what == REFRESH { let s = plain_view(v); if s != 0 { let _ = smooth.os.com0(s, 8) }; smooth.os.release(s) } else if w.what == RENAME { let _ = smooth.os.com0(v, 41) }
+    // Without icons there is nothing to see of a field for the name, and keys would go into it.
+    else if w.what == NAME_NEW && number(v, 25) & 0x1000 == 0 { name_new(v, w.name) }
+}
+
+/// The size of the icons (1), turning a flag around (2), a column to sort by (3), reading all again (4), a new name for what
+/// is picked (5), or for what was just made and has this name (6).
+@export("sb_desk_do")
+pub fn start(what: u32, value: i32, name: [u8]) needs { smooth.os.Os, Desk } {
+    let _ = smooth.os.start(Desk.changer(), smooth.os.hand<Wish>(Wish { what: what, value: value, name: std.text.from_utf8_lossy(name) }))
+}
+
+test "what lies on the desktop, and its columns" {
+    assert lies_in("C:\\Users\\a\\Desktop\\x.txt", ["", "c:\\users\\A\\desktop"]) && !lies_in("C:\\Users\\a", ["C:\\Users\\a\\Desktop"]) && !lies_in("x", [""])
+    assert column(10, true).len() == 24 && std.bytes.load_u32_le(column(14, true), 16) == 14 && std.bytes.load_u32_le(column(14, true), 20) == 0xFFFFFFFF && std.bytes.load_u32_le(column(12, false), 20) == 1
+}

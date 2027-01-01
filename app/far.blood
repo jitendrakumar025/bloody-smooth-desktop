@@ -1,0 +1,491 @@
+/// What a folder window asks of Windows that can take long: computers in the network and what they share, folders on them,
+/// starting something as administrator, and the details of one file. Each of these waits on a thread of its own, so a
+/// computer that does not answer, or a question that is open, never holds up the window.
+namespace smooth.far
+
+extern service Far {
+    fn watching(@ptr dir: [u16], deeper: i32, what: u32) -> u64 = "FindFirstChangeNotificationW";
+    fn unwatch(h: u64) -> i32 = "FindCloseChangeNotification";
+    /// From now on the window is told of what this handle tells of.
+    fn watch(h: u64) = "layer_watch";
+    fn folder_item(@ptr id: [u8], flags: u32, token: u64, @ptr kind: [u8], mut out: u64) -> i32 = "SHGetKnownFolderItem";
+    fn sign_in(h: u64, @ptr what: [u8], password: u64, user: u64, how: u32) -> u32 = "WNetAddConnection3W";
+    fn shares(@ptr server: [u16], level: u32, mut out: u64, most: u32, mut n: u32, mut of: u32, mut on: u32) -> u32 = "NetShareEnum";
+    fn shares_free(p: u64) -> u32 = "NetApiBufferFree";
+    fn leads_to(@ptr drive: [u16], @ptr mut out: [u16], mut n: u32) -> u32 = "WNetGetConnectionW";
+    fn map(h: u64, kind: u32) -> u32 = "WNetConnectionDialog";
+    fn free(@ptr root: [u16], mut left: u64, mut size: u64, all: u64) -> i32 = "GetDiskFreeSpaceExW";
+    fn errors(how: u32, mut was: u32) -> i32 = "SetThreadErrorMode";
+    fn store(@ptr path: [u16], context: u64, flags: u32, @ptr id: [u8], mut out: u64) -> i32 = "SHGetPropertyStoreFromParsingName";
+    fn value_done(@ptr mut v: [u8]) -> i32 = "PropVariantClear";
+    @c_symbol("smooth_far_visit")
+    fn visitor() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("smooth_far_measure")
+    fn measurer() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("smooth_far_map")
+    fn mapper() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("smooth_admin")
+    fn starter() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("smooth_detail")
+    fn detailer() -> std.ffi.CFn<fn(u64) -> u32>;
+}
+
+/// `WM_APP` + 13: there is news.
+pub const NEWS: u32 = 0x800D
+fn call_window() needs { smooth.os.Os } { let _ = smooth.os.Os.post(smooth.os.Os.window(), NEWS, 0, 0) }
+
+const FINE: u32 = 0
+const SILENT: u32 = 1
+const DENIED: u32 = 2
+const GIVEN_UP: u32 = 3
+
+/// What calls and threads share here.
+struct State {
+    turn: u32 = 0, busy: bool = false, news: bool = false, said: u32 = 0
+    /// Tells of changes in the folder that was opened last.
+    watched: u64 = 0
+    /// Whether the drives should be read again, and whether Windows' window for a new one is open.
+    drives: bool = false, mapping: bool = false
+    /// The file that details are wanted of, and whether a thread is at it.
+    want: str = "", looking: bool = false
+    /// The details of the last one: the time, the size, width and height.
+    about: [u64; 4] = [0, 0, 0, 0], told: bool = false
+}
+fn nothing() -> State { State {} }
+impl smooth.os.Kept for State {
+    fn store(x: State, mut to: smooth.os.Out) {
+        to.num(x.turn.to_u64()); to.yes(x.busy); to.yes(x.news); to.num(x.said.to_u64()); to.num(x.watched); to.yes(x.drives); to.yes(x.mapping); to.text(x.want); to.yes(x.looking)
+        for i in 0..4 { to.num(x.about[i]) }
+        to.yes(x.told)
+    }
+    fn fetch(mut from: smooth.os.In) -> State {
+        State {
+            turn: from.num().to_u32(), busy: from.yes(), news: from.yes(), said: from.num().to_u32(), watched: from.num(), drives: from.yes(), mapping: from.yes(), want: from.text(), looking: from.yes()
+            about: [from.num(), from.num(), from.num(), from.num()], told: from.yes()
+        }
+    }
+}
+fn state<R>(f: (mut State) -> R from { f }) -> R needs { smooth.os.Os } { smooth.os.with<State, R>(smooth.os.FAR, nothing, f) }
+
+/// The list of what is at the place that was asked for. It can be long, so it is kept apart.
+struct List { turn: u32, text: Vec<u8> }
+fn no_list() -> List { List { turn: 0, text: [] } }
+impl smooth.os.Kept for List {
+    fn store(x: List, mut to: smooth.os.Out) { to.num(x.turn.to_u64()); to.bytes(x.text) }
+    fn fetch(mut from: smooth.os.In) -> List { List { turn: from.num().to_u32(), text: from.bytes() } }
+}
+
+// ---- The network ----
+
+struct Visit { turn: u32, sign: bool, path: str }
+impl smooth.os.Kept for Visit {
+    fn store(x: Visit, mut to: smooth.os.Out) { to.num(x.turn.to_u64()); to.yes(x.sign); to.text(x.path) }
+    fn fetch(mut from: smooth.os.In) -> Visit { Visit { turn: from.num().to_u32(), sign: from.yes(), path: from.text() } }
+}
+
+fn letter(b: u8) -> str { std.text.from_utf8_lossy([if b < 128 { b } else { '?' }]) }
+fn is_far_drive(path: str) -> bool needs { smooth.os.Os } { path.len() > 1 && path.byte(1) == ':' && smooth.disk.drive("${letter(path.byte(0))}:\\") == 4 }
+/// Whether a path leads to another computer.
+@export("sb_far")
+pub fn is_far(path: [u8]) -> u32 needs { smooth.os.Os } {
+    if path.len > 2 && path[0] == '\\' && path[1] == '\\' { return if path[2] != '?' && path[2] != '.' { 1 } else { 0 } }
+    if is_far_drive(std.text.from_utf8_lossy(path)) { 1 } else { 0 }
+}
+
+fn is_over(v: Visit) -> bool needs { smooth.os.Os } { let turn = v.turn; state({ mut s => s.turn != turn }) }
+/// Gives the window what is known so far.
+fn tell(v: Visit, text: [u8], said: u32, end: bool) needs { smooth.os.Os } {
+    smooth.os.with<List, ()>(smooth.os.FAR_LIST, no_list, { mut l => { if l.turn == v.turn { l.text = text.to_vec() } } })
+    let mine = state({ mut s => let mine = s.turn == v.turn; if mine { s.said = said; s.busy = !end; s.news = true }; mine })
+    if mine { call_window() }
+}
+
+/// The lines of a list, and the names in it in small letters: the same computer can be known to Windows in more than one way.
+struct Lines { text: std.bytes.Bytes, names: Vec<str> }
+fn add(mut l: Lines, name: str) -> bool {
+    let small = std.text.ascii_lower_str(name)
+    if l.names.contains(small) { return false }
+    l.names.push(small)
+    l.text.push_str("D\t0\t0\t\t${name}\n")
+    true
+}
+
+/// Whether a path, without the two backslashes, is this name or in it, whatever the size of the letters.
+fn within(path: [u8], name: [u8]) -> bool {
+    if path.len < name.len { return false }
+    for i in 0..name.len { if std.text.ascii_lower(path[i]) != std.text.ascii_lower(name[i]) { return false } }
+    path.len == name.len || path[name.len] == '\\'
+}
+
+/// A made-up network for tests, a line for each thing in it: NAME is a computer, NAME! one that wants a name and a password,
+/// NAME? one that does not answer, and NAME\share=C:\folder what a computer shares. Returns how it went, and the real folder.
+fn pretend(path: str, mut l: Lines) -> Option<(u32, str)> needs { smooth.os.Os } {
+    let file = smooth.os.env("BLOODY_SMOOTH_TEST_NET")
+    if file.is_empty() { return .None }
+    let said = SILENT
+    let rest: Vec<u8> = []
+    for i in 2..std.num.max(path.len(), 2) { rest.push(path.byte(i)) }
+    for raw in std.text.lines(std.text.from_utf8_lossy(smooth.disk.all_of(file, 65536) ?? [])) {
+        let row = if raw.starts_with("\u{FEFF}") { raw[3..raw.len()].clone() } else { raw.clone() }
+        if row.is_empty() { continue }
+        let slash = row.find("\\") ?? row.len()
+        let name = row[0..slash].clone()
+        let alone = slash == row.len()
+        let kind: u8 = if alone && (row.ends_with("!") || row.ends_with("?")) { row.byte(row.len() - 1) } else { 0 }
+        if kind != 0 { name = name[0..name.len() - 1].clone() }
+        if path.is_empty() { if alone { let _ = add(mut l, name); said = FINE }; continue }
+        if !within(rest, std.bytes.of_str(name)) { continue }
+        if kind != 0 { if kind == '?' { smooth.os.Os.sleep(3000) }; return .Some((if kind == '?' { SILENT } else { DENIED }, "")) }
+        let eq = row.find("=") ?? row.len()
+        if rest.len() == name.len() { said = FINE; if !alone && eq < row.len() { let _ = add(mut l, row[name.len() + 1..eq].clone()) }; continue }
+        if alone || eq == row.len() { continue }
+        if within(rest, std.bytes.of_str(row[0..eq].clone())) { return .Some((FINE, "${row[eq + 1..row.len()]}${path[2 + eq..path.len()]}")) }
+    }
+    .Some((said, ""))
+}
+
+fn computers(v: Visit, mut l: Lines) -> u32 needs { smooth.os.Os, smooth.os.Com, Far } {
+    let place: u64 = 0
+    if Far.folder_item(smooth.os.guid("d20beec4-5ca8-4905-ae3b-bf251ea09b53"), 0, 0, smooth.os.guid(smooth.os.ITEM), mut place) < 0 { return SILENT }
+    let all = smooth.os.things_in(place)
+    smooth.os.release(place)
+    if all == 0 { return SILENT }
+    // Finding them takes a while, so each one is shown as soon as it is there.
+    while !is_over(v) {
+        let it = smooth.os.next_thing(all)
+        if it == 0 { break }
+        let name = smooth.os.name_in(it, 0x80028000)
+        smooth.os.release(it)
+        if name.len() > 2 && name.starts_with("\\\\") && !name[2..name.len()].contains("\\") && add(mut l, name[2..name.len()].clone()) { tell(v, l.text.view_of(), FINE, false) }
+    }
+    smooth.os.release(all)
+    FINE
+}
+
+fn meaning(e: u32) -> u32 {
+    // A wrong or missing name or password, or one that may not do this.
+    if e == 5 || e == 65 || e == 86 || e == 1244 || e == 1312 || e == 1326 || e == 1327 || e == 1385 || e == 2202 { DENIED } else if e == 1223 { GIVEN_UP } else { SILENT }
+}
+
+/// Windows asks for the name and the password in its own window and keeps them to itself.
+fn sign_in(path: str) -> u32 needs { smooth.os.Os, Far } {
+    let (server, share) = parts(path)
+    let to = smooth.os.wide("\\\\${server}\\${if share.is_empty() { "IPC$$" } else { share }}")
+    defer smooth.os.keep(to)
+    let b = Vec.filled<u8>(48, 0u8)
+    b.put_u64_le(24, smooth.os.at_wide(mut to))
+    let e = Far.sign_in(smooth.os.Os.window(), b, 0, 0, 8 | 4)
+    if e == 0 { FINE } else { meaning(e) }
+}
+/// The computer and the shared folder that a path begins with.
+fn parts(path: str) -> (str, str) {
+    let rest = path[2..path.len()]
+    let i = rest.find("\\") ?? return (rest.clone(), "")
+    let more = rest[i + 1..rest.len()]
+    (rest[0..i].clone(), more[0..more.find("\\") ?? more.len()].clone())
+}
+
+fn shares(path: str, mut l: Lines) -> u32 needs { smooth.os.Os, Far } {
+    let on: u32 = 0
+    loop {
+        let all: u64 = 0
+        let n: u32 = 0
+        let of: u32 = 0
+        let e = Far.shares(smooth.os.wide(path), 1, mut all, 0xFFFFFFFF, mut n, mut of, mut on)
+        if e != 0 && e != 234 { return meaning(e) }
+        for i in 0..n.to_u64() {
+            let name = smooth.os.text_at(smooth.os.number_at(all + i * 24))
+            // Printers and what computers share only for themselves are no folders to open.
+            if smooth.os.half_at(all + i * 24 + 8) == 0 && !name.is_empty() && !name.ends_with("$$") { let _ = add(mut l, name) }
+        }
+        let _ = Far.shares_free(all)
+        if e == 0 { return FINE }
+    }
+}
+
+fn folder(path: str, mut l: Lines) -> u32 needs { smooth.os.Os } {
+    l.text = smooth.disk.list(path)
+    if l.text.is_empty() { meaning(smooth.os.Os.error()) } else { FINE }
+}
+
+@c_fn("smooth_far_visit")
+pub fn visitor(ask: u64) -> u32 {
+    provide { smooth.os.Os, Far, std.Unsafe } { provide { smooth.os.Com } {
+        let v = smooth.os.taken<Visit>(ask)
+        let _ = smooth.os.Os.com_begin(0, 2 | 4)
+        visit(v)
+        smooth.os.Os.com_end()
+    } }
+    0
+}
+fn visit(v: Visit) needs { smooth.os.Os, smooth.os.Com, Far } {
+    let l = Lines { text: std.bytes.Bytes.new(), names: [] }
+    let all = v.path.is_empty()
+    let one = v.path.starts_with("\\\\") && !v.path[2..v.path.len()].contains("\\")
+    // Like the lists of folders, these start with an empty line, so that nothing in them differs from no answer.
+    if all || one { l.text.push_byte('\n') }
+    let said = FINE
+    let real = v.path.clone()
+    if pretend(v.path, mut l) is .Some { value: p } {
+        said = p.0
+        if !p.1.is_empty() { real = p.1.clone(); said = folder(real, mut l) }
+    } else {
+        for i in 0..2 {
+            said = if all { computers(v, mut l) } else if one { shares(v.path, mut l) } else { folder(v.path, mut l) }
+            if said != DENIED || !v.sign || i > 0 || !v.path.starts_with("\\\\") || is_over(v) { break }
+            said = sign_in(v.path)
+            if said != FINE { break }
+        }
+    }
+    // Beginning to watch can take long too. A folder that is only read again is watched already.
+    if said == FINE && v.sign && !all && !one {
+        let h = watching(real)
+        let old = state({ mut s => if s.turn == v.turn { std.mem.replace(mut s.watched, h) } else { h } })
+        if old != 0 { let _ = Far.unwatch(old) }
+    }
+    if said == FINE { tell(v, l.text.view_of(), said, true) } else { tell(v, [], said, true) }
+}
+
+/// Asks for what is at a path: all computers for an empty one, what a computer shares, or a folder there. With `sign` 1,
+/// Windows may ask for a name and a password. What was asked for before is forgotten, and that is all with 2.
+@export("sb_far_ask")
+pub fn ask(path: [u8], sign: u32) needs { smooth.os.Os, Far } {
+    if sign > 1 && !smooth.os.begun(smooth.os.FAR) { return }
+    let turn = state({ mut s => s.turn = s.turn.wrapping_add(1); s.news = false; s.busy = sign < 2; s.said = FINE; s.turn })
+    smooth.os.with<List, ()>(smooth.os.FAR_LIST, no_list, { mut l => { l.turn = turn; l.text = [] } })
+    if sign < 2 { let _ = smooth.os.start(Far.visitor(), smooth.os.hand<Visit>(Visit { turn: turn, sign: sign != 0, path: if path.len < 3000 { std.text.from_utf8_lossy(path) } else { "" } })) }
+}
+/// What tells of changes in a folder, or 0.
+fn watching(dir: str) -> u64 needs { smooth.os.Os, Far } { let h = Far.watching(smooth.os.wide(dir), 0, 1 | 2 | 8 | 16); if h == smooth.os.NONE { 0 } else { h } }
+/// Tells the window when something in this folder is different, or in the Recycle Bin.
+@export("sb_watch")
+pub fn watch_near(path: [u8]) needs { smooth.os.Os, Far } {
+    let p = std.text.from_utf8_lossy(path)
+    let dir = if p == smooth.files.BIN { smooth.bin.watched() } else { p }
+    let h: u64 = if dir.is_empty() { 0 } else { watching(dir) }
+    Far.watch(if h == 0 { smooth.os.NONE } else { h })
+}
+/// The same for the folder that was asked for last.
+@export("sb_far_watch")
+pub fn watch() needs { smooth.os.Os, Far } { let h = state({ mut s => std.mem.replace(mut s.watched, 0) }); Far.watch(if h == 0 { smooth.os.NONE } else { h }) }
+/// Whether it is still under way (1), whether there is something new (2), and how it went, from bit 4 on.
+@export("sb_far_state")
+pub fn how_far() -> u32 needs { smooth.os.Os } {
+    if !smooth.os.begun(smooth.os.FAR) { return 0 }
+    state({ mut s => (if s.busy { 1 } else { 0 }) | (if s.news { 2 } else { 0 }) | s.said << 4 })
+}
+@export("sb_far_news")
+pub fn news(mut out: [u8]) -> u64 needs { smooth.os.Os } {
+    // Before the list is read, so that nothing which comes meanwhile is missed.
+    let was = state({ mut s => std.mem.replace(mut s.news, false) })
+    let text = smooth.os.with<List, Vec<u8>>(smooth.os.FAR_LIST, no_list, { mut l => l.text.clone() })
+    let n = text.len()
+    if n > out.len { if was { state({ mut s => { s.news = true } }) }; return n }
+    let _ = out.copy_from(text.view_of())
+    n
+}
+
+// ---- Drives that are folders of other computers ----
+
+/// For each letter the free room, all of it, when that was asked, and whether it is being asked now.
+struct Rooms { all: Vec<u64> }
+fn no_rooms() -> Rooms { Rooms { all: Vec.filled<u64>(26 * 4, 0u64) } }
+impl smooth.os.Kept for Rooms {
+    fn store(x: Rooms, mut to: smooth.os.Out) { for n in x.all { to.num(n) } }
+    fn fetch(mut from: smooth.os.In) -> Rooms { let x = Rooms { all: [] }; for _ in 0..104 { x.all.push(from.num()) }; x }
+}
+
+@c_fn("smooth_far_measure")
+pub fn measurer(i: u64) -> u32 {
+    provide { smooth.os.Os, Far } {
+        let left: u64 = 0
+        let size: u64 = 0
+        let was: u32 = 0
+        let _ = Far.errors(1, mut was)
+        if Far.free(smooth.os.wide("${letter('A' + i.to_u8())}:\\"), mut left, mut size, 0) == 0 { left = 0; size = 0 }
+        let t = smooth.os.Os.ticks()
+        let differs = smooth.os.with<Rooms, bool>(smooth.os.FAR_ROOM, no_rooms, { mut r =>
+            let at = i * 4
+            let d = r.all[at] != left || r.all[at + 1] != size
+            r.all[at] = left
+            r.all[at + 1] = size
+            r.all[at + 2] = t
+            r.all[at + 3] = 0
+            d
+        })
+        if differs { state({ mut s => { s.drives = true } }); call_window() }
+    }
+    0
+}
+
+/// Where a drive leads to, or nothing.
+fn leads_to(drive: str) -> str needs { smooth.os.Os, Far } {
+    let b = smooth.os.room(1024)
+    let n: u32 = 1024
+    if Far.leads_to(smooth.os.wide(drive), mut b.slice_mut(0, 1024), mut n) == 0 { smooth.os.upto_end(b) } else { "" }
+}
+/// The name of such a drive, and its room as far as it is known. The other computer is asked for it meanwhile.
+pub fn drive(i: u32) -> (str, u64, u64) needs { smooth.os.Os, Far } {
+    let to = leads_to("${letter('A' + i.to_u8())}:")
+    let cut = to.rfind("\\") ?? 0
+    let name = if cut > 2 { "${to[cut + 1..to.len()]} (${to[0..cut]})" } else { smooth.t("Network drive") }
+    let t = smooth.os.Os.ticks()
+    let (left, size, asks) = smooth.os.with<Rooms, (u64, u64, bool)>(smooth.os.FAR_ROOM, no_rooms, { mut r =>
+        let at = i.to_u64() * 4
+        let asks = r.all[at + 3] == 0 && (r.all[at + 2] == 0 || t - r.all[at + 2] > 10000)
+        if asks { r.all[at + 3] = 1 }
+        (r.all[at], r.all[at + 1], asks)
+    })
+    if asks { let _ = smooth.os.start(Far.measurer(), i.to_u64()) }
+    (name, left, size)
+}
+
+@c_fn("smooth_far_map")
+pub fn mapper(_x: u64) -> u32 {
+    provide { smooth.os.Os, Far } {
+        let _ = smooth.os.Os.com_begin(0, 2 | 4)
+        let ok = Far.map(smooth.os.Os.window(), 1) == 0
+        state({ mut s => { s.mapping = false; if ok { s.drives = true } } })
+        if ok { call_window() }
+        smooth.os.Os.com_end()
+    }
+    0
+}
+/// Opens Windows' own window that gives a folder of another computer a letter.
+@export("sb_far_map")
+pub fn map() needs { smooth.os.Os, Far } { if !state({ mut s => std.mem.replace(mut s.mapping, true) }) { let _ = smooth.os.start(Far.mapper(), 0) } }
+/// Whether the drives should be read again.
+@export("sb_far_drives")
+pub fn drives() -> u32 needs { smooth.os.Os } { if smooth.os.begun(smooth.os.FAR) && state({ mut s => std.mem.replace(mut s.drives, false) }) { 1 } else { 0 } }
+
+// ---- Starting something as administrator ----
+
+struct Start { file: str, how: str, dir: str }
+impl smooth.os.Kept for Start {
+    fn store(x: Start, mut to: smooth.os.Out) { to.text(x.file); to.text(x.how); to.text(x.dir) }
+    fn fetch(mut from: smooth.os.In) -> Start { Start { file: from.text(), how: from.text(), dir: from.text() } }
+}
+@c_fn("smooth_admin")
+pub fn starter(start: u64) -> u32 {
+    provide { smooth.os.Os } {
+        let s = smooth.os.taken<Start>(start)
+        let own = smooth.os.env("BLOODY_SMOOTH_TEST_ADMIN")
+        // Tests only look at what would be started.
+        if !own.is_empty() { smooth.disk.add(own, "runas\t${s.file}\t${s.how}\t${s.dir}\r\n") } else {
+            let _ = smooth.os.Os.com_begin(0, 2 | 4)
+            // Windows always asks the person first. When they say no, nothing is started.
+            let _ = smooth.os.show_as_admin(s.file, s.how, s.dir)
+            smooth.os.Os.com_end()
+        }
+    }
+    0
+}
+pub fn admin_start(file: str, how: str, dir: str) needs { smooth.os.Os, Far } { let _ = smooth.os.start(Far.starter(), smooth.os.hand<Start>(Start { file: file.clone(), how: how.clone(), dir: dir.clone() })) }
+
+/// What PowerShell gets to start in a folder, or nothing when that is not possible. In its quotes only quotes mean something,
+/// and it knows five kinds of them.
+fn admin_place(dir: str) -> str {
+    let out: Vec<u16> = []
+    for u in smooth.os.wide(dir) {
+        if u == 0 { break }
+        if u == 34 || u < 32 || out.len() > 2300 { return "" }
+        out.push(u)
+        if u == 39 || (u >= 0x2018 && u <= 0x201B) { out.push(u) }
+    }
+    "-NoExit -Command \"Set-Location -LiteralPath '${std.utf16.utf16_to_utf8_lossy(out.view_of())}'\""
+}
+
+/// Starts a program or a file (0), or PowerShell in a folder (1), as administrator.
+@export("sb_admin")
+pub fn admin(what: u32, path: [u8]) needs { smooth.os.Os, Far } {
+    let p = std.text.from_utf8_lossy(path)
+    if p.is_empty() { return }
+    if what == 0 {
+        let whole = p.len() > 1 && (p.byte(1) == ':' || p.byte(0) == '\\')
+        let slash = p.rfind("\\") ?? p.len()
+        admin_start(p, "", if whole && slash < p.len() { p[0..slash + 1].clone() } else { "" })
+        return
+    }
+    // An administrator does not have the drives that somebody connected, but can go to the folder itself.
+    if is_far_drive(p) { let to = leads_to(p[0..2].clone()); if !to.is_empty() { p = "${to}${p[2..p.len()]}" } }
+    let how = admin_place(p)
+    if !how.is_empty() { admin_start("${smooth.os.system_folder()}\\WindowsPowerShell\\v1.0\\powershell.exe", how, "") }
+}
+
+// ---- The details of one file ----
+
+/// One of the numbers that Windows knows of a file: a kind and the number in it.
+fn number(store: u64, kind: str, n: u32) -> u32 needs { smooth.os.Os, smooth.os.Com, Far } {
+    let key = smooth.os.guid(kind)
+    for i in 0u32..4 { key.push((n >> i * 8 & 255).to_u8()) }
+    let v = Vec.filled<u8>(24, 0u8)
+    let hr = smooth.os.com2(store, 5, smooth.os.at(mut key), smooth.os.at(mut v))
+    smooth.os.keep(key)
+    let t = std.bytes.load_u16_le(v, 0)
+    let out: u32 = if hr < 0 { 0 } else if t == 19 { std.bytes.load_u32_le(v, 8) } else if t == 18 { std.bytes.load_u16_le(v, 8).to_u32() } else { 0 }
+    let _ = Far.value_done(mut v.slice_mut(0, 24))
+    out
+}
+const PICTURE: str = "6444048f-4c8b-11d1-8b70-080036b11a03"
+const FILM: str = "64440491-4c8b-11d1-8b70-080036b11a03"
+const PHOTO: str = "14b81da1-0135-4d31-96d9-6cbfc9671a99"
+
+/// The time, the size, and the width and the height of a picture or a film.
+fn look_up(path: str) -> [u64; 4] needs { smooth.os.Os, smooth.os.Com, Far } {
+    let about: [u64; 4] = [0, 0, 0, 0]
+    let _ = smooth.disk.about(path, mut about)
+    let w: u32 = 0
+    let h: u32 = 0
+    let s: u64 = 0
+    // Reading a file that is only online would fetch it.
+    if about[0] & (0x400000 | 0x40000 | 0x1000 | smooth.disk.FOLDER.to_u64()) == 0 && Far.store(smooth.os.wide(path), 0, 0, smooth.os.guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), mut s) >= 0 {
+        w = number(s, PICTURE, 3)
+        h = number(s, PICTURE, 4)
+        if w == 0 || h == 0 { w = number(s, FILM, 3); h = number(s, FILM, 4) }
+        // How the camera was held, for pictures and for films.
+        let held = number(s, PHOTO, 274)
+        let turned = number(s, FILM, 42)
+        if (held >= 5 && held <= 8) || turned == 90 || turned == 270 { let k = w; w = h; h = k }
+        smooth.os.release(s)
+    }
+    [about[2], about[1], w.to_u64(), h.to_u64()]
+}
+
+@c_fn("smooth_detail")
+pub fn detailer(_x: u64) -> u32 {
+    provide { smooth.os.Os, Far, std.Unsafe } { provide { smooth.os.Com } {
+        let _ = smooth.os.Os.com_begin(0, 2 | 4)
+        loop {
+            let path = state({ mut s => if s.want.is_empty() { s.looking = false }; std.mem.replace(mut s.want, "") })
+            if path.is_empty() { break }
+            let a = look_up(path)
+            let last = state({ mut s => let last = s.want.is_empty(); if last { s.about = a; s.told = true }; last })
+            if last { call_window() }
+        }
+        smooth.os.Os.com_end()
+    } }
+    0
+}
+/// Asks for the details of a file or folder. Only the last one that was asked for is answered.
+@export("sb_detail")
+pub fn detail(path: [u8]) needs { smooth.os.Os, Far } {
+    if path.len == 0 && !smooth.os.begun(smooth.os.FAR) { return }
+    let p = std.text.from_utf8_lossy(path)
+    let begins = state({ mut s =>
+        s.want = p.clone()
+        s.told = false
+        let b = !s.looking && !p.is_empty()
+        if b { s.looking = true }
+        b
+    })
+    if begins && !smooth.os.start(Far.detailer(), 0) { state({ mut s => { s.looking = false } }) }
+}
+/// The date it was changed, its size, and the width and the height of a picture or a film. Returns whether there is something new.
+@export("sb_detail_news")
+pub fn detail_news(mut out: [u64]) -> u32 needs { smooth.os.Os } {
+    if out.len < 4 || !smooth.os.begun(smooth.os.FAR) { return 0 }
+    let (told, a) = state({ mut s => (std.mem.replace(mut s.told, false), s.about) })
+    if !told { return 0 }
+    for i in 0..4 { out[i] = a[i] }
+    1
+}

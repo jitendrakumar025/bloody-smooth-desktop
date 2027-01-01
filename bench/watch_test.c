@@ -1,7 +1,7 @@
 // Blood: watch
 // Blood: store
 // Blood: shell
-// Blood: process
+// Blood: process far files find zip deflate inflate bin paste
 // Tries the history and the rules on copies of this program, in a folder of its own. "busy" and "idle" are the copies.
 #include <windows.h>
 #include <shlobj.h>
@@ -22,7 +22,12 @@ uint64_t sb_history(uint32_t days, uint8_t *out, size_t cap);
 void sb_history_forget(const uint8_t *path, size_t n);
 uint64_t sb_half_of(uint64_t all);
 HWND layer_window(void) { return NULL; }
-void admin_start(const wchar_t *file, const wchar_t *how, const wchar_t *dir) { (void)file; (void)how; (void)dir; }
+HWND layer_job(void) { return NULL; }
+void layer_job_done(HWND h) { (void)h; }
+bool layer_glass(void) { return false; }
+bool layer_ours(HWND h) { (void)h; return false; }
+void layer_front(HWND h) { (void)h; }
+void layer_watch(HANDLE h) { (void)h; }
 
 static uint64_t ft(FILETIME f) { return (uint64_t)f.dwHighDateTime << 32 | f.dwLowDateTime; }
 static uint32_t day_of(int ago) { SYSTEMTIME s; FILETIME f; GetLocalTime(&s); SystemTimeToFileTime(&s, &f); uint64_t t = ft(f) - ago * 864000000000ull; f.dwLowDateTime = (DWORD)t; f.dwHighDateTime = (DWORD)(t >> 32); FileTimeToSystemTime(&f, &s); return s.wYear * 10000u + s.wMonth * 100u + s.wDay; }

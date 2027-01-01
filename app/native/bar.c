@@ -32,8 +32,7 @@ void sb_show(uint64_t win); // apps.blood
 enum { ICON = 64, ICONS = 240, ICONS_KEPT = 40, PINS = 40 };
 
 bool words_marked(const uint8_t *s, size_t n);
-size_t words_open(const uint8_t *s, size_t n, char *out, size_t cap);
-const wchar_t *words_wide(const char *key);
+uint64_t sb_words(const uint8_t *s, size_t n, uint8_t *out, size_t cap);
 static int widen(const uint8_t *s, size_t n, wchar_t *u, int cap) {
     int k = n ? MultiByteToWideChar(CP_UTF8, 0, (const char *)s, (int)n, u, cap - 1) : 0;
     u[k] = 0;
@@ -75,13 +74,18 @@ bool bar_picture(const wchar_t *path, int size, SIIGBF how, uint32_t *px) {
 }
 
 bool steam_icon(const wchar_t *app, wchar_t *path);
-uint32_t *clip_read(const wchar_t *path, int w, int h);
+uint32_t *picture_cover(const wchar_t *path, uint32_t w, uint32_t h); // picture.blood
 
 static uint32_t *load_icon(const wchar_t *app) {
     wchar_t path[1024];
     if (!wcscmp(app, L"explorer")) { GetWindowsDirectoryW(path, 900); wcscat(path, L"\\explorer.exe"); }
     else if (wcsncmp(app, L"steam:", 6) || !steam_icon(app, path)) wcscpy(path, app);
-    else if (wcslen(path) > 4 && !_wcsicmp(path + wcslen(path) - 4, L".jpg")) return clip_read(path, ICON, ICON);
+    else if (wcslen(path) > 4 && !_wcsicmp(path + wcslen(path) - 4, L".jpg")) {
+        uint32_t *p = picture_cover(path, ICON, ICON), *own = p ? malloc(ICON * ICON * 4) : NULL;
+        if (own) memcpy(own, p, ICON * ICON * 4);
+        LocalFree(p);
+        return own;
+    }
     uint32_t *px = malloc(ICON * ICON * 4);
     if (px && !bar_picture(path, ICON, SIIGBF_ICONONLY, px)) { free(px); px = NULL; }
     return px;
@@ -417,7 +421,7 @@ static LRESULT CALLBACK label_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 // Shows a name above x after a moment, or at once when another name is there. Inside a panel y tells where, else it is -1.
 void sb_name(const uint8_t *s, size_t n, int32_t x, int32_t y) {
     char open[1200];
-    if (words_marked(s, n)) { n = words_open(s, n, open, sizeof open); s = (const uint8_t *)open; }
+    if (words_marked(s, n)) { n = sb_words(s, n, (uint8_t *)open, sizeof open); s = (const uint8_t *)open; }
     if (n > 590) n = 590;
     while (n == 590 && (s[n - 1] & 0xC0) == 0x80) n--;
     if (!widen(s, n, label_text, 200)) label_text[0] = 0;

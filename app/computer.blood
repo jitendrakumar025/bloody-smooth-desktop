@@ -11,9 +11,7 @@ extern service Machine {
     fn card(@ptr mut about: [u8]) -> u32 = "GetIfEntry2";
     fn user(@ptr mut out: [u16], mut n: u32) -> i32 = "GetUserNameW";
     fn time_text(@ptr locale: Option<[u16]>, flags: u32, time: u64, @ptr how: Option<[u16]>, @ptr mut out: [u16], n: i32) -> i32 = "GetTimeFormatEx";
-    fn date_text(locale: u64, flags: u32, time: u64, @ptr how: [u16], @ptr mut out: [u16], n: i32, calendar: u64) -> i32 = "GetDateFormatEx";
-    /// The language of the texts, or 0 when dates are written in it anyway: `native/words.c`.
-    fn locale() -> u64 = "words_locale";
+    fn date_text(@ptr locale: Option<[u16]>, flags: u32, time: u64, @ptr how: [u16], @ptr mut out: [u16], n: i32, calendar: u64) -> i32 = "GetDateFormatEx";
 }
 
 /// What was read the last time, because rates are what changed since then.
@@ -139,7 +137,7 @@ pub fn user(mut out: [u8]) -> u64 needs { Machine } {
 
 /// "14:05" and the date as Windows writes it, separated by a newline. how: 0 as set in Windows, 1 with 24 hours, 2 with 12.
 @export("sb_clock")
-pub fn clock(how: u32, mut out: [u8]) -> u64 needs { smooth.os.Os, Machine } {
+pub fn clock(how: u32, mut out: [u8]) -> u64 needs { smooth.os.Os, smooth.language.Language, Machine } {
     let t = smooth.os.room(32)
     let d = smooth.os.room(64)
     let n = match how {
@@ -147,7 +145,8 @@ pub fn clock(how: u32, mut out: [u8]) -> u64 needs { smooth.os.Os, Machine } {
         1 => Machine.time_text(.None, 0, 0, .Some(smooth.os.wide("HH:mm")), mut t.slice_mut(0, 32), 32)
         _ => Machine.time_text(.Some(smooth.os.wide("en-US")), 0, 0, .Some(smooth.os.wide("h:mm tt")), mut t.slice_mut(0, 32), 32)
     }
-    if n == 0 || Machine.date_text(Machine.locale(), 0, 0, smooth.os.wide(smooth.os.said("ddd d@clock")), mut d.slice_mut(0, 64), 64, 0) == 0 { return 0 }
+    let locale = smooth.language.locale()
+    if n == 0 || Machine.date_text(if locale.is_empty() { .None } else { .Some(smooth.os.wide(locale)) }, 0, 0, smooth.os.wide(smooth.os.said("ddd d@clock")), mut d.slice_mut(0, 64), 64, 0) == 0 { return 0 }
     smooth.system.give("${smooth.os.upto_end(t)}\n${smooth.os.upto_end(d)}", mut out)
 }
 

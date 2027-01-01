@@ -63,8 +63,6 @@ pub fn win_key(letter: u32) needs { Keyboard } {
 // ---- Tools of Windows ----
 
 extern service Tools {
-    /// Starts something as administrator, after Windows asked the person: `native/far.c`.
-    fn admin(@ptr file: [u16], @ptr how: [u16], dir: u64) = "admin_start";
     fn lock() -> i32 = "LockWorkStation";
 }
 
@@ -94,9 +92,9 @@ fn start_tool(path: str, rest: str) needs { smooth.os.Os } {
 pub fn tool_start(s: [u8]) needs { smooth.os.Os } { let (path, rest) = tool(std.text.from_utf8_lossy(s)) ?? return; start_tool(path, rest) }
 /// The same as administrator. Pages of Windows have no such thing and open as always.
 @export("sb_tool_admin")
-pub fn tool_admin(s: [u8]) needs { smooth.os.Os, Tools } {
+pub fn tool_admin(s: [u8]) needs { smooth.os.Os, smooth.far.Far } {
     let (path, rest) = tool(std.text.from_utf8_lossy(s)) ?? return
-    if path.starts_with("shell:") { start_tool(path, rest) } else { Tools.admin(smooth.os.wide(path), smooth.os.wide(rest), 0) }
+    if path.starts_with("shell:") { start_tool(path, rest) } else { smooth.far.admin_start(path, rest, "") }
 }
 
 /// 1 locks, 2 sleeps, 3 restarts, 4 shuts down.

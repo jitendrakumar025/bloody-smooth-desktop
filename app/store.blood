@@ -27,14 +27,6 @@ pub fn folder(make: bool) -> str needs { smooth.os.Os } {
     if make { let _ = smooth.os.Os.folder_make(smooth.os.wide(dir), 0) }
     dir
 }
-/// For the C code. There is room for 260 letters.
-@export("bar_folder")
-pub fn folder_to(out: u64, make: bool) -> bool needs { smooth.os.Os } {
-    let u = smooth.os.wide(folder(make))
-    if u.len() < 2 || u.len() > 260 { return false }
-    smooth.os.Os.copy_to(out, u, u.len() * 2)
-    true
-}
 
 /// What was kept under the old name moves over, once, and so does its start with Windows, which then begins this program.
 fn take_over(local: str, dir: str) needs { smooth.os.Os } {

@@ -16,7 +16,7 @@ test "only a newer file of this repository with its checksum is loaded" {
     let (is, r) = read(page("v0.35.0", NAME, "2700000", digest, url), 34000, 0)
     assert is == LOAD && r.version == 35000 && r.size == 2700000 && r.sum[1] == 0x11 && r.sum[31] == 0xFF && r.path == "/jitendrakumar025/bloody-smooth-desktop/releases/download/v0.35.0/bloody-smooth.exe"
     assert says(page("v0.34.0", NAME, "2700000", digest, url)) == NEWEST && says(page("v0.35.0", "other.exe", "2700000", digest, url)) == NEWEST
-    assert says(page("v0.36.0", NAME, "2700000", digest, url)) == FAILED && says(page("latest", NAME, "2700000", digest, url)) == NO_ANSWER
+    assert says(page("v0.37.0", NAME, "2700000", digest, url)) == FAILED && says(page("latest", NAME, "2700000", digest, url)) == NO_ANSWER
     assert says(page("v0.35.0", NAME, "100", digest, url)) == WRONG && says(page("v0.35.0", NAME, "99999999999", digest, url)) == WRONG
     assert says(page("v0.35.0", NAME, "2700000", "null", url)) == WRONG && says(page("v0.35.0", NAME, "2700000", "\"sha256:zz\"", url)) == WRONG
     assert says(page("v0.35.0", NAME, "2700000", digest, "https://example.com/bloody-smooth.exe")) == WRONG

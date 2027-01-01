@@ -1,18 +1,10 @@
 /// ZIP archives: listing one like a folder, unpacking and packing. Names and sizes in an archive come from somebody
-/// else, so nothing in it is taken for granted. `native/zip.c` starts the thread that `work` runs on.
+/// else, so nothing in it is taken for granted. The work has a thread of its own, and counts as an operation like those in `files.blood`.
 namespace smooth.zip
 
-/// What the work tells while it is under way, and what it ends with.
-extern service Desk {
-    /// How many bytes there are to do, and that some more are done. Returns 1 when it has to stop.
-    fn all(n: u64) = "sb_zip_all";
-    fn more(n: u64) -> u32 = "sb_zip_more";
-    /// Opens a file with the program Windows has for it, puts files on the clipboard, and tells what was made.
-    fn open(path: [u8]) = "sb_zip_open";
-    fn clip(paths: [u8]) = "sb_zip_clip";
-    fn made(path: [u8]) = "sb_zip_made";
-    /// A text in the language of the user.
-    fn word(s: [u8], mut out: [u8]) -> u64 = "sb_words";
+extern service Packing {
+    @c_symbol("smooth_zip_work")
+    fn worker() -> std.ffi.CFn<fn(u64) -> u32>;
 }
 
 pub const FINE: u32 = 0
@@ -318,7 +310,7 @@ fn wanted(name: [u8], names: Vec<str>) -> bool {
     false
 }
 
-fn unpack_one(f: u64, it: Item, to: str, mark: [u8]) -> u32 needs { smooth.os.Os, Desk } {
+fn unpack_one(f: u64, it: Item, to: str, mark: [u8]) -> u32 needs { smooth.os.Os } {
     if it.flags & 1 != 0 { return PASSWORD }
     if it.method != 0 && it.method != 8 && it.method != 9 { return METHOD }
     let h = read_all(f, it.at, 30) ?? return DAMAGED
@@ -334,7 +326,7 @@ fn unpack_one(f: u64, it: Item, to: str, mark: [u8]) -> u32 needs { smooth.os.Os
 }
 
 /// Unpacks what is asked for from below a folder of the archive to a folder that is there.
-fn unpack(z: Zip, dir: str, names: Vec<str>, to: str) -> u32 needs { smooth.os.Os, Desk } {
+fn unpack(z: Zip, dir: str, names: Vec<str>, to: str) -> u32 needs { smooth.os.Os } {
     let f = smooth.disk.open(z.path, smooth.disk.READ)
     if f == 0 { return READING }
     let worst = FINE
@@ -430,7 +422,7 @@ fn copies(a: Asked, to: str) -> str {
 
 /// Copies of files in an archive, for a look into one or to drag them, while the window waits. Gives their paths, or
 /// nothing when they are too large for that or cannot be unpacked, and what went wrong.
-pub fn take_out(mut z: Zip, paths: str) -> (str, u32) needs { smooth.os.Os, Desk } {
+pub fn take_out(mut z: Zip, paths: str) -> (str, u32) needs { smooth.os.Os } {
     let a = asked(paths)
     if a.names.is_empty() { return ("", FINE) }
     know(mut z, a.file)
@@ -445,7 +437,7 @@ pub fn take_out(mut z: Zip, paths: str) -> (str, u32) needs { smooth.os.Os, Desk
 /// Something that is packed: where it is, and its name in the archive.
 struct Part { from: str, name: str, at: u64 = 0, packed: u64 = 0, size: u64, crc: u32 = 0, method: u64 = 0, day: u64, clock: u64, attributes: u32, dir: bool }
 
-fn gather(mut all: Vec<Part>, path: str, name: str, attributes: u32, time: u64, size: u64) needs { smooth.os.Os, Desk } {
+fn gather(mut all: Vec<Part>, path: str, name: str, attributes: u32, time: u64, size: u64) needs { smooth.os.Os } {
     let dir = attributes & smooth.disk.FOLDER != 0
     let (day, clock) = to_dos_time(time)
     let shown = name.replace("\\", "/")
@@ -454,7 +446,7 @@ fn gather(mut all: Vec<Part>, path: str, name: str, attributes: u32, time: u64, 
     for (t, n) in smooth.disk.things(path) {
         // Links to other folders are left out, because they could lead round in a circle.
         if smooth.disk.is_dir(t) && smooth.disk.leads_away(t) { continue }
-        if Desk.more(0) != 0 { return }
+        if smooth.files.zip_more(0) { return }
         gather(mut all, smooth.disk.join(path, n), smooth.disk.join(name, n), t.attributes, t.time, t.size)
     }
 }
@@ -468,7 +460,7 @@ fn packed_already(name: str) -> bool {
 
 fn low(n: u64) -> u32 { std.num.min(n, ALL_ONES).to_u32() }
 
-fn pack(f: u64, mut all: Vec<Part>) -> u32 needs { smooth.os.Os, Desk } {
+fn pack(f: u64, mut all: Vec<Part>) -> u32 needs { smooth.os.Os } {
     let p = smooth.deflate.pack(f)
     let q = smooth.deflate.squeeze()
     let s = smooth.deflate.slots()
@@ -497,7 +489,7 @@ fn pack(f: u64, mut all: Vec<Part>) -> u32 needs { smooth.os.Os, Desk } {
         let (size, crc, good) = smooth.deflate.file(mut p, mut q, s, from, all[i].method == 0)
         smooth.disk.close(from, 1, 0)
         let packed = smooth.deflate.total(p) - start
-        if Desk.more(0) != 0 { return STOPPED }
+        if smooth.files.zip_more(0) { return STOPPED }
         if p.bad { return WRITING }
         if !good || (!large && (size >= ALL_ONES || packed >= ALL_ONES)) { return READING }
         all[i].size = size
@@ -583,11 +575,11 @@ fn free_name(dir: str, name: str, end: str) -> str needs { smooth.os.Os } {
     ""
 }
 
-fn pack_all(lines: str) -> u32 needs { smooth.os.Os, Desk } {
+fn pack_all(lines: str) -> u32 needs { smooth.os.Os } {
     let paths = lines.split("\n")
     let all: Vec<Part> = []
     let dir = smooth.disk.above(paths[0])
-    let name = if paths.len() == 1 { smooth.disk.last_part(paths[0]) } else if dir.len() > 3 { smooth.disk.last_part(dir) } else { archive_word() }
+    let name = if paths.len() == 1 { smooth.disk.last_part(paths[0]) } else if dir.len() > 3 { smooth.disk.last_part(dir) } else { smooth.os.said("Archive") }
     for path in paths {
         let about: [u64; 4] = [0, 0, 0, 0]
         if path.is_empty() || smooth.disk.about(path, mut about) == 0 { continue }
@@ -596,34 +588,26 @@ fn pack_all(lines: str) -> u32 needs { smooth.os.Os, Desk } {
     }
     let bytes: u64 = 0
     for it in all { bytes = bytes.saturating_add(it.size) }
-    Desk.all(bytes)
+    smooth.files.zip_all(bytes)
     if all.is_empty() { return WRITING }
     let to = free_name(dir, name, ".zip")
     let f: u64 = if to.is_empty() { 0 } else { smooth.disk.open(to, smooth.disk.MAKE) }
     if f == 0 { return WRITING }
-    let got = if Desk.more(0) != 0 { STOPPED } else { pack(f, mut all) }
+    let got = if smooth.files.zip_more(0) { STOPPED } else { pack(f, mut all) }
     // Half an archive is of no use.
     smooth.disk.close(f, if got == FINE { 1 } else { 0 }, 0)
-    if got == FINE { Desk.made(to) }
+    if got == FINE { smooth.files.zip_made(to) }
     got
-}
-
-fn archive_word() -> str needs { Desk } {
-    let b = Vec.filled<u8>(300, 0u8)
-    let n = Desk.word(smooth.t("Archive"), mut b.items.slice_mut(0, 300))
-    std.text.from_utf8_lossy(b.view_of()[0..n])
 }
 
 /// Does something with files, given as one path per line: unpacks them beside the archive (0), opens a copy of one (1),
 /// puts copies on the clipboard (2), or packs files that are not in an archive (3). Returns what went wrong.
-@export("sb_zip_work")
-pub fn work(what: u32, paths: [u8]) -> u32 needs { smooth.os.Os, Desk } {
-    let lines = std.text.from_utf8_lossy(paths)
+fn work(what: u32, lines: str) -> u32 needs { smooth.os.Os } {
     if what == TO_ZIP { return pack_all(lines) }
     let a = asked(lines)
     let z = if a.file.is_empty() { Zip {} } else { load(a.file) }
     if z.path.is_empty() { return DAMAGED }
-    Desk.all(weight(z, a.dir, a.names))
+    smooth.files.zip_all(weight(z, a.dir, a.names))
     let to = ""
     if what == TO_FOLDER {
         // Beside the archive, in a folder of its own. When all is in one folder already, that one is enough.
@@ -632,10 +616,47 @@ pub fn work(what: u32, paths: [u8]) -> u32 needs { smooth.os.Os, Desk } {
         to = free_name(smooth.disk.above(a.file), if top.is_empty() { name[0..name.len() - 4].clone() } else { top.clone() }, "")
         if !top.is_empty() { a.dir = move top }
         if to.is_empty() || smooth.disk.make(to) == 0 { return WRITING }
-        Desk.made(to)
+        smooth.files.zip_made(to)
     } else { to = temp_folder() }
     if to.is_empty() { return WRITING }
     let got = unpack(z, a.dir, a.names, to)
-    if got == FINE && what != TO_FOLDER { let all = copies(a, to); if what == TO_CLIPBOARD { Desk.clip(all) } else { Desk.open(all) } }
+    if got == FINE && what != TO_FOLDER { let all = copies(a, to); if what == TO_CLIPBOARD { let _ = smooth.paste.put_files(all, false) } else { let _ = smooth.os.Os.open(0, .Some(smooth.os.wide("open")), smooth.os.wide(all), .None, .None, 1) } }
     got
 }
+
+struct Wish { what: u32, win: u64, paths: str }
+impl smooth.os.Kept for Wish {
+    fn store(x: Wish, mut to: smooth.os.Out) { to.num(x.what.to_u64()); to.num(x.win); to.text(x.paths) }
+    fn fetch(mut from: smooth.os.In) -> Wish { Wish { what: from.num().to_u32(), win: from.num(), paths: from.text() } }
+}
+@c_fn("smooth_zip_work")
+pub fn worker(wish: u64) -> u32 {
+    provide { smooth.os.Os, smooth.files.Files } {
+        let w = smooth.os.taken<Wish>(wish)
+        let _ = smooth.os.Os.com_begin(0, 2 | 4)
+        // As `working` in folder_draw.blood counts them.
+        smooth.files.zip_here(if w.what == TO_ZIP { 5 } else { 6 })
+        say(work(w.what, w.paths))
+        smooth.files.zip_end()
+        smooth.os.Os.com_end()
+        smooth.files.Files.job_done(w.win)
+    }
+    0
+}
+fn say(n: u32) needs { smooth.os.Os } { let _ = smooth.os.Os.cell(smooth.os.ZIP); smooth.os.Os.cell_close(smooth.os.ZIP, n.to_u64()) }
+
+/// Does something with files on a thread of its own, as `work` says it. Returns 0 while another operation goes on.
+@export("sb_zip_do")
+pub fn start(what: u32, paths: [u8]) -> u32 needs { smooth.os.Os, Packing, smooth.files.Files, smooth.find.Finder } {
+    if paths.len == 0 { return 0 }
+    smooth.find.stop()
+    if !smooth.files.zip_begin() { return 0 }
+    let win = smooth.files.Files.job()
+    if smooth.os.start(Packing.worker(), smooth.os.hand<Wish>(Wish { what: what, win: win, paths: std.text.from_utf8_lossy(paths) })) { return 1 }
+    smooth.files.ends()
+    smooth.files.Files.job_done(win)
+    0
+}
+/// What went wrong in the last job, once: 0 for nothing.
+@export("sb_zip_said")
+pub fn said() -> u32 needs { smooth.os.Os } { let n = smooth.os.Os.cell(smooth.os.ZIP); smooth.os.Os.cell_close(smooth.os.ZIP, 0); n.to_u32() }

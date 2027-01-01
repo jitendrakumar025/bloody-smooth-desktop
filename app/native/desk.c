@@ -1,5 +1,5 @@
 // The menu of the desktop. A right click there is taken before Explorer sees it; together with Shift, or on an icon that is
-// no file on the desktop, it goes on to Explorer as ever. deskview.c finds out what is there.
+// no file on the desktop, it goes on to Explorer as ever. deskview.blood finds out what is there.
 #define COBJMACROS
 #include <windows.h>
 #include <shlobj.h>

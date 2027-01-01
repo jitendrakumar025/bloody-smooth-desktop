@@ -1,0 +1,89 @@
+/// Which language the texts are in. Texts are English and marked until they are painted: `tongue.blood` has the words.
+namespace smooth.language
+
+extern service Language {
+    fn preferred(how: u32, mut n: u32, @ptr mut out: [u16], mut room: u32) -> i32 = "GetUserPreferredUILanguages";
+    fn own(@ptr mut out: [u16], n: i32) -> i32 = "GetUserDefaultLocaleName";
+    /// All texts have to be painted again.
+    fn changed() = "layer_words_changed";
+}
+
+const TEXT: u8 = 14
+const KEYS: u8 = 17
+const JAPANESE: i32 = 12
+const SIMPLIFIED: i32 = 13
+const TRADITIONAL: i32 = 14
+const KOREAN: i32 = 15
+fn tag(i: i32) -> str {
+    let all: [str; 16] = ["en-US", "cs-CZ", "de-DE", "es-ES", "fr-FR", "it-IT", "hu-HU", "pl-PL", "pt-BR", "vi-VN", "tr-TR", "ru-RU", "ja-JP", "zh-CN", "zh-TW", "ko-KR"]
+    all[i.to_u64()].clone()
+}
+
+/// The first language of Windows that there are words for.
+fn of_windows() -> i32 needs { smooth.os.Os, Language } {
+    let own = smooth.os.env("BLOODY_SMOOTH_TEST_LANG")
+    if !own.is_empty() { return std.num.max(smooth.tongue.tongue_of(own), 0) }
+    let b = smooth.os.room(1024)
+    let n: u32 = 0
+    let room: u32 = 1024
+    if Language.preferred(8, mut n, mut b.slice_mut(0, 1024), mut room) == 0 { return 0 }
+    let from: u64 = 0
+    while from < 1024 && b[from] != 0 {
+        let to = from
+        while to < 1024 && b[to] != 0 { to += 1 }
+        let i = smooth.tongue.tongue_of(std.utf16.utf16_to_utf8_lossy(b.view_of()[from..to]))
+        if i >= 0 { return i }
+        from = to + 1
+    }
+    0
+}
+
+/// One more than the language is kept, and 0 until it is known.
+fn swap(to: i32) -> i32 needs { smooth.os.Os } {
+    let was = smooth.os.Os.cell(smooth.os.LANGUAGE)
+    smooth.os.Os.cell_close(smooth.os.LANGUAGE, if to < 0 { was } else { to.to_u64() + 1 })
+    was.to_i32() - 1
+}
+/// The number of the language, from 0 on.
+pub fn now() -> i32 needs { smooth.os.Os, Language } {
+    let is_now = swap(-1)
+    if is_now >= 0 { return is_now }
+    let to = of_windows()
+    let _ = swap(to)
+    to
+}
+/// For a test in `native/layer.c`: another language for a moment, without anything being painted again.
+@export("words_try")
+pub fn attempt(to: i32) -> i32 needs { smooth.os.Os } { swap(if to < 16 { to } else { -1 }) }
+
+/// Takes a language, from 1 on, or the one of Windows (0). Returns which one it is now, from 0 on.
+@export("sb_language")
+pub fn take(which: u32) -> u32 needs { smooth.os.Os, Language } {
+    let to = if which > 0 && which <= 16 { which.to_i32() - 1 } else { of_windows() }
+    if swap(to) != to { Language.changed() }
+    to.to_u32()
+}
+
+/// The name that Windows has for it, for names of days, or nothing when the one of the user is in this language anyway.
+pub fn locale() -> str needs { smooth.os.Os, Language } {
+    let b = smooth.os.room(85)
+    let i = now()
+    if Language.own(mut b.slice_mut(0, 85), 85) != 0 && smooth.tongue.tongue_of(smooth.os.upto_end(b)) == i { "" } else { tag(i) }
+}
+/// The typeface that has the signs of the language as they are written there. There is room for 32 letters.
+@export("words_face")
+pub fn face(out: u64) needs { smooth.os.Os } {
+    let i = swap(-1)
+    let u = smooth.os.wide(if i == JAPANESE { "Yu Gothic UI" } else if i == SIMPLIFIED { "Microsoft YaHei UI" } else if i == TRADITIONAL { "Microsoft JhengHei UI" } else if i == KOREAN { "Malgun Gothic" } else { "Segoe UI" })
+    smooth.os.Os.copy_to(out, u, u.len() * 2)
+}
+
+/// Whether there is anything in a text that stands for words.
+@export("words_marked")
+pub fn marked(s: [u8]) -> bool { for b in s { if b == TEXT || b == KEYS { return true } }; false }
+/// The text with the words of the language in it. Returns how long that is, at most as long as there is room for.
+@export("sb_words")
+pub fn open(s: [u8], mut out: [u8]) -> u64 needs { smooth.os.Os, Language } { smooth.tongue.say(now(), s, mut out) }
+/// What somebody typed, with the names of days and months in English.
+@export("sb_words_days")
+pub fn days(s: [u8], mut out: [u8]) -> u64 needs { smooth.os.Os, Language } { if s.len < 1700 { smooth.tongue.days_typed(now(), s, mut out) } else { 0 } }

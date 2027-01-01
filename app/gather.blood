@@ -88,23 +88,18 @@ fn windows_apps() -> Vec<App> needs { smooth.os.Os, smooth.os.Com, Gather } {
     let out: Vec<App> = []
     let folder: u64 = 0
     if Gather.folder_item(smooth.os.guid("1e87508d-89c2-42f0-8a7e-645a0f50ca58"), 0, 0, smooth.os.guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), mut folder) < 0 { return out }
-    let how = smooth.os.guid("94f60519-2850-4924-aa5a-d15e84868039")
-    let kind = smooth.os.guid("70629033-e363-4a28-a567-0db78006e6d7")
-    let slot = Vec.filled<u8>(8, 0u8)
-    if smooth.os.com4(folder, 3, 0, smooth.os.at(mut how), smooth.os.at(mut kind), smooth.os.at(mut slot)) >= 0 {
-        let all = std.bytes.load_u64_le(slot, 0)
-        while smooth.os.com3(all, 3, 1, smooth.os.at(mut slot), 0) == 0 {
-            let it = std.bytes.load_u64_le(slot, 0)
-            let name = smooth.os.name_in(it, 0)
-            let id = smooth.os.name_in(it, 0x80018001)
-            if !name.is_empty() && !id.is_empty() { out.push(new_app(if id == "Microsoft.Windows.Explorer" { "explorer" } else { "shell:AppsFolder\\${id}" }, smooth.os.flat(name))) }
-            smooth.os.release(it)
-        }
-        smooth.os.release(all)
-    }
-    smooth.os.keep(how)
-    smooth.os.keep(kind)
+    let all = smooth.os.things_in(folder)
     smooth.os.release(folder)
+    if all == 0 { return out }
+    loop {
+        let it = smooth.os.next_thing(all)
+        if it == 0 { break }
+        let name = smooth.os.name_in(it, 0)
+        let id = smooth.os.name_in(it, 0x80018001)
+        if !name.is_empty() && !id.is_empty() { out.push(new_app(if id == "Microsoft.Windows.Explorer" { "explorer" } else { "shell:AppsFolder\\${id}" }, smooth.os.flat(name))) }
+        smooth.os.release(it)
+    }
+    smooth.os.release(all)
     out
 }
 

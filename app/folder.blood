@@ -88,7 +88,7 @@ pub struct State {
     inside: bool = false
     copying: bool = false
     /// This folder is on another computer. Whether its answer is still awaited, whether it would be the first one, and
-    /// why there is none, as `native/far.c` says.
+    /// why there is none, as `far.blood` says.
     far: bool = false
     reaching: bool = false
     fresh: bool = false
@@ -116,14 +116,14 @@ fn path(s: State) -> view str { s.tabs[s.tab].path }
 fn all_of() needs { smooth.Layer } { smooth.Layer.repaint(0, 20000) }
 
 /// What is in a folder or in an archive, a line for each. The archive stays known in `z`.
-fn listing(mut z: smooth.zip.Zip, path: str) -> str needs { smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+fn listing(mut z: smooth.zip.Zip, path: str) -> str needs { smooth.Files, smooth.os.Os } {
     if path == BIN { return bin_listing() }
     let all = smooth.disk.list(path)
     if all.is_empty() { all = smooth.zip.list(mut z, path) }
     all.to_str() ?? ""
 }
 
-fn read_drives(mut s: State) needs { smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+fn read_drives(mut s: State) needs { smooth.Files, smooth.os.Os } {
     let buf = Vec.filled<u8>(8192, 0u8)
     let n = smooth.Files.drives(mut buf.items.slice_mut(0, 8192))
     s.drives.clear()
@@ -170,10 +170,10 @@ fn arrange(mut s: State) {
 fn rows(s: State) -> i32 { s.entries.len().to_i32() }
 
 /// Reads the folder again and keeps the place in it.
-fn reload(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } { fetch(mut s, 0); settle(mut s); ask_sizes(mut s) }
+fn reload(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os } { fetch(mut s, 0); settle(mut s); ask_sizes(mut s) }
 
 /// Another computer is only asked here; `on_reached` has its answer. Until then the old list stays.
-fn fetch(mut s: State, sign: u32) needs { smooth.Win, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+fn fetch(mut s: State, sign: u32) needs { smooth.Win, smooth.Files, smooth.os.Os } {
     if s.manner.group == BY_DATE { smooth.Win.days(mut s.days) }
     if path(s).is_empty() { s.readable = true } else if s.far { reach(mut s, sign) } else {
         let here = path(s).to_owned()
@@ -199,7 +199,7 @@ fn settle(mut s: State) needs { smooth.Layer } {
 }
 
 /// Shows the folder of the current tab from its top.
-fn enter(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+fn enter(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os } {
     stop_typing(mut s)
     s.aim = .Nothing
     s.band = false
@@ -239,7 +239,7 @@ fn enter(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os
     ask_sizes(mut s)
 }
 
-fn go(mut s: State, move to: str) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+fn go(mut s: State, move to: str) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os } {
     if to == path(s) { reload(mut s); return }
     let i = s.tab
     let old = std.mem.replace(mut s.tabs[i].path, move to)
@@ -248,7 +248,7 @@ fn go(mut s: State, move to: str) needs { smooth.Win, smooth.Layer, smooth.Files
     enter(mut s)
 }
 
-fn go_up(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+fn go_up(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os } {
     if path(s).is_empty() { return }
     // The folder one comes from is selected in the one above.
     let here = path(s).to_owned()
@@ -257,7 +257,7 @@ fn go_up(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os
     if !s.reaching { s.awaited = "" }
 }
 
-fn go_back(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+fn go_back(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os } {
     let i = s.tab
     let to = s.tabs[i].back.pop() ?? return
     let old = std.mem.replace(mut s.tabs[i].path, move to)
@@ -265,7 +265,7 @@ fn go_back(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.
     enter(mut s)
 }
 
-fn go_forward(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+fn go_forward(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os } {
     let i = s.tab
     let to = s.tabs[i].forward.pop() ?? return
     let old = std.mem.replace(mut s.tabs[i].path, move to)
@@ -273,21 +273,21 @@ fn go_forward(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files, smoo
     enter(mut s)
 }
 
-fn new_tab(mut s: State, move to: str) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+fn new_tab(mut s: State, move to: str) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os } {
     if s.tabs.len() >= 12 { return }
     s.tabs.push(Tab { path: move to })
     s.tab = s.tabs.len() - 1
     enter(mut s)
 }
 
-fn close_tab(mut s: State, i: u64) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+fn close_tab(mut s: State, i: u64) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os } {
     if s.tabs.len() == 1 { smooth.Layer.close(); return }
     let _ = s.tabs.remove(i) ?? return
     if s.tab > i || s.tab == s.tabs.len() { s.tab -= 1 }
     enter(mut s)
 }
 
-fn turn_tab(mut s: State, by: u64) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+fn turn_tab(mut s: State, by: u64) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os } {
     if s.tabs.len() == 1 { return }
     s.tab = (s.tab + by) % s.tabs.len()
     enter(mut s)
@@ -404,7 +404,7 @@ fn begin_address(mut s: State) needs { smooth.Layer } {
     all_of()
 }
 
-fn set_filter(mut s: State, move to: str) needs { smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+fn set_filter(mut s: State, move to: str) needs { smooth.Layer, smooth.Files, smooth.os.Os } {
     if to == s.filter { return }
     s.filter = move to
     seek(mut s)
@@ -414,7 +414,7 @@ fn set_filter(mut s: State, move to: str) needs { smooth.Layer, smooth.Files, sm
     all_of()
 }
 
-fn on_typed(mut s: State, how: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+fn on_typed(mut s: State, how: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os } {
     let what = s.typing
     if what == .Many { many_typed(mut s, how); return }
     let text = typed()
@@ -468,7 +468,7 @@ const ADMIN: i32 = 14
 const INFO: i32 = 15
 const SORT: i32 = 16
 
-fn possible(s: State, id: i32) -> bool needs { smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+fn possible(s: State, id: i32) -> bool needs { smooth.Files, smooth.os.Os } {
     let here = !path(s).is_empty() && s.readable
     let free = here && !s.inside && !netted(s)
     if id == BACK { !s.tabs[s.tab].back.is_empty() }
@@ -485,7 +485,7 @@ fn possible(s: State, id: i32) -> bool needs { smooth.Files, smooth.os.Os, smoot
     else { true }
 }
 
-fn clip(mut s: State, cut: bool) needs { smooth.Files, smooth.Layer, smooth.os.Os, smooth.zip.Desk } {
+fn clip(mut s: State, cut: bool) needs { smooth.Files, smooth.Layer, smooth.os.Os } {
     let all = paths(s)
     if s.inside { zip(mut s, TO_CLIPBOARD, all); return }
     if all.is_empty() || smooth.Files.put(std.bytes.of_str(all), if cut { 1 } else { 0 }) == 0 { return }
@@ -493,7 +493,7 @@ fn clip(mut s: State, cut: bool) needs { smooth.Files, smooth.Layer, smooth.os.O
     all_of()
 }
 
-fn create(mut s: State, text: u32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+fn create(mut s: State, text: u32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os } {
     if !s.filter.is_empty() { set_filter(mut s, "") }
     let buf = Vec.filled<u8>(256, 0u8)
     let n = smooth.Files.create(std.bytes.of_str(path(s)), text, mut buf.items.slice_mut(0, 256))
@@ -503,7 +503,7 @@ fn create(mut s: State, text: u32) needs { smooth.Win, smooth.Layer, smooth.File
     reload(mut s)
 }
 
-fn open(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+fn open(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os } {
     if s.at < 0 || s.at >= rows(s) { return }
     if binned(s) { s.note = smooth.t("What is in the Recycle Bin has to be restored before it can be opened"); all_of(); return }
     let to = below(path(s), s.entries[s.at.to_u64()].name)
@@ -512,7 +512,7 @@ fn open(mut s: State) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.
     else { smooth.Win.open(std.bytes.of_str(to)) }
 }
 
-fn run_tool(mut s: State, id: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell, smooth.os.Os, smooth.zip.Desk } {
+fn run_tool(mut s: State, id: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell, smooth.os.Os } {
     if !possible(s, id) { return }
     s.note = ""
     if id == BACK { go_back(mut s) }
@@ -550,7 +550,7 @@ pub fn deed(kind: u32) -> str {
     if kind == 1 { smooth.t("copying") } else if kind == 2 { smooth.t("moving") } else if kind == 3 { smooth.t("deleting") } else if kind == 4 { smooth.t("renaming") } else if kind == 8 { smooth.t("restoring") } else { smooth.t("making something new") }
 }
 
-fn undo(mut s: State, again: u32) needs { smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+fn undo(mut s: State, again: u32) needs { smooth.Layer, smooth.Files, smooth.os.Os } {
     if smooth.Files.busy() == 1 { if s.due.len() < 20 { s.due.push(again) }; return }
     let kind = smooth.Files.undo_kind(again)
     if kind == 0 { s.note = if again == 1 { smooth.t("There is nothing to do again") } else { smooth.t("There is nothing to undo") }; all_of(); return }
@@ -579,7 +579,7 @@ fn place_of(s: State, hit: Hit, here: str) -> str {
     }
 }
 
-fn dragged(mut s: State, x: i32, y: i32, how: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+fn dragged(mut s: State, x: i32, y: i32, how: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os } {
     let hit: Hit = if how == 1 && s.look.kind == 0 && !s.many.on && !s.ask.on { at(s, x, y) } else { .Nothing }
     let to = goal(s, hit)
     if to.is_empty() { hit = .Nothing }
@@ -610,7 +610,7 @@ pub fn frame(mut s: State, x: i32, y: i32) {
     s.from = s.at
 }
 
-fn moved(mut s: State, x: i32, y: i32, drag: bool) needs { smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+fn moved(mut s: State, x: i32, y: i32, drag: bool) needs { smooth.Layer, smooth.Files, smooth.os.Os } {
     if s.many.on { return }
     if s.ask.on { let i = ask_hit(s, x, y); if i != s.ask.hot { s.ask.hot = i; all_of() }; return }
     if s.look.kind != 0 { if s.look.held && drag { look_seek(mut s, x) }; return }
@@ -642,7 +642,7 @@ fn let_go(mut s: State) needs { smooth.Layer } {
 fn grey(on: bool) -> str { if on { "" } else { "!" } }
 
 /// The menu of the picked rows, or of the folder itself when nothing is picked.
-fn more(mut s: State, x: i32, y: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell, smooth.os.Os, smooth.zip.Desk } {
+fn more(mut s: State, x: i32, y: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell, smooth.os.Os } {
     if binned(s) { bin_menu(mut s, x, y); return }
     let here = !path(s).is_empty() && s.readable
     let some = picked(s) > 0
@@ -721,7 +721,7 @@ fn more(mut s: State, x: i32, y: i32) needs { smooth.Win, smooth.Layer, smooth.F
 
 // ---- The mouse and the keys ----
 
-fn click(mut s: State, x: i32, y: i32, how: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell, smooth.os.Os, smooth.zip.Desk } {
+fn click(mut s: State, x: i32, y: i32, how: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell, smooth.os.Os } {
     if s.many.on { many_click(mut s, x, y, how); return }
     if s.ask.on { let i = ask_hit(s, x, y); if i != NONE && how & smooth.RIGHT == 0 { answer(mut s, i == 1) }; return }
     if s.look.kind != 0 { look_click(mut s, x, y, how); return }
@@ -808,7 +808,7 @@ fn point(mut s: State, hot: Hit) needs { smooth.Layer } {
     mark(s, hot)
 }
 
-fn key(mut s: State, code: i32, how: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell, smooth.os.Os, smooth.zip.Desk } {
+fn key(mut s: State, code: i32, how: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell, smooth.os.Os } {
     let ctrl = how & smooth.CTRL != 0
     let shift = how & smooth.SHIFT != 0
     // The buttons at the side of the mouse arrive as these keys, as those of some keyboards do.
@@ -865,7 +865,7 @@ fn key(mut s: State, code: i32, how: i32) needs { smooth.Win, smooth.Layer, smoo
     else if code == 27 { if !s.filter.is_empty() { set_filter(mut s, "") } else { pick(mut s, NONE, 0); all_of() } }
 }
 
-pub fn run(first: str) -> u8 needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell, std.sys.Env, smooth.os.Os, smooth.zip.Desk } {
+pub fn run(first: str) -> u8 needs { smooth.Win, smooth.Layer, smooth.Files, smooth.Shell, std.sys.Env, smooth.os.Os } {
     let s = State { tabs: [] }
     s.tabs.push(Tab { path: tidy(first) })
     s.home = std.os.env("USERPROFILE") ?? "C:\\"

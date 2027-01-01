@@ -353,44 +353,4 @@ void sb_now(int32_t *out, size_t n) {
 
 void sb_chime(void) { MessageBeep(MB_ICONASTERISK); }
 
-// Whether what is on the clipboard may be kept. Password managers and others can ask that it is not.
-bool home_may_keep(void) {
-    static UINT keep_out, history;
-    if (!keep_out) { keep_out = RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing"); history = RegisterClipboardFormatW(L"CanIncludeInClipboardHistory"); }
-    if (IsClipboardFormatAvailable(keep_out)) return false;
-    if (!IsClipboardFormatAvailable(history)) return true;
-    // When the wish cannot be read, it counts as a no.
-    if (!OpenClipboard(layer_window())) return false;
-    HANDLE h = GetClipboardData(history);
-    const DWORD *may = h && GlobalSize(h) >= 4 ? GlobalLock(h) : NULL;
-    bool ok = may && *may;
-    if (may) GlobalUnlock(h);
-    CloseClipboard();
-    return ok;
-}
 
-// What was just copied: t and the text, or f and the paths, one in each line. Nothing when the program that copied it
-// asks, as password managers do, that it is not kept.
-uint64_t sb_copied(uint8_t *out, size_t cap) {
-    uint64_t n = 0;
-    HANDLE h;
-    bool ok = home_may_keep();
-    if (!ok || cap < 8 || !OpenClipboard(layer_window())) return 0;
-    if (ok && (h = GetClipboardData(CF_HDROP)) != NULL) {
-        UINT files = DragQueryFileW(h, 0xFFFFFFFF, NULL, 0);
-        out[n++] = 'f';
-        for (UINT i = 0; i < files && n + 1600 < cap; i++) {
-            wchar_t p[520];
-            n += (uint64_t)WideCharToMultiByte(CP_UTF8, 0, p, (int)DragQueryFileW(h, i, p, 520), (char *)out + n, (int)(cap - n), NULL, NULL);
-            out[n++] = '\n';
-        }
-    } else if (ok && (h = GetClipboardData(CF_UNICODETEXT)) != NULL) {
-        const wchar_t *u = GlobalLock(h);
-        size_t len = u ? wcslen(u) : 0;
-        // A text that is too long to keep is left out, because a part of it would be of no use.
-        if (len && len * 3 < cap - 1) { out[n++] = 't'; n += (uint64_t)WideCharToMultiByte(CP_UTF8, 0, u, (int)len, (char *)out + 1, (int)cap - 1, NULL, NULL); }
-        if (u) GlobalUnlock(h);
-    }
-    CloseClipboard();
-    return n;
-}

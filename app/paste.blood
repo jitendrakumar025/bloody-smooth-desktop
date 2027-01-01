@@ -1,0 +1,318 @@
+/// Files on the clipboard, and what else a folder window asks of Windows in a moment: drives, the folders in its side pane,
+/// what is pinned, shortcuts, and opening something with another program.
+namespace smooth.paste
+
+extern service Paste {
+    fn dropped(h: u64, i: u32, @ptr mut out: [u16], n: u32) -> u32 = "DragQueryFileW";
+    fn dropped_length(h: u64, i: u32, none: u64, n: u32) -> u32 = "DragQueryFileW";
+    fn free(@ptr root: [u16], mut left: u64, mut size: u64, all: u64) -> i32 = "GetDiskFreeSpaceExW";
+    fn volume(@ptr root: [u16], @ptr mut label: [u16], n: u32, a: u64, b: u64, c: u64, d: u64, e: u32) -> i32 = "GetVolumeInformationW";
+    fn errors(how: u32, mut was: u32) -> i32 = "SetThreadErrorMode";
+    fn about(h: u64, kind: u32, @ptr path: [u16], page: u64) -> i32 = "SHObjectProperties";
+    fn open_with(h: u64, @ptr about: [u8]) -> i32 = "SHOpenWithDialog";
+    @c_symbol("smooth_pins_read")
+    fn pins_thread() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("smooth_open_with")
+    fn open_thread() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("smooth_make_links")
+    fn links_thread() -> std.ffi.CFn<fn(u64) -> u32>;
+}
+
+// ---- The clipboard ----
+
+const FILES: u32 = 15
+const COPIED: u32 = 5
+const CUT: u32 = 2
+
+/// Puts files, one path per line, on the clipboard the way Explorer does, to be copied or moved where they are pasted.
+pub fn put_files(paths: str, cut: bool) -> bool needs { smooth.os.Os } {
+    if paths.is_empty() || smooth.os.Os.clip_open(smooth.os.Os.window()) == 0 { return false }
+    // Where the names begin, and that they are UTF-16.
+    let b = Vec.filled<u8>(20, 0u8)
+    b.put_u32_le(0, 20)
+    b.put_u32_le(16, 1)
+    for u in smooth.os.wide(paths) { let c = if u == 10 { 0u16 } else { u }; b.push((c & 255).to_u8()); b.push((c >> 8).to_u8()) }
+    b.push(0)
+    b.push(0)
+    let _ = smooth.os.Os.clip_empty()
+    smooth.os.put_block(FILES, smooth.os.block(b))
+    smooth.os.put_block(smooth.os.Os.clip_kind(smooth.os.wide("Preferred DropEffect")), smooth.os.block([if cut { 2 } else { 1 }, 0, 0, 0]))
+    let _ = smooth.os.Os.clip_close()
+    true
+}
+@export("sb_put")
+pub fn put(paths: [u8], cut: u32) -> u32 needs { smooth.os.Os } { if put_files(std.text.from_utf8_lossy(paths), cut != 0) { 1 } else { 0 } }
+@export("sb_put_text")
+pub fn put_text(s: [u8]) needs { smooth.os.Os } { let _ = smooth.os.put_text(std.text.from_utf8_lossy(s)) }
+@export("sb_can_paste")
+pub fn can_paste() -> u32 needs { smooth.os.Os } { if smooth.os.Os.clip_has(FILES) != 0 { 1 } else { 0 } }
+
+/// The files in what Windows passes around when some are copied or dragged.
+pub fn dropped(drop: u64) -> Vec<str> needs { smooth.os.Os, Paste } {
+    let out: Vec<str> = []
+    for i in 0..Paste.dropped_length(drop, 0xFFFFFFFF, 0, 0) {
+        let n = Paste.dropped_length(drop, i, 0, 0) + 1
+        let b = smooth.os.room(n.to_u64())
+        let got = Paste.dropped(drop, i, mut b.slice_mut(0, n.to_u64()), n)
+        out.push(smooth.os.first(b, got))
+    }
+    out
+}
+/// The files on the clipboard, a line for each, whether they were cut, and whether one is in the folder `to` already. With
+/// `take` they are about to be pasted.
+fn from_clipboard(to: str, take: bool) -> (str, bool, bool) needs { smooth.os.Os, Paste } {
+    let out = ""
+    let cut = false
+    let same = false
+    if smooth.os.Os.clip_open(smooth.os.Os.window()) == 0 { return (out, cut, same) }
+    let drop = smooth.os.Os.clip_get(FILES)
+    let how = smooth.os.Os.clip_get(smooth.os.Os.clip_kind(smooth.os.wide("Preferred DropEffect")))
+    let at = if how == 0 { 0 } else { smooth.os.Os.global_lock(how) }
+    if at != 0 { cut = smooth.os.half_at(at) & 3 == 2; let _ = smooth.os.Os.global_unlock(how) }
+    if drop != 0 {
+        for path in dropped(drop) {
+            if smooth.system.same(smooth.files.folder_of(path), to) { same = true }
+            out.push("${path}\n")
+        }
+    }
+    // What was cut can be pasted once. Cut files that already are where they are pasted stay as they are.
+    if !out.is_empty() && cut && !same && take { let _ = smooth.os.Os.clip_empty() }
+    let _ = smooth.os.Os.clip_close()
+    (out, cut, same)
+}
+/// Without what is at the end of a folder's path, except for a drive.
+fn bare(dir: [u8]) -> str { let n = dir.len; while n > 3 && dir[n - 1] == '\\' { n -= 1 }; std.text.from_utf8_lossy(dir[0..n]) }
+
+/// Copies or moves the files on the clipboard into a folder. Returns 1 when an operation started.
+@export("sb_paste")
+pub fn paste(dir: [u8]) -> u32 needs { smooth.os.Os, Paste, smooth.files.Files, smooth.find.Finder } {
+    let to = bare(dir)
+    let (paths, cut, same) = from_clipboard(to, true)
+    if paths.is_empty() || (cut && same) { 0 } else { smooth.files.take(paths, to, cut, same) }
+}
+
+// ---- Places ----
+
+/// One line per drive with a disk in it: path, label, bytes free, bytes in all, and 1 for the drive with Windows or 2 for a far one.
+@export("sb_drives")
+pub fn drives(mut out: [u8]) -> u64 needs { smooth.os.Os, Paste, smooth.far.Far } {
+    let all = smooth.os.Os.drives()
+    let home = smooth.os.windows_folder()
+    let was: u32 = 0
+    let _ = Paste.errors(1, mut was)
+    let s = ""
+    for i in 0u32..26 {
+        if all >> i & 1 == 0 { continue }
+        let letter = std.text.from_utf8_lossy(['A' + i.to_u8()])
+        let root = smooth.os.wide("${letter}:\\")
+        let kind = smooth.os.Os.drive_kind(root)
+        let left: u64 = 0
+        let size: u64 = 0
+        let label = ""
+        if kind == 4 {
+            // A computer that does not answer would hold this up for a long time.
+            let d = smooth.far.drive(i)
+            label = d.0.clone(); left = d.1; size = d.2
+        } else {
+            if Paste.free(root, mut left, mut size, 0) == 0 { continue }
+            let b = smooth.os.room(261)
+            if Paste.volume(root, mut b.slice_mut(0, 261), 261, 0, 0, 0, 0, 0) != 0 { label = smooth.os.upto_end(b) }
+            if label.is_empty() { label = if kind == 2 { smooth.t("USB drive") } else { smooth.t("Local Disk") } }
+        }
+        s.push("${letter}:\\\t${label}\t${left}\t${size}\t${if kind == 4 { "2" } else if home.starts_with(letter) { "1" } else { "0" }}\n")
+    }
+    let _ = Paste.errors(was, mut was)
+    smooth.system.give_lines(s, mut out)
+}
+
+/// The folders of the side pane, a line for each in the order Desktop, Downloads, Pictures, Documents, Music, Videos and
+/// OneDrive. Windows says where they are, because they can be moved, to OneDrive for example. A line is empty without one.
+@export("sb_places")
+pub fn places(mut out: [u8]) -> u64 needs { smooth.os.Os } {
+    let s = ""
+    for id in ["b4bfcc3a-db2c-424c-b029-7fe99a87c641", "374de290-123f-4565-9164-39c4925e467b", "33e28130-4e1e-4676-835a-98395c3bc3bb", "fdd39ad0-238f-46af-adb4-6c85480369c7"
+        "4bd8d571-6d19-48d3-be97-422220080e43", "18989b1d-99b5-455b-841c-ab7c74e4ddfc", "a52bba46-e9e1-435f-b3d9-28daa648c0f6"] { s.push("${smooth.os.known(id)}\n") }
+    smooth.system.give_lines(s, mut out)
+}
+
+// ---- What is pinned to Quick access ----
+
+struct Pins { asked: bool, news: bool, text: str }
+fn no_pins() -> Pins { Pins { asked: false, news: false, text: "" } }
+impl smooth.os.Kept for Pins {
+    fn store(x: Pins, mut to: smooth.os.Out) { to.yes(x.asked); to.yes(x.news); to.text(x.text) }
+    fn fetch(mut from: smooth.os.In) -> Pins { Pins { asked: from.yes(), news: from.yes(), text: from.text() } }
+}
+
+/// Windows needs a tenth of a second or more for this list, so it is read on a thread. A line for each: D or F, whether it is
+/// pinned (folders that are used often are in the list too), and the path. A test has a list of its own.
+@c_fn("smooth_pins_read")
+pub fn pins_thread(_x: u64) -> u32 {
+    provide { smooth.os.Os, std.Unsafe } { provide { smooth.os.Com } {
+        let own = smooth.os.env("BLOODY_SMOOTH_TEST_PINS")
+        let found: Option<str> = .None
+        if !own.is_empty() { if smooth.disk.all_of(own, 65534) is .Some { value: b } { found = .Some(std.text.from_utf8_lossy(b)) } }
+        else if smooth.os.Os.com_begin(0, 2) >= 0 { found = read_pins(); smooth.os.Os.com_end() }
+        let is = found is .Some { value: _ }
+        let text = found ?? ""
+        smooth.os.with<Pins, ()>(smooth.os.PINS, no_pins, { mut p => { p.asked = false; if is { p.news = true; p.text = text.clone() } } })
+        if is { let _ = smooth.os.Os.post(smooth.os.Os.window(), smooth.far.NEWS, 0, 0) }
+    } }
+    0
+}
+fn read_pins() -> Option<str> needs { smooth.os.Os, smooth.os.Com } {
+    let quick = smooth.os.item("shell:::{679f85cb-0220-4080-b29b-5540cc05aab6}")
+    if quick == 0 { return .None }
+    let all = smooth.os.things_in(quick)
+    smooth.os.release(quick)
+    if all == 0 { return .None }
+    let out = ""
+    // Whether something is pinned: System.Home.IsPinned.
+    let key = smooth.os.guid("30c8eef4-a832-41e2-ab32-e3c3ca28fd29")
+    for n in [4u8, 0, 0, 0] { key.push(n) }
+    defer smooth.os.keep(key)
+    loop {
+        let it = smooth.os.next_thing(all)
+        if it == 0 { break }
+        let slot = Vec.filled<u8>(8, 0u8)
+        let pinned = false
+        let more = smooth.os.face(it, "7e9fb0d3-919f-4307-ab2e-9b1860310c93")
+        if more != 0 { pinned = smooth.os.com2(more, 20, smooth.os.at(mut key), smooth.os.at(mut slot)) >= 0 && std.bytes.load_u32_le(slot, 0) != 0; smooth.os.release(more) }
+        slot.put_u64_le(0, 0)
+        let _ = smooth.os.com2(it, 6, 0x20000000 | 0x00400000, smooth.os.at(mut slot))
+        let is = std.bytes.load_u32_le(slot, 0)
+        // A ZIP archive is a folder and a file, and a file here.
+        let dir = is & 0x20000000 != 0 && is & 0x00400000 == 0
+        if dir || pinned { let path = smooth.os.name_in(it, 0x80058000); if !path.is_empty() { out.push("${if dir { "D" } else { "F" }}\t${if pinned { "1" } else { "0" }}\t${path}\n") } }
+        smooth.os.release(it)
+    }
+    smooth.os.release(all)
+    .Some(out)
+}
+@export("sb_pins_ask")
+pub fn pins_ask() needs { smooth.os.Os, Paste } {
+    if smooth.os.with<Pins, bool>(smooth.os.PINS, no_pins, { mut p => std.mem.replace(mut p.asked, true) }) { return }
+    if !smooth.os.start(Paste.pins_thread(), 0) { smooth.os.with<Pins, ()>(smooth.os.PINS, no_pins, { mut p => { p.asked = false } }) }
+}
+/// The list with a line break in front, or nothing when there is no new one.
+@export("sb_pins_news")
+pub fn pins_news(mut out: [u8]) -> u64 needs { smooth.os.Os } {
+    if !smooth.os.begun(smooth.os.PINS) { return 0 }
+    let (news, text) = smooth.os.with<Pins, (bool, str)>(smooth.os.PINS, no_pins, { mut p => let n = std.mem.replace(mut p.news, false); (n, std.mem.replace(mut p.text, "")) })
+    if news { smooth.system.give_lines("\n${text}", mut out) } else { 0 }
+}
+
+// ---- Opening ----
+
+@export("sb_terminal")
+pub fn terminal(dir: [u8]) needs { smooth.os.Os } {
+    let d = smooth.os.wide(std.text.from_utf8_lossy(dir))
+    if smooth.os.Os.open(0, .None, smooth.os.wide("wt.exe"), .Some(smooth.os.wide("-d .")), .Some(d), 1).to_i64() <= 32 { let _ = smooth.os.Os.open(0, .None, smooth.os.wide("powershell.exe"), .None, .Some(d), 1) }
+}
+@export("sb_properties")
+pub fn properties(path: [u8]) needs { smooth.os.Os, Paste } { let _ = Paste.about(smooth.os.Os.window(), 2, smooth.os.wide(std.text.from_utf8_lossy(path)), 0) }
+
+struct Path { path: str }
+impl smooth.os.Kept for Path {
+    fn store(x: Path, mut to: smooth.os.Out) { to.text(x.path) }
+    fn fetch(mut from: smooth.os.In) -> Path { Path { path: from.text() } }
+}
+/// Asks which program shall open a file. Windows' own window for that waits for an answer, so it has a thread.
+@c_fn("smooth_open_with")
+pub fn open_thread(path: u64) -> u32 {
+    provide { smooth.os.Os, Paste } {
+        let p = smooth.os.wide(smooth.os.taken<Path>(path).path)
+        defer smooth.os.keep(p)
+        let _ = smooth.os.Os.com_begin(0, 2)
+        // The file, no kind, and that the choice may be kept and the file is opened then.
+        let b = Vec.filled<u8>(24, 0u8)
+        b.put_u64_le(0, smooth.os.at_wide(mut p))
+        b.put_u32_le(16, 1 | 2 | 4)
+        let _ = Paste.open_with(0, b)
+        smooth.os.Os.com_end()
+    }
+    0
+}
+@export("sb_open_with")
+pub fn open_with(path: [u8]) needs { smooth.os.Os, Paste } { if path.len > 0 { let _ = smooth.os.start(Paste.open_thread(), smooth.os.hand<Path>(Path { path: std.text.from_utf8_lossy(path) })) } }
+
+// ---- Shortcuts ----
+
+struct Links { win: u64, paths: str, to: str }
+impl smooth.os.Kept for Links {
+    fn store(x: Links, mut to: smooth.os.Out) { to.num(x.win); to.text(x.paths); to.text(x.to) }
+    fn fetch(mut from: smooth.os.In) -> Links { Links { win: from.num(), paths: from.text(), to: from.text() } }
+}
+
+/// Makes a shortcut to a path in a folder, and returns where it is, or nothing.
+fn link_to(path: str, dir: str) -> str needs { smooth.os.Os, smooth.os.Com } {
+    // A drive has no name of its own.
+    let name = if path.len() <= 3 { "${smooth.os.said("Drive")} ${path[0..1]}" } else { smooth.disk.last_part(path) }
+    let is_link = std.text.ascii_lower_str(name).ends_with(".lnk")
+    if is_link { name = name[0..name.len() - 4].clone() }
+    for i in 1..1000 {
+        let to = smooth.disk.join(dir, "${name} - Shortcut${if i == 1 { "" } else { " (${i})" }}.lnk")
+        let p = smooth.os.wide(to)
+        // A shortcut to a shortcut is a copy of it.
+        if is_link {
+            if smooth.os.Os.file_copy(smooth.os.wide(path), p, 1) != 0 { return to }
+            if smooth.os.Os.error() != 80 { return "" }
+            continue
+        }
+        let f = smooth.os.Os.file(p, 0x40000000, 0, 0, 1, 0x80, 0)
+        if f == smooth.os.NONE { if smooth.os.Os.error() != 80 { return "" }; continue }
+        let _ = smooth.os.Os.close(f)
+        if write_link(path, to) { return to }
+        let _ = smooth.os.Os.file_delete(p)
+        return ""
+    }
+    ""
+}
+fn write_link(path: str, to: str) -> bool needs { smooth.os.Os, smooth.os.Com } {
+    let it: u64 = 0
+    if smooth.os.Os.com_make(smooth.os.guid("00021401-0000-0000-c000-000000000046"), 0, 1, smooth.os.guid("000214f9-0000-0000-c000-000000000046"), mut it) < 0 { return false }
+    let p = smooth.os.wide(path)
+    let place = smooth.os.wide(to)
+    let dir = smooth.os.wide(smooth.files.folder_of(path))
+    defer smooth.os.keep(p)
+    defer smooth.os.keep(place)
+    defer smooth.os.keep(dir)
+    let ok = false
+    if smooth.os.com1(it, 20, smooth.os.at_wide(mut p)) >= 0 {
+        if smooth.os.Os.attributes(p) & smooth.disk.FOLDER == 0 { let _ = smooth.os.com1(it, 9, smooth.os.at_wide(mut dir)) }
+        let file = smooth.os.face(it, "0000010b-0000-0000-c000-000000000046")
+        if file != 0 { ok = smooth.os.com2(file, 6, smooth.os.at_wide(mut place), 1) >= 0; smooth.os.release(file) }
+    }
+    smooth.os.release(it)
+    ok
+}
+
+@c_fn("smooth_make_links")
+pub fn links_thread(job: u64) -> u32 {
+    provide { smooth.os.Os, smooth.files.Files, std.Unsafe } { provide { smooth.os.Com } {
+        let j = smooth.os.taken<Links>(job)
+        let _ = smooth.os.Os.com_begin(0, 2 | 4)
+        let made: Vec<str> = []
+        for p in std.text.lines(j.paths) { if !p.is_empty() { let to = link_to(p, j.to); if !to.is_empty() { made.push(to) } } }
+        smooth.files.remember_made(made)
+        smooth.files.ends()
+        smooth.os.Os.com_end()
+        smooth.files.Files.job_done(j.win)
+    } }
+    0
+}
+
+/// Makes shortcuts in a folder, to files or, without any, to those on the clipboard.
+@export("sb_links")
+pub fn links(paths: [u8], dir: [u8]) -> u32 needs { smooth.os.Os, Paste, smooth.files.Files } {
+    let to = bare(dir)
+    let all = std.text.from_utf8_lossy(paths)
+    if all.is_empty() { let c = from_clipboard(to, false); all = c.0.clone() }
+    if all.is_empty() || to.is_empty() { return 0 }
+    let win = smooth.files.Files.job()
+    smooth.files.starts()
+    if smooth.os.start(Paste.links_thread(), smooth.os.hand<Links>(Links { win: win, paths: all, to: to })) { return 1 }
+    smooth.files.ends()
+    smooth.files.Files.job_done(win)
+    0
+}

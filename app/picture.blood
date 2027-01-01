@@ -1,0 +1,358 @@
+/// Pictures that Windows reads and writes: files of all kinds, made to fit, what Windows shows for a file, and the finished
+/// picture in files of Photoshop. They are large, so they stay in memory of Windows, which the drawing takes them from.
+namespace smooth.picture
+
+extern service Pictures {
+    fn bitmap(b: u64, n: i32, @ptr mut out: [u8]) -> i32 = "GetObjectW";
+    fn bitmap_free(b: u64) -> i32 = "DeleteObject";
+    fn bits(dc: u64, b: u64, from: u32, lines: u32, @ptr mut out: [u8], @ptr about: [u8], colours: u32) -> i32 = "GetDIBits";
+    fn screen(h: u64) -> u64 = "GetDC";
+    fn screen_back(h: u64, dc: u64) -> i32 = "ReleaseDC";
+    fn value_done(@ptr mut v: [u8]) -> i32 = "PropVariantClear";
+    fn share(f: u64, safety: u64, how: u32, high: u32, low: u32, name: u64) -> u64 = "CreateFileMappingW";
+    fn map(h: u64, how: u32, high: u32, low: u32, n: u64) -> u64 = "MapViewOfFile";
+    fn unmap(at: u64) -> i32 = "UnmapViewOfFile";
+}
+
+/// Points of four bytes each, blue first, line after line from the top. `at` is 0 when there is no picture.
+pub struct Picture { at: u64 = 0, w: u32 = 0, h: u32 = 0 }
+pub fn forget(p: Picture) needs { smooth.os.Os } { if p.at != 0 { let _ = smooth.os.Os.local_free(p.at) } }
+
+/// How a picture is wanted: in a box of this size, or as it is without one.
+pub struct Wish {
+    w: u32 = 0, h: u32 = 0
+    /// Whether it covers the box and is cut off evenly at its sides, instead of fitting into it.
+    cover: bool = false
+    /// Whether the colours are left as they are, and not multiplied by alpha.
+    flat: bool = false
+    /// Whether it is turned the way that the camera was held.
+    upright: bool = false
+}
+
+// ---- Files that Windows can read ----
+
+fn factory() -> u64 needs { smooth.os.Os } {
+    let f: u64 = 0
+    if smooth.os.Os.com_make(smooth.os.guid("cacaf262-9370-4615-a13b-9f5539da4c0a"), 0, 1, smooth.os.guid("ec5ec8a9-c395-4314-9c77-54d7a935ff70"), mut f) < 0 { 0 } else { f }
+}
+/// Calls something that makes a thing and writes it to the place named last. Returns the thing, or 0.
+pub fn made(it: u64, n: u64, args: [u64]) -> u64 needs { smooth.os.Os, smooth.os.Com } {
+    if it == 0 { return 0 }
+    let slot = Vec.filled<u8>(8, 0u8)
+    let a: [u64; 6] = [0, 0, 0, 0, 0, 0]
+    for i in 0..args.len { a[i] = args[i] }
+    a[args.len] = smooth.os.at(mut slot)
+    // What a function does not know of, it does not look at.
+    let hr = smooth.os.com6(it, n, a[0], a[1], a[2], a[3], a[4], a[5])
+    if hr < 0 { 0 } else { std.bytes.load_u64_le(slot, 0) }
+}
+fn size_of(source: u64) -> (u32, u32) needs { smooth.os.Os, smooth.os.Com } {
+    let slot = Vec.filled<u8>(8, 0u8)
+    let at = smooth.os.at(mut slot)
+    if smooth.os.com2(source, 3, at, at + 4) < 0 { (0, 0) } else { (std.bytes.load_u32_le(slot, 0), std.bytes.load_u32_le(slot, 4)) }
+}
+/// The way the camera was held, from 1 to 8 as cameras count.
+fn held(frame: u64) -> u32 needs { smooth.os.Os, smooth.os.Com, Pictures } {
+    let q = made(frame, 8, [])
+    if q == 0 { return 1 }
+    let way: u32 = 1
+    for name in ["/app1/ifd/{ushort=274}", "/ifd/{ushort=274}"] {
+        let u = smooth.os.wide(name)
+        let v = Vec.filled<u8>(24, 0u8)
+        let ok = smooth.os.com2(q, 5, smooth.os.at_wide(mut u), smooth.os.at(mut v)) >= 0
+        smooth.os.keep(u)
+        let n = std.bytes.load_u16_le(v, 8).to_u32()
+        let good = ok && std.bytes.load_u16_le(v, 0) == 18 && n > 0 && n <= 8
+        let _ = Pictures.value_done(mut v.slice_mut(0, 24))
+        if good { way = n }
+        if ok { break }
+    }
+    smooth.os.release(q)
+    way
+}
+fn kind_of(flat: bool) -> Vec<u8> { smooth.os.guid(if flat { "6fddc324-4e03-4bfe-b185-3d77768dc90f" } else { "6fddc324-4e03-4bfe-b185-3d77768dc910" }) }
+/// The same picture in colours that the drawing knows.
+fn converted(f: u64, from: u64, flat: bool) -> u64 needs { smooth.os.Os, smooth.os.Com } {
+    let c = made(f, 10, [])
+    if c == 0 { return 0 }
+    let kind = kind_of(flat)
+    let hr = smooth.os.com6(c, 8, from, smooth.os.at(mut kind), 0, 0, 0, 0)
+    smooth.os.keep(kind)
+    if hr < 0 { smooth.os.release(c); 0 } else { c }
+}
+fn part(n: u32, k: f64) -> u32 { std.num.max((n.to_f64() * k + 0.5).to_u32(), 1) }
+
+/// Reads a picture. Returns its size in the file too, the way up that it is meant.
+pub fn read(path: str, wish: Wish) -> (Picture, u32, u32) needs { smooth.os.Os, smooth.os.Com, Pictures } {
+    let none = (Picture {}, 0u32, 0u32)
+    let f = factory()
+    if f == 0 { return none }
+    let name = smooth.os.wide(path)
+    let d = made(f, 3, [smooth.os.at_wide(mut name), 0, 0x80000000, 0])
+    smooth.os.keep(name)
+    let frame = made(d, 13, [0])
+    let out = if frame == 0 { none } else { taken(f, frame, wish) }
+    smooth.os.release(frame)
+    smooth.os.release(d)
+    smooth.os.release(f)
+    out
+}
+fn taken(f: u64, frame: u64, wish: Wish) -> (Picture, u32, u32) needs { smooth.os.Os, smooth.os.Com, Pictures } {
+    let (fw, fh) = size_of(frame)
+    let none = (Picture {}, 0u32, 0u32)
+    if fw == 0 || fh == 0 { return none }
+    let way = if wish.upright { held(frame) } else { 1 }
+    let side = way >= 5
+    let (bw, bh) = if side { (wish.h, wish.w) } else { (wish.w, wish.h) }
+    let all: Vec<u64> = []
+    let from = frame
+    if wish.upright { from = converted(f, frame, wish.flat); if from == 0 { return none }; all.push(from) }
+    let w = fw
+    let h = fh
+    if bw > 0 && bh > 0 {
+        let a = bw.to_f64() / fw.to_f64()
+        let b = bh.to_f64() / fh.to_f64()
+        let k = if wish.cover { if a > b { a } else { b } } else if a < 1.0 || b < 1.0 { if a < b { a } else { b } } else { 1.0 }
+        let sw = part(fw, k)
+        let sh = part(fh, k)
+        if sw != fw || sh != fh {
+            let s = made(f, 11, [])
+            if s != 0 {
+                all.push(s)
+                if smooth.os.com4(s, 8, from, sw.to_u64(), sh.to_u64(), 3) >= 0 { from = s; w = sw; h = sh }
+            }
+        }
+    }
+    let cut = Vec.filled<u8>(16, 0u8)
+    if wish.cover {
+        let cw = std.num.min(bw, w)
+        let ch = std.num.min(bh, h)
+        cut.put_u32_le(0, (w - cw) / 2)
+        cut.put_u32_le(4, (h - ch) / 2)
+        w = cw
+        h = ch
+    }
+    if !wish.upright { from = converted(f, from, wish.flat); if from != 0 { all.push(from) } }
+    if way > 1 && from != 0 {
+        // Turning asks for single points, so the small picture is finished first.
+        let still = made(f, 18, [from, 2])
+        let t = made(f, 13, [])
+        let ways: [u64; 9] = [0, 0, 8, 2, 16, 3 | 8, 1, 1 | 8, 3]
+        if still != 0 { all.push(still) }
+        if t != 0 {
+            all.push(t)
+            if still != 0 && smooth.os.com2(t, 8, still, ways[way.to_u64()]) >= 0 { from = t; if side { let k = w; w = h; h = k } }
+        }
+    }
+    cut.put_u32_le(8, w)
+    cut.put_u32_le(12, h)
+    let bytes = w.to_u64() * h.to_u64() * 4
+    let px: u64 = if from == 0 || bytes >= (if wish.upright { 200u64 } else { 400u64 }) << 20 { 0 } else { smooth.os.Os.local(0, bytes) }
+    if px != 0 && smooth.os.com4(from, 7, smooth.os.at(mut cut), w.to_u64() * 4, bytes, px) < 0 { let _ = smooth.os.Os.local_free(px); px = 0 }
+    smooth.os.keep(cut)
+    for i in 0..all.len() { smooth.os.release(all[all.len() - 1 - i]) }
+    if px == 0 { return none }
+    (Picture { at: px, w: w, h: h }, if side { fh } else { fw }, if side { fw } else { fh })
+}
+
+/// A picture that covers a box exactly, or none.
+pub fn covering(path: str, w: u32, h: u32) -> Picture needs { smooth.os.Os, smooth.os.Com, Pictures } {
+    let (p, _a, _b) = read(path, Wish { w: w, h: h, cover: true })
+    if p.w == w && p.h == h { return p }
+    forget(p)
+    Picture {}
+}
+/// For `native/bar.c`, which frees it with `LocalFree`.
+@export("picture_cover")
+pub fn cover_out(path: u64, w: u32, h: u32) -> u64 { provide { smooth.os.Os, Pictures, std.Unsafe } { provide { smooth.os.Com } { covering(smooth.os.text_at(path), w, h).at } } }
+
+/// Writes a picture, whose colours are not multiplied by alpha, as a PNG file. Returns whether that was possible.
+pub fn write(path: str, p: Picture) -> bool needs { smooth.os.Os, smooth.os.Com } {
+    let f = factory()
+    if f == 0 { return false }
+    let name = smooth.os.wide(path)
+    let png = smooth.os.guid("1b7cfaf4-713f-473c-bbcd-6137425faeaf")
+    let kind = kind_of(true)
+    let slot = Vec.filled<u8>(8, 0u8)
+    let s = made(f, 14, [])
+    let e = made(f, 8, [smooth.os.at(mut png), 0])
+    let frame: u64 = 0
+    let ok = s != 0 && e != 0 && smooth.os.com2(s, 15, smooth.os.at_wide(mut name), 0x40000000) >= 0 && smooth.os.com2(e, 3, s, 2) >= 0
+    if ok && smooth.os.com2(e, 10, smooth.os.at(mut slot), 0) >= 0 { frame = std.bytes.load_u64_le(slot, 0) }
+    let row = p.w.to_u64() * 4
+    ok = frame != 0 && smooth.os.com1(frame, 3, 0) >= 0 && smooth.os.com2(frame, 4, p.w.to_u64(), p.h.to_u64()) >= 0
+        && smooth.os.com1(frame, 6, smooth.os.at(mut kind)) >= 0 && smooth.os.com4(frame, 10, p.h.to_u64(), row, row * p.h.to_u64(), p.at) >= 0
+        && smooth.os.com0(frame, 12) >= 0 && smooth.os.com0(e, 11) >= 0
+    smooth.os.keep(name)
+    smooth.os.keep(png)
+    smooth.os.keep(kind)
+    smooth.os.release(frame)
+    smooth.os.release(e)
+    smooth.os.release(s)
+    smooth.os.release(f)
+    ok
+}
+
+// ---- What Windows shows for a file ----
+
+/// How points are ordered, as Windows wants to be told: from the top, 32 bits each.
+pub fn order(w: u32, h: u32, from_top: bool) -> Vec<u8> {
+    let b = Vec.filled<u8>(40, 0u8)
+    b.put_u32_le(0, 40)
+    b.put_u32_le(4, w)
+    b.put_u32_le(8, if from_top { 0u32.wrapping_sub(h) } else { h })
+    b.put_u32_le(12, 1 | 32 << 16)
+    b
+}
+/// Memory of Windows with these bytes in it.
+pub fn held_bytes(b: [u8]) -> u64 needs { smooth.os.Os } { let at = smooth.os.Os.local(0, b.len); if at != 0 { let _ = smooth.os.Os.copy_out(at, b, b.len) }; at }
+
+/// Its thumbnail, or its icon where it has none. At most `size` points wide and high.
+pub fn of_file(path: str, size: u32) -> Picture needs { smooth.os.Os, smooth.os.Com, Pictures } {
+    let it: u64 = 0
+    if smooth.os.Os.item(smooth.os.wide(path), 0, smooth.os.guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), mut it) < 0 { return Picture {} }
+    let b = made(it, 3, [size.to_u64() << 32 | size.to_u64(), 0])
+    smooth.os.release(it)
+    if b == 0 { return Picture {} }
+    let about = Vec.filled<u8>(32, 0u8)
+    let got = Pictures.bitmap(b, 32, mut about.slice_mut(0, 32))
+    let w = std.bytes.load_u32_le(about, 4)
+    let h = std.bytes.load_u32_le(about, 8)
+    if h >= 0x80000000 { h = 0u32.wrapping_sub(h) }
+    let out = Picture {}
+    if got != 0 && w > 0 && h > 0 && w <= 2 * size && h <= 2 * size {
+        let n = w.to_u64() * h.to_u64() * 4
+        let px = Vec.filled<u8>(n, 0u8)
+        let dc = Pictures.screen(0)
+        let _ = Pictures.bits(dc, b, 0, h, mut px.slice_mut(0, n), order(w, h, true), 0)
+        let _ = Pictures.screen_back(0, dc)
+        // Some makers of thumbnails leave the alpha out.
+        let any: u8 = 0
+        let i: u64 = 3
+        while i < n && any == 0 { any |= px[i]; i += 4 }
+        if any == 0 { i = 3; while i < n { px[i] = 255; i += 4 } }
+        out = Picture { at: held_bytes(px), w: w, h: h }
+    }
+    let _ = Pictures.bitmap_free(b)
+    out
+}
+
+// ---- Photoshop ----
+
+fn big16(b: [u8], i: u64) -> u32 { b[i].to_u32() << 8 | b[i + 1].to_u32() }
+fn big32(b: [u8], i: u64) -> u32 { big16(b, i) << 16 | big16(b, i + 2) }
+/// The number at a place in the file, in that many bytes.
+fn number(p: u64, n: u64) -> u64 needs { smooth.os.Os } { let out: u64 = 0; for b in smooth.os.bytes_at(p, n) { out = out << 8 | b.to_u64() }; out }
+
+/// These files keep the finished picture at their end, one colour after the other. That is all that is read here.
+pub fn photoshop(path: str, bw: u32, bh: u32) -> Picture needs { smooth.os.Os, Pictures } {
+    let f = smooth.disk.open(path, smooth.disk.READ)
+    if f == 0 { return Picture {} }
+    let n = smooth.disk.size(f)
+    let m: u64 = if n > 30 { Pictures.share(f, 0, 2, 0, 0, 0) } else { 0 }
+    let p: u64 = if m != 0 { Pictures.map(m, 4, 0, 0, 0) } else { 0 }
+    let out = Picture {}
+    if p != 0 { out = unpacked(p, n, bw, bh); let _ = Pictures.unmap(p) }
+    if m != 0 { let _ = smooth.os.Os.close(m) }
+    let _ = smooth.os.Os.close(f)
+    out
+}
+fn unpacked(p: u64, n: u64, bw: u32, bh: u32) -> Picture needs { smooth.os.Os } {
+    let none = Picture {}
+    let top = smooth.os.bytes_at(p, 26)
+    if big32(top, 0) != 0x38425053 { return none }
+    let large = big16(top, 4) == 2
+    let planes = big16(top, 12)
+    let h = big32(top, 14)
+    let w = big32(top, 18)
+    let depth = big16(top, 22)
+    let mode = big16(top, 24)
+    let need: u32 = if mode == 1 { 1 } else if mode == 3 { 3 } else if mode == 4 { 4 } else { 0 }
+    if need == 0 || planes < need || planes > 56 || (depth != 8 && depth != 16) || w == 0 || h == 0 || w > 30000 || h > 30000 { return none }
+    let at: u64 = 26
+    for k in 0..3 {
+        let wide: u64 = if large && k == 2 { 8 } else { 4 }
+        if n - at < wide { return none }
+        let skip = number(p + at, wide)
+        at += wide
+        if skip > n - at { return none }
+        at += skip
+    }
+    if n - at < 2 { return none }
+    let packed = number(p + at, 2)
+    at += 2
+    if packed > 1 || bw == 0 || bh == 0 { return none }
+    let a = bw.to_f64() / w.to_f64()
+    let b = bh.to_f64() / h.to_f64()
+    let k: f64 = if a >= 1.0 && b >= 1.0 { 1.0 } else if a < b { a } else { b }
+    let ow = std.num.max((w.to_f64() * k).to_u64(), 1)
+    let oh = std.num.max((h.to_f64() * k).to_u64(), 1)
+    let ww = w.to_u64()
+    let hh = h.to_u64()
+    let step = (depth / 8).to_u64()
+    let line = ww * step
+    let each: u64 = if large { 4 } else { 2 }
+    let count = if packed != 0 { planes.to_u64() * hh * each } else { 0 }
+    if count > n - at { return none }
+    // How long each line is when it is packed.
+    let sizes = smooth.os.bytes_at(p + at, count)
+    at += count
+    let colours = need.to_u64()
+    let sum = Vec.filled<u32>(ow * oh * colours, 0u32)
+    // To which point each one goes, and how many go to one.
+    let to_x = Vec.filled<u64>(ww, 0u64)
+    let hits_x = Vec.filled<u32>(ow, 0u32)
+    let hits_y = Vec.filled<u32>(oh, 0u32)
+    for x in 0..ww { let o = x * ow / ww; to_x[x] = o * colours; hits_x[o] += 1 }
+    for y in 0..hh { hits_y[y * oh / hh] += 1 }
+    for c in 0..colours { for y in 0..hh {
+        let i = c * hh + y
+        let size = if packed == 0 { line } else if large { big32(sizes, i * 4).to_u64() } else { big16(sizes, i * 2).to_u64() }
+        if size > n - at { return none }
+        let row = smooth.os.bytes_at(p + at, size)
+        if packed != 0 { row = loose(row, line) }
+        at += size
+        let base = y * oh / hh * ow * colours + c
+        for x in 0..ww { sum[base + to_x[x]] += row[x * step].to_u32() }
+    } }
+    let px = Vec.filled<u8>(ow * oh * 4, 255u8)
+    for y in 0..oh { for x in 0..ow {
+        let v = (y * ow + x) * colours
+        let of = std.num.max(hits_x[x] * hits_y[y], 1)
+        let r = sum[v] / of
+        let g = if colours > 1 { sum[v + 1] / of } else { r }
+        let b = if colours > 1 { sum[v + 2] / of } else { r }
+        if colours == 4 { let dark = sum[v + 3] / of; r = r * dark / 255; g = g * dark / 255; b = b * dark / 255 }
+        let o = (y * ow + x) * 4
+        px[o] = b.to_u8()
+        px[o + 1] = g.to_u8()
+        px[o + 2] = r.to_u8()
+    } }
+    Picture { at: held_bytes(px), w: ow.to_u32(), h: oh.to_u32() }
+}
+/// Unpacks a line: after a number come so many bytes as they are, or one that is repeated.
+fn loose(from: [u8], line: u64) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(line)
+    let at: u64 = 0
+    while at < from.len && out.len() < line {
+        let run = from[at].to_u64()
+        at += 1
+        if run == 128 { continue }
+        let room = line - out.len()
+        if run < 128 {
+            let n = std.num.min(std.num.min(run + 1, room), from.len - at)
+            out.push_bytes(from[at..at + n])
+            at += n
+        } else if at < from.len {
+            for _ in 0..std.num.min(257 - run, room) { out.push(from[at]) }
+            at += 1
+        }
+    }
+    while out.len() < line { out.push(0) }
+    out
+}
+
+test "packed lines of Photoshop" {
+    assert loose([2, 7, 8, 9, 254, 5, 128, 0, 1], 8) == [7, 8, 9, 5, 5, 5, 1, 0]
+    assert loose([254, 5], 2) == [5, 5] && loose([5, 1, 2], 3) == [1, 2, 0]
+}

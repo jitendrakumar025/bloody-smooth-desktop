@@ -71,16 +71,16 @@ fn take(mut in: In, n: u32) -> u32 {
 }
 fn bits(mut in: In, n: u32) -> u32 needs { smooth.os.Os } { more(mut in); take(mut in, n) }
 
-fn flush(mut o: Out) needs { smooth.os.Os, smooth.zip.Desk } {
+fn flush(mut o: Out) needs { smooth.os.Os } {
     if o.at == 0 { return }
     o.crc = std.hash.crc32_from(o.crc, o.win.view_of()[0..o.at])
     if smooth.disk.write(o.f, o.total - o.at, o.win.view_of()[0..o.at]) == 0 { o.bad = true; o.unwritten = true }
-    if smooth.zip.Desk.more(o.at) != 0 { o.bad = true; o.stopped = true }
+    if smooth.files.zip_more(o.at) { o.bad = true; o.stopped = true }
     o.at = 0
 }
 
 @inline
-fn put(mut o: Out, b: u8) needs { smooth.os.Os, smooth.zip.Desk } {
+fn put(mut o: Out, b: u8) needs { smooth.os.Os } {
     // An archive must not give more than it says it has.
     if o.total >= o.most { o.bad = true; return }
     o.win[o.at] = b
@@ -90,7 +90,7 @@ fn put(mut o: Out, b: u8) needs { smooth.os.Os, smooth.zip.Desk } {
 }
 
 /// Repeats `n` bytes from `away` before here. The window goes round, so they may be at its end.
-fn repeat_from(mut o: Out, away: u64, n: u64) needs { smooth.os.Os, smooth.zip.Desk } {
+fn repeat_from(mut o: Out, away: u64, n: u64) needs { smooth.os.Os } {
     if n <= o.most - o.total && o.at + n < WINDOW && away <= o.at {
         let from = o.at - away
         if away >= n { o.win.copy_within(o.at, from, n) } else { for i in 0..n { o.win[o.at + i] = o.win[from + i] } }
@@ -162,7 +162,7 @@ fn long_symbol(mut in: In, c: Codes) -> u32 {
 }
 
 /// A block that is not packed.
-fn plain(mut in: In, mut o: Out) needs { smooth.os.Os, smooth.zip.Desk } {
+fn plain(mut in: In, mut o: Out) needs { smooth.os.Os } {
     let _ = take(mut in, (in.n & 7).to_u32())
     let n = bits(mut in, 16)
     let not = bits(mut in, 16)
@@ -197,7 +197,7 @@ fn tables(mut in: In, mut lit: Codes, mut far: Codes) -> bool needs { smooth.os.
 }
 
 /// `wide` is Deflate64, which Explorer uses for large files.
-fn unpack(mut in: In, mut o: Out, wide: bool) needs { smooth.os.Os, smooth.zip.Desk } {
+fn unpack(mut in: In, mut o: Out, wide: bool) needs { smooth.os.Os } {
     let lit = Codes { count: [0; 16], symbol: [0; 320], quick: [0; 1024] }
     let far = Codes { count: [0; 16], symbol: [0; 320], quick: [0; 1024] }
     let last = false
@@ -245,7 +245,7 @@ pub const STOPPED: u32 = 5
 
 /// Unpacks one file of an archive: `packed` bytes at `at` in `f`, to the new file `to`, which must become `size` bytes with this checksum.
 /// The method is 0, 8 or 9.
-pub fn one(f: u64, at: u64, packed: u64, method: u32, to: u64, size: u64, crc: u32) -> u32 needs { smooth.os.Os, smooth.zip.Desk } {
+pub fn one(f: u64, at: u64, packed: u64, method: u32, to: u64, size: u64, crc: u32) -> u32 needs { smooth.os.Os } {
     let in = In { f: f, at: at, left: packed, buf: Vec.filled<u8>(PIECE, 0u8), pos: 0, len: 0, bits: 0, n: 0, bad: false }
     let o = Out { f: to, win: Vec.filled<u8>(WINDOW, 0u8), at: 0, total: 0, most: size, crc: 0, bad: false, unwritten: false, stopped: false }
     if method != 0 { unpack(mut in, mut o, method == 9) } else if packed != size { in.bad = true } else {

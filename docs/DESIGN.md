@@ -7,8 +7,8 @@ manager, each in a process of its own, so that one that fails takes nothing with
 
 - **`app/*.blood`** decides: what is open, what is drawn where, what a click does. This is where new behaviour belongs, with tests beside it in
   `*_tests.blood`.
-- **`app/native/*.c`** draws, listens to the keyboard, and does what Windows calls back for, such as dropping files. Each file covers one
-  subject and says so in its first lines. It used to do much more: the program is being moved to Blood step by step.
+- **`app/native/*.c`** draws, listens to the keyboard and the mouse, and does most of what Windows calls back for, such as dropping files. Each
+  file covers one subject and says so in its first lines. It used to do much more: the program is being moved to Blood step by step.
 
 `app/main.blood` lists what the windows and panels may ask for, as services that a function has to name with `needs`. Behind most of them
 stands a function with `@export` in another `.blood` file, behind the others one in C.
@@ -24,13 +24,20 @@ objects of COM. A file that needs more of them lists its own. New ones have to s
   first one sets 4 MB aside in each program.
 - **An address given to Windows** only holds for as long as its value is in use. Blood frees a value after its last use, so one that Windows
   still reads needs `defer smooth.os.keep(value)`.
+- **Windows calls back** into functions with `@c_fn`. `files.blood` and `look.blood` make objects of COM from a table of such functions in
+  memory of Windows, to be told how far an operation or the player is.
+- **Pictures** are large, so they stay in memory of Windows, and only their address goes from `picture.blood` over `shown.blood`, which keeps
+  those that can be seen, to the drawing.
 - Work that can take long runs on a thread of its own, such as `watch.blood` (app history and rules) for as long as the bar runs, or
   `find.blood`, `gather.blood` and `fetched.blood` for one job.
 
 The subjects: `disk` (reading and writing files, going through folders), `system` (names of programs, drives), `store` (what is kept in
 files of our own), `apps` (open windows, pins, colours), `computer` (battery, network, load), `process`, `measure`, `acts` and `starts`
 (the task manager), `shell` (starting things, tools), `tray`, `taskbar`, `tone`, `front` (screen time), `zones`, `pages` (the internet) and
-`swap` (updates). `zip.blood`, `inflate.blood` and `deflate.blood` (archives) are built on `disk`.
+`swap` (updates). `zip.blood`, `inflate.blood` and `deflate.blood` (archives) are built on `disk`. For the folder window there are `files`
+(copying, moving, deleting, undo), `paste`, `bin`, `far` (the network, administrator, details of a file), `shown` (thumbnails) and `look` (the
+look with the space bar, and the player in a process of its own); for the bar `copied` (what the clipboard held), `deskview` (the icons of the
+desktop) and `language`.
 
 An archive or a page from the internet may hold anything, so what comes from there is checked before it is used.
 

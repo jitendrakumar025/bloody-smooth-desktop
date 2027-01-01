@@ -55,7 +55,7 @@ test "times of DOS go both ways" {
     assert to_dos_time(0) == (0x21, 0) && to_dos_time(0xFFFFFFFFFFFFFFFF) == (0x21, 0)
 }
 test "a folder is packed, listed, unpacked, searched and weighed" {
-    provide { smooth.os.Os, Desk } {
+    provide { smooth.os.Os } {
         let root = temp_folder()
         assert !root.is_empty()
         let dir = "${root}\\Tree"
@@ -90,7 +90,7 @@ test "a folder is packed, listed, unpacked, searched and weighed" {
     }
 }
 test "broken archives do no harm" {
-    provide { smooth.os.Os, Desk } {
+    provide { smooth.os.Os } {
         let root = temp_folder()
         let dir = "${root}\\s"
         let _ = smooth.disk.make(dir)

@@ -125,7 +125,7 @@ extern service Shell {
     fn desk(on: u32) = "sb_desk";
     fn desk_folder(mut out: [u8]) -> u64 = "sb_desk_folder";
     fn desk_windows() = "sb_desk_windows";
-    /// What the last click on the desktop found, and changing how the desktop looks: `native/deskview.c`.
+    /// What the last click on the desktop found, and changing how the desktop looks: `deskview.blood`.
     fn desk_about(mut out: [i32]) = "sb_desk_about";
     fn desk_files(mut out: [u8]) -> u64 = "sb_desk_files";
     fn desk_do(what: u32, value: i32, name: [u8]) = "sb_desk_do";
@@ -135,7 +135,7 @@ extern service Shell {
     fn walls_forget(but: [u8]) = "sb_walls_forget";
 }
 
-/// What a folder window does to files: `native/files.c`. Several paths are given as one text, a line for each.
+/// What a folder window does to files: `files.blood`. Several paths are given as one text, a line for each.
 extern service Files {
     fn trash(paths: [u8]) -> u32 = "sb_trash";
     fn rename(paths: [u8], names: [u8]) -> u32 = "sb_rename";
@@ -149,14 +149,14 @@ extern service Files {
     /// What is pinned to Quick access, read on a thread of its own.
     fn pins_ask() = "sb_pins_ask";
     fn pins_news(mut out: [u8]) -> u64 = "sb_pins_news";
-    /// The Recycle Bin: what is in it, and putting things back (0) or deleting them for good (1): `native/bin.c`.
+    /// The Recycle Bin: what is in it, and putting things back (0) or deleting them for good (1): `bin.blood`.
     fn bin_list(mut out: [u8]) -> u64 = "sb_bin_list";
     fn bin_do(what: u32, paths: [u8]) -> u32 = "sb_bin_do";
     fn terminal(dir: [u8]) = "sb_terminal";
     /// Starts a program or a file (0), or PowerShell in a folder (1), as administrator. Windows always asks first.
     fn admin(what: u32, path: [u8]) = "sb_admin";
     fn tool_admin(what: [u8]) = "sb_tool_admin";
-    /// Other computers and folders on them, asked for on a thread of its own: `native/far.c`. Drives that are such folders.
+    /// Other computers and folders on them, asked for on a thread of its own: `far.blood`. Drives that are such folders.
     fn far(path: [u8]) -> u32 = "sb_far";
     fn far_ask(path: [u8], sign: u32) = "sb_far_ask";
     fn far_state() -> u32 = "sb_far_state";
@@ -181,7 +181,7 @@ extern service Files {
     /// How many operations came to their end since the last time, and the name of what the last one made.
     fn finished() -> u32 = "sb_finished";
     fn made(mut out: [u8]) -> u64 = "sb_made";
-    /// ZIP archives: working on one as `zip.blood` says, and what went wrong: `native/zip.c`.
+    /// ZIP archives: working on one as `zip.blood` says, and what went wrong.
     fn zip_do(what: u32, paths: [u8]) -> u32 = "sb_zip_do";
     fn zip_said() -> u32 = "sb_zip_said";
     /// The sizes of folders (0), and what is further down with a text in its name (1): `find.blood`.
@@ -193,7 +193,7 @@ extern service Files {
     /// Dragging files out of the window, and the folder that dragged files are over.
     fn drag(paths: [u8]) = "sb_drag_files";
     fn aim(folder: [u8]) -> u32 = "sb_aim";
-    /// The look into one file: `native/look.c`.
+    /// The look into one file: `look.blood`.
     fn show(path: [u8]) -> u32 = "sb_look_into";
     fn show_text(mut out: [u8]) -> u64 = "sb_show_text";
     fn show_play(x: i32, y: i32, w: i32, h: i32) -> u32 = "sb_show_play";
@@ -201,7 +201,7 @@ extern service Files {
     fn show_seek(thousandths: u32) = "sb_show_seek";
     fn show_state(mut out: [i32]) = "sb_show_state";
     fn show_end() = "sb_show_end";
-    fn play_run() -> i32 = "sb_play_run";
+    fn play_run(handles: [u8]) = "sb_play_run";
 }
 
 /// What the task manager needs from Windows: `measure.blood`, `acts.blood` and `starts.blood`.
@@ -236,7 +236,7 @@ extern service Layer {
     fn title(s: [u8]) = "sb_title";
     /// How far the tabs in the title bar reach. Tells whether the window fills the screen.
     fn head(end: i32) -> u32 = "sb_head";
-    /// The language of all texts: one of `prefs.tongues`, from 1 on, or that of Windows (0), and the texts in it: `native/words.c`.
+    /// The language of all texts: one of `prefs.tongues`, from 1 on, or that of Windows (0), and the texts in it: `language.blood`.
     fn language(which: u32) -> u32 = "sb_language";
     fn words(s: [u8], mut out: [u8]) -> u64 = "sb_words";
     /// What was typed, with the names of days and months in English.
@@ -444,9 +444,9 @@ pub fn speak(all: Vec<Said>) needs { Layer } {
 pub fn asked_folder(text: str) -> str { text.replace("\"", "\\") }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, smooth.Win, smooth.Layer, smooth.Files, smooth.Shell, smooth.Tasks, smooth.os.Os, smooth.zip.Desk } {
+    provide { std.sys.Host, smooth.Win, smooth.Layer, smooth.Files, smooth.Shell, smooth.Tasks, smooth.os.Os } {
         let a = std.os.args()
-        if a.len() >= 2 && a[0] == "--files" { smooth.folder.run(asked_folder(a[1])) } else if a.len() >= 4 && a[0] == "--play" { let _ = smooth.Files.play_run(); 0 } else if a.len() >= 1 && a[0] == "--tasks" { smooth.tasks.run() } else if a.len() >= 4 && a[0] == "--tone" { smooth.Shell.tone_run(); 0 } else if a.len() >= 1 && a[0] == "--version" { smooth.Shell.update_say(std.bytes.of_str(smooth.bar.VERSION)); 0 } else if a.len() >= 3 && a[0] == "--swap" { smooth.Shell.update_swap(std.bytes.of_str("${a[1]} ${a[2]}")); 0 } else if a.len() >= 1 && a[0] == "--quit" { smooth.Shell.quit_other(); 0 } else if a.len() >= 2 && (a[0] == "--guard" || a[0] == "--guards") { smooth.Shell.guard(std.bytes.of_str(a[1]), if a[0] == "--guards" { 1 } else { 0 }); 0 } else if a.len() >= 1 && a[0] == "--restore" { smooth.Shell.restore(); 0 } else {
+        if a.len() >= 2 && a[0] == "--files" { smooth.folder.run(asked_folder(a[1])) } else if a.len() >= 4 && a[0] == "--play" { smooth.Files.play_run(std.bytes.of_str("${a[1]} ${a[2]} ${a[3]}")); 0 } else if a.len() >= 1 && a[0] == "--tasks" { smooth.tasks.run() } else if a.len() >= 4 && a[0] == "--tone" { smooth.Shell.tone_run(); 0 } else if a.len() >= 1 && a[0] == "--version" { smooth.Shell.update_say(std.bytes.of_str(smooth.bar.VERSION)); 0 } else if a.len() >= 3 && a[0] == "--swap" { smooth.Shell.update_swap(std.bytes.of_str("${a[1]} ${a[2]}")); 0 } else if a.len() >= 1 && a[0] == "--quit" { smooth.Shell.quit_other(); 0 } else if a.len() >= 2 && (a[0] == "--guard" || a[0] == "--guards") { smooth.Shell.guard(std.bytes.of_str(a[1]), if a[0] == "--guards" { 1 } else { 0 }); 0 } else if a.len() >= 1 && a[0] == "--restore" { smooth.Shell.restore(); 0 } else {
             if a.len() >= 1 && a[0] == "--try" { smooth.Shell.try_out() }
             if smooth.Shell.alone() == 1 { smooth.bar.run() } else { 0 }
         }

@@ -53,7 +53,7 @@ void drop_run(void);
 extern bool drop_due;
 const uint32_t *bar_icon(const uint8_t *app, size_t n, bool wait);
 const uint32_t *wall_picture(const uint8_t *s, size_t n, int w, int h);
-const uint32_t *clip_picture(const uint8_t *s, size_t n, int w, int h, bool fill, int *pw, int *ph);
+const uint32_t *clip_picture(const uint8_t *s, size_t n, int w, int h, bool fill, int32_t *size, size_t two);
 
 static HWND win;                     // the window that all below is about: of the bars, the one on the screen at hand
 static HWND first;                   // the one that stays and gets the news: the bar of the main screen, or the only window
@@ -920,12 +920,12 @@ static int font(int size, int weight) {
 
 // Texts are English and marked: `tongue.blood` has them in the language of the user.
 bool words_marked(const uint8_t *s, size_t n);
-size_t words_open(const uint8_t *s, size_t n, char *out, size_t cap);
-const wchar_t *words_face(void);
+uint64_t sb_words(const uint8_t *s, size_t n, uint8_t *out, size_t cap);
+void words_face(wchar_t *out);
 
 static int wide(const uint8_t *s, size_t n, wchar_t *u, int cap) {
     char open[6000];
-    if (words_marked(s, n)) { n = words_open(s, n, open, sizeof open); s = (const uint8_t *)open; }
+    if (words_marked(s, n)) { n = sb_words(s, n, (uint8_t *)open, sizeof open); s = (const uint8_t *)open; }
     int k = n ? MultiByteToWideChar(CP_UTF8, 0, (const char *)s, (int)(n < 1700 ? n : 1700), u, cap) : 0;
     return k || !n ? k : MultiByteToWideChar(CP_UTF8, 0, (const char *)s, (int)(n < (size_t)cap ? n : (size_t)cap), u, cap);
 }
@@ -1259,18 +1259,9 @@ void sb_title(const uint8_t *s, size_t n) {
 }
 
 // Tells of changes in one folder from now on, or of none when there is no path.
-bool bin_named(const wchar_t *path);
-bool bin_watched(wchar_t *out, size_t room);
-HANDLE layer_watching(const wchar_t *dir) { return FindFirstChangeNotificationW(dir, FALSE, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE); }
 void layer_watch(HANDLE w) {
     if (watch != INVALID_HANDLE_VALUE) FindCloseChangeNotification(watch);
     watch = w;
-}
-void sb_watch(const uint8_t *path, size_t n) {
-    wchar_t u[1024];
-    u[wide(path, n, u, 1023)] = 0;
-    if (bin_named(u) && !bin_watched(u, 1024)) n = 0;
-    layer_watch(n ? layer_watching(u) : INVALID_HANDLE_VALUE);
 }
 
 void sb_edit_end(void) {
@@ -1356,7 +1347,7 @@ uint32_t sb_menu(const uint8_t *s, size_t n, int32_t x, int32_t y) {
     return got;
 }
 
-// For files.c: the window that a file operation belongs to, and the count of operations under way.
+// For files.blood: the window that a file operation belongs to, and the count of operations under way.
 HWND layer_job(void) { jobs++; return first; }
 void layer_job_done(HWND h) { PostMessageW(h, MSG_JOB, 0, 0); }
 // The window that news are sent to, and the bar that is at hand.
@@ -1606,8 +1597,9 @@ void sb_picture(int32_t x, int32_t y, int32_t w, int32_t h, int32_t radius, cons
     if (t >= strip_y + strip_h || t + bh <= strip_y || l >= dirty.right || l + bw <= dirty.left) return;
     // Those for the desktop are large, so they are loaded aside and painted when they are there.
     bool wall = n > 5 && !memcmp(s, "wall:", 5);
-    const uint32_t *p = wall ? wall_picture(s + 5, n - 5, bw, bh) : clip_picture(s, n, bw, bh, fill != 0, &pw, &ph);
-    if (wall) { pw = bw; ph = bh; }
+    int32_t size[2] = { bw, bh };
+    const uint32_t *p = wall ? wall_picture(s + 5, n - 5, bw, bh) : clip_picture(s, n, bw, bh, fill != 0, size, 2);
+    pw = size[0]; ph = size[1];
     if (!p) { if (fill) sb_fill(x, y, w, h, radius, 0x18FFFFFF); return; }
     l += (bw - pw) / 2; t += (bh - ph) / 2;
     GdiFlush();
@@ -1645,11 +1637,12 @@ static int CALLBACK is_there(const LOGFONTW *f, const TEXTMETRICW *m, DWORD kind
 // Writes with this typeface from now on, or with the usual one when there is none of that name. Returns whether there is.
 uint32_t sb_face(const uint8_t *s, size_t n) {
     LOGFONTW f = { .lfCharSet = DEFAULT_CHARSET };
-    wchar_t found[LF_FACESIZE] = { 0 }, u[1024];
+    wchar_t found[LF_FACESIZE] = { 0 }, usual[LF_FACESIZE], u[1024];
     int k = wide(s, n, u, 1023);
     u[k] = 0;
     if (k && k < LF_FACESIZE) { wcscpy(f.lfFaceName, u); EnumFontFamiliesExW(ink_dc, &f, is_there, (LPARAM)found, 0); }
-    const wchar_t *to = *found ? u : words_face();
+    words_face(usual);
+    const wchar_t *to = *found ? u : usual;
     if (wcscmp(face, to)) { wcscpy(face, to); forget_fonts(); invalidate_all(); }
     return *found != 0;
 }

@@ -77,11 +77,11 @@ static bool load(void) {
 // ---- The list ----
 
 bool words_marked(const uint8_t *s, size_t n);
-size_t words_open(const uint8_t *s, size_t n, char *out, size_t cap);
+uint64_t sb_words(const uint8_t *s, size_t n, uint8_t *out, size_t cap);
 
 static size_t keep(const uint8_t *s, size_t n) {
     char open[6000];
-    if (words_marked(s, n)) { n = words_open(s, n, open, sizeof open); s = (const uint8_t *)open; }
+    if (words_marked(s, n)) { n = sb_words(s, n, (uint8_t *)open, sizeof open); s = (const uint8_t *)open; }
     if (n > 8000) n = 8000;
     if (used + n + 1 > words_room) {
         size_t more = (used + n + 1) * 2 + 4096;
@@ -430,7 +430,7 @@ static wchar_t field[80];
 static bool named = true;
 void sb_edit_name(const uint8_t *s, size_t n) {
     char open[300];
-    if (words_marked(s, n)) { n = words_open(s, n, open, sizeof open); s = (const uint8_t *)open; }
+    if (words_marked(s, n)) { n = sb_words(s, n, (uint8_t *)open, sizeof open); s = (const uint8_t *)open; }
     int k = MultiByteToWideChar(CP_UTF8, 0, (const char *)s, (int)n, field, 79);
     field[max(k, 0)] = 0;
     named = false;

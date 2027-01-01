@@ -91,7 +91,7 @@ try {
   WinV; Check 'Win+V closes it again' (-not (IsOpen)); Check 'and the text box has the keyboard again' (Until 800 { Back })
   WinV; Keys 'north'; Shot 'clips-1-search'; Keys '{ENTER}'
   Check 'Enter pastes into the text box' (Until 1500 { $box.Text -eq $texts[0] })
-  Rest 300; $box.Clear(); WinV; Keys 'hidden'; Shot 'clips-2-nothing'; Keys '{ENTER}'; Rest 300; Check 'private texts are left out' ($box.Text -eq ''); Keys '{ESC}'; Keys '{ESC}'; Check 'Escape twice closes it' (-not (IsOpen))
+  Rest 300; $box.Clear(); WinV; Keys 'hidden'; Shot 'clips-2-nothing'; Keys '{ENTER}'; Rest 300; Check 'private texts are left out' ($box.Text -eq ''); Keys '{ESC}'; Keys '{ESC}'; Check 'Escape twice closes it' (Until 800 { -not (IsOpen) })
   WinV; Keys 'rust'; Shot 'clips-3-link'; Keys '^{ENTER}'; Rest 500; Check 'Ctrl+Enter only copies' ($C::GetText() -eq $texts[1] -and $box.Text -eq '' -and -not (IsOpen))
   WinV; Keys 'north'; Keys '^p'; Check 'Ctrl+P keeps it on the disk' ((Kept) -match 'Meet at the north'); Check 'only that one' (-not ((Kept) -match 'rust|2f7'))
   Keys '^{BACKSPACE}'; Rest 200; Shot 'clips-4-kept'

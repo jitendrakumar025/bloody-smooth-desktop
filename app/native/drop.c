@@ -11,9 +11,8 @@
 
 HWND layer_here(void);
 bool layer_glass(void);
-void files_take(wchar_t *paths, wchar_t *to, bool move, bool same);
+void files_take(const wchar_t *paths, const wchar_t *to, bool move, bool same);
 bool layer_drag(int screen_x, int screen_y, int how);
-bool bin_named(const wchar_t *path);
 
 static wchar_t *dropped;    // one path in each line
 static bool files, outward; // whether files are over the bar, and whether they come from the bar itself
@@ -63,7 +62,7 @@ static DWORD choose(DWORD keys, DWORD may, bool *same) {
     bool all_here = true, move;
     *same = false;
     if (!carried || !*carried || !k) return DROPEFFECT_NONE;
-    if (bin_named(aim)) return may & DROPEFFECT_MOVE ? DROPEFFECT_MOVE : DROPEFFECT_NONE;
+    if (!wcscmp(aim, L"::bin")) return may & DROPEFFECT_MOVE ? DROPEFFECT_MOVE : DROPEFFECT_NONE;
     if (k > 3 && aim[k - 1] == L'\\') k--;
     move = keys & MK_CONTROL ? false : keys & MK_SHIFT ? true : !_wcsnicmp(carried, aim, 2) && aim[1] == L':';
     if (!(may & DROPEFFECT_MOVE)) move = false; else if (!(may & DROPEFFECT_COPY)) move = true;
@@ -108,7 +107,8 @@ static HRESULT STDMETHODCALLTYPE f_drop(IDropTarget *me, IDataObject *d, DWORD k
         wchar_t *to = _wcsdup(aim);
         size_t k = to ? wcslen(to) : 0;
         if (k > 3 && to[k - 1] == L'\\') to[k - 1] = 0;
-        files_take(carried, to, move, same);
+        if (to) files_take(carried, to, move, same);
+        free(to); free(carried);
         carried = NULL;
         // The files are moved here, so the program they come from must not delete them. It is told that nothing was moved.
         if (move) {

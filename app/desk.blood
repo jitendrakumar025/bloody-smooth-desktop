@@ -1,5 +1,5 @@
 /// The menu of the desktop, for its empty places and for the files on it, and pasting there. It is off until it is
-/// switched on in the settings. What the desktop shows is asked and changed by `native/deskview.c`.
+/// switched on in the settings. What the desktop shows is asked and changed by `deskview.blood`.
 namespace smooth.bar
 
 /// The place where the desktop was clicked, for `Layer.menu`.

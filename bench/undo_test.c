@@ -1,17 +1,40 @@
 // Undoing and doing again without a window: every operation on throwaway files, there and back twice.
-// Blood: bin
-// With: bin.c
-#include "../app/native/files.c"
+// Blood: bin files find zip deflate inflate paste far
+#define _CRT_SECURE_NO_WARNINGS
+#define COBJMACROS
+#include <windows.h>
+#include <shlobj.h>
+#include <shellapi.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+void files_take(const wchar_t *paths, const wchar_t *to, bool move, bool same);
+uint32_t sb_trash(const uint8_t *s, size_t n);
+uint32_t sb_rename(const uint8_t *s, size_t n, const uint8_t *t, size_t m);
+uint32_t sb_bin_do(uint32_t what, const uint8_t *s, size_t n);
+uint64_t sb_create(const uint8_t *s, size_t n, uint32_t text, uint8_t *out, size_t cap);
+uint32_t sb_undo(uint32_t again);
+uint32_t sb_undo_kind(uint32_t again);
+uint32_t sb_undo_partly(void);
 static HANDLE done;
 HWND layer_job(void) { return NULL; }
 void layer_job_done(HWND h) { (void)h; SetEvent(done); }
 HWND layer_window(void) { return NULL; }
-void find_stop(void) {}
-void far_drive(wchar_t a, wchar_t *b, size_t c, uint64_t *d, uint64_t *e) { (void)a; (void)b; (void)c; (void)d; (void)e; }
 bool layer_glass(void) { return false; }
 bool layer_ours(HWND h) { (void)h; return false; }
 void layer_front(HWND h) { (void)h; }
-const wchar_t *words_wide(const char *key) { (void)key; return L"Copy"; }
+void layer_watch(HANDLE h) { (void)h; }
+enum { COPY, MOVE, TRASH, RENAME };
+static wchar_t *widen(const void *s, size_t n) { (void)s; (void)n; return calloc(2, 2); }
+static uint8_t *narrow(const wchar_t *u, size_t *n) { uint8_t *s = malloc(8000); *n = (size_t)WideCharToMultiByte(CP_UTF8, 0, u, -1, (char *)s, 8000, NULL, NULL) - 1; return s; }
+static void start(int kind, wchar_t *paths, wchar_t *to, bool same) {
+    size_t n, m; uint8_t *p = narrow(paths, &n), *t = narrow(to, &m);
+    if (kind == TRASH) sb_trash(p, n); else if (kind == RENAME) sb_rename(p, n, t, m); else files_take(paths, to, kind == MOVE, same);
+    free(p); free(t); free(paths); free(to);
+}
 static wchar_t dir[MAX_PATH];
 static int bad;
 static wchar_t *at(const wchar_t *name) { static wchar_t p[8][600]; static int k; wchar_t *o = p[k = (k + 1) % 8]; swprintf(o, 600, L"%ls\\%ls", dir, name); return o; }
@@ -21,18 +44,15 @@ static void file(const wchar_t *name) { FILE *f = _wfopen(at(name), L"wb"); fput
 static void check(const char *what, bool ok) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad += !ok; }
 static void ready(void) { ULONGLONG t = GetTickCount64(); WaitForSingleObject(done, 20000); if (getenv("TIMES")) printf("  %llu ms\n", GetTickCount64() - t); }
 static wchar_t *lines(const wchar_t *a, const wchar_t *b) { wchar_t *o = calloc(1300, 2); swprintf(o, 1300, L"%ls%ls%ls", at(a), b ? L"\n" : L"", b ? at(b) : L""); return o; }
-static void look(Record *r, const char *what) {
-    if (getenv("LOUD")) for (UINT i = 0; r && i < r->n; i++) { IShellItem *it; SHCreateItemFromIDList(r->all[i].now, &IID_IShellItem, (void **)&it); wchar_t *p = path_of(it); printf("  %s: kind %d now %ls was %ls\n", what, r->kind, p, r->all[i].was ? r->all[i].was : L"-"); free(p); it->lpVtbl->Release(it); }
-}
-static void back(void) { bool any = sb_undo(0); if (any) ready(); look(redo_top, "to do again"); check("  something to undo", any); }
-static void again(void) { bool any = sb_undo(1); if (any) ready(); look(undo_top, "to undo"); check("  something to do again", any); }
+static void back(void) { bool any = sb_undo(0); if (any) ready(); check("  something to undo", any); }
+static void again(void) { bool any = sb_undo(1); if (any) ready(); check("  something to do again", any); }
 int wmain(int argc, wchar_t **argv) {
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     done = CreateEventW(NULL, FALSE, FALSE, NULL);
     GetTempPathW(MAX_PATH, dir); wcscat(dir, L"bloody-smooth-undo");
     if (!CreateDirectoryW(dir, NULL)) { puts("the folder is there already"); return 1; }
     CreateDirectoryW(at(L"d"), NULL); CreateDirectoryW(at(L"to"), NULL); file(L"d\\in.txt"); file(L"a.txt"); file(L"b.txt");
-    start(TRASH, lines(L"d", L"a.txt"), widen(NULL, 0), false); ready(); look(undo_top, "to undo");
+    start(TRASH, lines(L"d", L"a.txt"), widen(NULL, 0), false); ready();
     check("deleted", !is(L"d") && !is(L"a.txt"));
     for (int i = 0; i < 2; i++) { back(); check("deleting undone", is(L"d\\in.txt") && is(L"a.txt")); again(); check("deleted again", !is(L"d") && !is(L"a.txt")); }
     back();

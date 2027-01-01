@@ -17,6 +17,7 @@ extern service Os {
     fn local(how: u32, n: u64) -> u64 = "LocalAlloc";
     fn local_free(p: u64) -> u64 = "LocalFree";
     fn copy_out(to: u64, @ptr from: [u8], n: u64) -> u64 = "memmove";
+    fn move_bytes(to: u64, from: u64, n: u64) -> u64 = "memmove";
     /// A place of `native/cells.c`: waits until nobody else is at it, and tells what is kept there.
     fn cell(place: u32) -> u64 = "sb_cell_open";
     fn cell_close(place: u32, kept: u64) = "sb_cell_close";
@@ -40,6 +41,7 @@ extern service Os {
     /// As many handles as `n`, 8 bytes for each. Returns the place of the one that came.
     fn wait_any(n: u32, @ptr all: [u8], every: i32, ms: u32) -> u32 = "WaitForMultipleObjects";
     fn wait(h: u64, ms: u32) -> u32 = "WaitForSingleObject";
+    fn thread_id() -> u32 = "GetCurrentThreadId";
     fn sleep(ms: u32) = "Sleep";
     fn ticks() -> u64 = "GetTickCount64";
     fn counter(mut out: i64) -> i32 = "QueryPerformanceCounter";
@@ -95,7 +97,7 @@ extern service Os {
     fn reg_copy(from: u64, sub: u64, to: u64) -> i32 = "RegCopyTreeW";
     fn reg_tell(key: u64, deeper: i32, what: u32, event: u64, later: i32) -> i32 = "RegNotifyChangeKeyValue";
 
-    /// The words of the user's language in a text that is marked: `native/words.c`.
+    /// The words of the user's language in a text that is marked: `language.blood`.
     fn words(s: [u8], mut out: [u8]) -> u64 = "sb_words";
 
     // ---- Windows on the screen ----
@@ -133,6 +135,11 @@ extern service Os {
     fn clip_set(kind: u32, h: u64) -> u64 = "SetClipboardData";
     fn clip_get(kind: u32) -> u64 = "GetClipboardData";
     fn clip_close() -> i32 = "CloseClipboard";
+    fn clip_kind(@ptr name: [u16]) -> u32 = "RegisterClipboardFormatW";
+    fn clip_has(kind: u32) -> i32 = "IsClipboardFormatAvailable";
+    fn global_size(h: u64) -> u64 = "GlobalSize";
+    /// A thing of the shell by its path.
+    fn item(@ptr path: [u16], context: u64, @ptr id: [u8], mut out: u64) -> i32 = "SHCreateItemFromParsingName";
     fn global(flags: u32, n: u64) -> u64 = "GlobalAlloc";
     fn global_lock(h: u64) -> u64 = "GlobalLock";
     fn global_unlock(h: u64) -> i32 = "GlobalUnlock";
@@ -192,6 +199,9 @@ pub fn keep<T>(_v: T) {}
 /// The number at an address.
 pub fn number_at(at: u64) -> u64 needs { Os } { let b: [u8; 8] = [0, 0, 0, 0, 0, 0, 0, 0]; let _ = Os.copy(mut b, at, 8); std.bytes.load_u64_le(b, 0) }
 pub fn put_number(at: u64, n: u64) needs { Os } { let b: [u8; 8] = [0, 0, 0, 0, 0, 0, 0, 0]; std.bytes.store_u64_le_slice(mut b, 0, n); let _ = Os.copy_out(at, b, 8) }
+pub fn put_half(at: u64, n: u32) needs { Os } { let b: [u8; 4] = [0, 0, 0, 0]; std.bytes.store_u32_le_slice(mut b, 0, n); let _ = Os.copy_out(at, b, 4) }
+/// Copies bytes from one place in memory of Windows to another.
+pub fn move_bytes(to: u64, from: u64, n: u64) needs { Os } { let _ = Os.move_bytes(to, from, n) }
 pub fn half_at(at: u64) -> u32 needs { Os } { let b: [u8; 4] = [0, 0, 0, 0]; let _ = Os.copy(mut b, at, 4); std.bytes.load_u32_le(b, 0) }
 /// Bytes from an address.
 pub fn bytes_at(at: u64, n: u64) -> Vec<u8> needs { Os } {
@@ -246,6 +256,33 @@ pub fn guid(s: str) -> Vec<u8> {
 // ---- Objects of Windows ----
 
 fn entry(it: u64, n: u64) -> u64 needs { Os } { number_at(number_at(it) + n * 8) }
+/// What `IShellItem` is called, which most functions of the shell want to have.
+pub const ITEM: str = "43826d1e-e718-42ee-bc55-a1e261c37bfe"
+/// The thing at a path, or 0. Whoever gets it releases it.
+pub fn item(path: str) -> u64 needs { Os } { let it: u64 = 0; if Os.item(wide(path), 0, guid(ITEM), mut it) < 0 { 0 } else { it } }
+/// Asks an object for another face of it, or 0.
+pub fn face(it: u64, id: str) -> u64 needs { Os, Com } {
+    let g = guid(id)
+    let slot = Vec.filled<u8>(8, 0u8)
+    let hr = com2(it, 0, at(mut g), at(mut slot))
+    keep(g)
+    if hr < 0 { 0 } else { std.bytes.load_u64_le(slot, 0) }
+}
+/// What is in a folder of Windows, to be asked for with `next_thing`, or 0.
+pub fn things_in(folder: u64) -> u64 needs { Os, Com } {
+    let how = guid("94f60519-2850-4924-aa5a-d15e84868039")
+    let kind = guid("70629033-e363-4a28-a567-0db78006e6d7")
+    let slot = Vec.filled<u8>(8, 0u8)
+    let hr = com4(folder, 3, 0, at(mut how), at(mut kind), at(mut slot))
+    keep(how)
+    keep(kind)
+    if hr < 0 { 0 } else { std.bytes.load_u64_le(slot, 0) }
+}
+/// The next one, or 0 after the last.
+pub fn next_thing(all: u64) -> u64 needs { Os, Com } {
+    let slot = Vec.filled<u8>(8, 0u8)
+    if com3(all, 3, 1, at(mut slot), 0) == 0 { std.bytes.load_u64_le(slot, 0) } else { 0 }
+}
 /// Calls the function at a place in an object's list, with up to four numbers or addresses.
 pub fn com0(it: u64, n: u64) -> i32 needs { Os, Com } { Com.call0(entry(it, n), it) }
 pub fn com1(it: u64, n: u64, a: u64) -> i32 needs { Os, Com } { Com.call1(entry(it, n), it, a) }
@@ -299,6 +336,20 @@ pub const ZONES: u32 = 18
 pub const FILES: u32 = 19
 /// Two, one for each kind.
 pub const LINES: u32 = 20
+pub const JOBS: u32 = 22
+pub const UNDO: u32 = 23
+pub const PINS: u32 = 24
+pub const FAR: u32 = 25
+pub const FAR_LIST: u32 = 26
+pub const FAR_ROOM: u32 = 27
+/// What went wrong with an archive.
+pub const ZIP: u32 = 28
+/// Four, one for each kind of picture.
+pub const SHOWN: u32 = 29
+pub const LOOK: u32 = 33
+pub const COPIED: u32 = 34
+pub const DESK_VIEW: u32 = 35
+pub const LANGUAGE: u32 = 36
 
 /// Lets one at a time at what is kept in a place. `fresh` makes it the first time. Nothing in `f` may come back here for the same place.
 pub fn with<T: Kept, R>(place: u32, fresh: () -> T from {}, f: (mut T) -> R from { f }) -> R needs { Os } {
@@ -319,8 +370,10 @@ pub struct Out { b: std.bytes.Bytes }
 pub struct In { b: Vec<u8>, at: u64 = 0 }
 pub fn Out.num(mut o: Out, n: u64) { o.b.push_u64_le(n) }
 pub fn Out.bytes(mut o: Out, v: [u8]) { o.b.push_u64_le(v.len); o.b.push_bytes(v) }
+pub fn Out.yes(mut o: Out, x: bool) { o.b.push_u64_le(if x { 1 } else { 0 }) }
 pub fn Out.text(mut o: Out, s: str) { o.b.push_u64_le(s.len()); o.b.push_str(s) }
 pub fn In.num(mut i: In) -> u64 { let n = std.bytes.load_u64_le(i.b, i.at); i.at += 8; n }
+pub fn In.yes(mut i: In) -> bool { i.num() != 0 }
 pub fn In.bytes(mut i: In) -> Vec<u8> { let n = i.num(); let from = i.at; i.at += n; i.b[from..i.at].to_vec() }
 pub fn In.text(mut i: In) -> str { std.text.from_utf8_lossy(i.bytes()) }
 fn read<T: Kept>(raw: u64) -> T needs { Os } { let i = In { b: bytes_at(raw + 8, number_at(raw)) }; T.fetch(mut i) }
@@ -340,6 +393,8 @@ fn write<T: Kept>(raw: u64, v: T) -> u64 needs { Os } {
 /// Gives a value to a new thread as its argument, and takes it there.
 pub fn hand<T: Kept>(v: T) -> u64 needs { Os } { write<T>(0, v) }
 pub fn taken<T: Kept>(raw: u64) -> T needs { Os } { let v = read<T>(raw); let _ = Os.local_free(raw); v }
+/// Looks at such a value without taking it.
+pub fn peek<T: Kept, R>(raw: u64, f: (T) -> R from { f }) -> R needs { Os } { let v = read<T>(raw); f(v) }
 
 /// Whether something is kept in a place yet.
 pub fn begun(place: u32) -> bool needs { Os } { let raw = Os.cell(place); Os.cell_close(place, raw); raw != 0 }
@@ -434,20 +489,29 @@ pub fn run(exe: str, line: str, keep_it: bool) -> Option<(u32, u64)> needs { Os 
 
 /// Runs a tool of Windows as administrator. Windows asks the person first. Returns whether that was a yes.
 pub fn run_as_admin(file: str, how: str) -> bool needs { Os } {
+    // To wait until it is started, and to show no window about errors.
+    as_admin(file, how, "", 0x100 | 0x400, 0)
+}
+/// The same with a window, in a folder.
+pub fn show_as_admin(file: str, how: str, dir: str) -> bool needs { Os } { as_admin(file, how, dir, 0x100, 1) }
+fn as_admin(file: str, how: str, dir: str, flags: u32, show: u32) -> bool needs { Os } {
     let verb = wide("runas")
     let f = wide(file)
     let h = wide(how)
     defer keep(verb)
     defer keep(f)
     defer keep(h)
+    let d = wide(dir)
+    defer keep(d)
     let e = Vec.filled<u8>(112, 0u8)
     e.put_u32_le(0, 112)
-    // To wait until it is started, and to show no window about errors.
-    e.put_u32_le(4, 0x100 | 0x400)
+    e.put_u32_le(4, flags)
     e.put_u64_le(8, Os.window())
     e.put_u64_le(16, at_wide(mut verb))
     e.put_u64_le(24, at_wide(mut f))
-    e.put_u64_le(32, at_wide(mut h))
+    if !how.is_empty() { e.put_u64_le(32, at_wide(mut h)) }
+    if !dir.is_empty() { e.put_u64_le(40, at_wide(mut d)) }
+    e.put_u32_le(48, show)
     Os.open_as(mut e.items.slice_mut(0, 112)) != 0
 }
 
@@ -511,6 +575,18 @@ pub fn reg_names(key: u64) -> Vec<str> needs { Os } {
 }
 
 // ---- The clipboard ----
+
+/// Bytes in memory that the clipboard can have, or 0.
+pub fn block(b: [u8]) -> u64 needs { Os } {
+    let h = Os.global(2, b.len)
+    let to = if h == 0 { 0 } else { Os.global_lock(h) }
+    if to == 0 { return 0 }
+    let _ = Os.copy_out(to, b, b.len)
+    let _ = Os.global_unlock(h)
+    h
+}
+/// Puts such memory on the clipboard, which is open. It belongs to Windows then.
+pub fn put_block(kind: u32, h: u64) needs { Os } { if h != 0 && Os.clip_set(kind, h) == 0 { let _ = Os.global_free(h) } }
 
 /// Puts a text on the clipboard.
 pub fn put_text(s: str) -> bool needs { Os } {

@@ -1,18 +1,33 @@
 // The Recycle Bin without a window: a made-up one with notes of both versions and broken ones, putting back, deleting for
 // good. With "real" it only counts what Windows has and what we read, and puts one sample file of its own back.
-// Blood: bin
-// With: bin.c
-#include "../app/native/files.c"
+// Blood: bin files find zip deflate inflate paste far
+#define _CRT_SECURE_NO_WARNINGS
+#define COBJMACROS
+#include <windows.h>
+#include <shlobj.h>
+#include <shellapi.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+void files_take(const wchar_t *paths, const wchar_t *to, bool move, bool same);
+uint32_t sb_trash(const uint8_t *s, size_t n);
+uint32_t sb_rename(const uint8_t *s, size_t n, const uint8_t *t, size_t m);
+uint32_t sb_bin_do(uint32_t what, const uint8_t *s, size_t n);
+uint64_t sb_create(const uint8_t *s, size_t n, uint32_t text, uint8_t *out, size_t cap);
+uint32_t sb_undo(uint32_t again);
+uint32_t sb_undo_kind(uint32_t again);
+uint32_t sb_undo_partly(void);
 static HANDLE done;
 HWND layer_job(void) { return NULL; }
 void layer_job_done(HWND h) { (void)h; SetEvent(done); }
 HWND layer_window(void) { return NULL; }
-void find_stop(void) {}
-void far_drive(wchar_t a, wchar_t *b, size_t c, uint64_t *d, uint64_t *e) { (void)a; (void)b; (void)c; (void)d; (void)e; }
 bool layer_glass(void) { return false; }
 bool layer_ours(HWND h) { (void)h; return false; }
 void layer_front(HWND h) { (void)h; }
-const wchar_t *words_wide(const char *key) { (void)key; return L"Copy"; }
+void layer_watch(HANDLE h) { (void)h; }
 uint64_t sb_bin_list(uint8_t *out, size_t cap);
 static int bad;
 static void check(const char *what, bool ok) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) bad++; }

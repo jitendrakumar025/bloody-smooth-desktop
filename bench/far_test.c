@@ -1,26 +1,46 @@
-// Tests app/native/far.c without a window: a made-up network, what would be started as administrator, and details of files.
+// Blood: bin files find zip deflate inflate paste far
+// Tests `app/far.blood` without a window: a made-up network, what would be started as administrator, and details of files.
 // Nothing is started as administrator, and no other computer is asked for anything. far_test.exe <empty folder>
-#include "../app/native/far.c"
+#define _CRT_SECURE_NO_WARNINGS
+#define COBJMACROS
+#include <windows.h>
+#include <shlobj.h>
+#include <shellapi.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+void files_take(const wchar_t *paths, const wchar_t *to, bool move, bool same);
+uint32_t sb_trash(const uint8_t *s, size_t n);
+uint32_t sb_rename(const uint8_t *s, size_t n, const uint8_t *t, size_t m);
+uint32_t sb_bin_do(uint32_t what, const uint8_t *s, size_t n);
+uint64_t sb_create(const uint8_t *s, size_t n, uint32_t text, uint8_t *out, size_t cap);
+uint32_t sb_undo(uint32_t again);
+uint32_t sb_undo_kind(uint32_t again);
+uint32_t sb_undo_partly(void);
+HWND layer_job(void) { return NULL; }
+void layer_job_done(HWND h) { (void)h; }
+bool layer_glass(void) { return false; }
+bool layer_ours(HWND h) { (void)h; return false; }
+void layer_front(HWND h) { (void)h; }
+#include <shlwapi.h>
+void sb_far_ask(const uint8_t *path, size_t n, uint32_t sign);
+void sb_far_watch(void);
+uint32_t sb_far_state(void);
+uint64_t sb_far_news(uint8_t *out, size_t cap);
+uint32_t sb_far(const uint8_t *path, size_t n);
+void sb_admin(uint32_t what, const uint8_t *path, size_t n);
+void sb_detail(const uint8_t *path, size_t n);
+uint32_t sb_detail_news(uint64_t *out, size_t n);
+enum { FINE, SILENT, DENIED, GIVEN_UP };
 #include <wincodec.h>
 static int bad;
 static void check(const char *what, bool ok) { printf("%s  %s\n", ok ? "ok   " : "FAIL ", what); bad += !ok; }
 HWND layer_window(void) { return NULL; }
 static HANDLE watching = INVALID_HANDLE_VALUE;
-HANDLE layer_watching(const wchar_t *dir) { return FindFirstChangeNotificationW(dir, FALSE, FILE_NOTIFY_CHANGE_FILE_NAME); }
 void layer_watch(HANDLE w) { watching = w; }
-DWORD disk_trouble(void) { return GetLastError(); }
-uint64_t sb_disk_list(const uint8_t *path, size_t n, uint8_t *out, size_t cap) {
-    wchar_t dir[1000] = { 0 }; MultiByteToWideChar(CP_UTF8, 0, (const char *)path, (int)n, dir, 999);
-    wchar_t p[1100]; WIN32_FIND_DATAW f; size_t at = 0;
-    swprintf(p, 1100, L"%ls\\*", dir);
-    HANDLE h = FindFirstFileW(p, &f);
-    if (h == INVALID_HANDLE_VALUE) return 0;
-    if (at < cap) out[at] = '\n';
-    at++;
-    do { char u[800]; int k = f.cFileName[0] == L'.' ? 0 : snprintf(u, sizeof u, "F\t0\t0\t\t%ls\n", f.cFileName); if (at + (size_t)k <= cap) memcpy(out + at, u, (size_t)k); at += (size_t)k; } while (FindNextFileW(h, &f));
-    FindClose(h);
-    return at;
-}
 static char text[1 << 20];
 static uint32_t ask(const char *path, uint32_t sign) {
     sb_far_ask((const uint8_t *)path, strlen(path), sign);
@@ -47,6 +67,17 @@ static bool details(const wchar_t *path, uint64_t *out) {
     sb_detail((uint8_t *)u, (size_t)k);
     for (int i = 0; i < 500; i++) { if (sb_detail_news(out, 4)) return true; Sleep(10); }
     return false;
+}
+// What PowerShell would get for a folder, as the test file for starts tells it.
+static bool admin_place(const wchar_t *dir, wchar_t *how, size_t cap) {
+    wchar_t adm[1100], row[4000] = { 0 }; char u[4000];
+    GetEnvironmentVariableW(L"BLOODY_SMOOTH_TEST_ADMIN", adm, 1100); DeleteFileW(adm);
+    sb_admin(1, (const uint8_t *)u, (size_t)WideCharToMultiByte(CP_UTF8, 0, dir, -1, u, sizeof u, NULL, NULL) - 1); Sleep(300);
+    FILE *f = _wfopen(adm, L"rt, ccs=UTF-8"); if (!f) return false;
+    fgetws(row, 4000, f); fclose(f);
+    wchar_t *from = wcsstr(row, L"-NoExit"), *to = from ? wcschr(from, L'\t') : NULL;
+    if (!to) return false;
+    *to = 0; wcsncpy(how, from, cap); return true;
 }
 // Whether PowerShell, started in the ordinary way, really gets to a folder with this name.
 static bool gets_there(const wchar_t *work, const wchar_t *name) {
@@ -88,8 +119,8 @@ int wmain(int n, wchar_t **a) {
     Sleep(3200);
     check("also when the old one comes after it", !(sb_far_state() & 2) && sb_far_state() >> 4 == FINE);
     sb_far_ask(NULL, 0, 2); check("it can be left", sb_far_state() == 0);
-    Lines l = { 0 };
-    check("this computer's own shares can be read", shares(NULL, &l) == FINE); free(l.text);
+    SetEnvironmentVariableW(L"BLOODY_SMOOTH_TEST_NET", NULL);
+    check("this computer's own shares can be read", ask("\\\\127.0.0.1", 0) == FINE); SetEnvironmentVariableW(L"BLOODY_SMOOTH_TEST_NET", net);
     check("which paths are far", sb_far((const uint8_t *)"\\\\a\\b", 5) && !sb_far((const uint8_t *)"\\\\?\\C:\\", 7) && !sb_far((const uint8_t *)"C:\\x", 4) && !sb_far((const uint8_t *)"", 0));
 
     const char *prog = "C:\\Some folder\\it's.exe", *dir = "C:\\a'b; calc $(x)";

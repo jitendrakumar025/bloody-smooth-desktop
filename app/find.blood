@@ -96,7 +96,7 @@ fn find(what: u32, dir: [u8], text: [u8]) needs { smooth.os.Os, Finder } {
     smooth.os.with<Found, ()>(smooth.os.FIND, nothing, { mut f => { f.walkers -= 1; f.kinds[what.to_u64()].busy = false } })
 }
 
-/// For `native/files.c`, before something is done with files: ends both, and waits until no folder is open any more.
+/// For `files.blood`, before something is done with files: ends both, and waits until no folder is open any more.
 @export("find_stop")
 pub fn stop() needs { smooth.os.Os, Finder } {
     if !smooth.os.begun(smooth.os.FIND) { return }

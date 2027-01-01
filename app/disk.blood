@@ -388,15 +388,3 @@ pub fn list(dir: [u8]) -> std.bytes.Bytes needs { smooth.os.Os } {
     leave(walk)
     out
 }
-
-/// The same for `native/far.c`, which asks other computers on a thread of its own. Returns the bytes that the whole list
-/// needs. When that is more than there is room for, nothing was written. After 0, Windows still knows why it could not be read.
-@export("sb_disk_list")
-pub fn list_out(dir: [u8], mut out: [u8]) -> u64 needs { smooth.os.Os } {
-    let all = list(dir)
-    let why = smooth.os.Os.error()
-    let n = all.len()
-    if n <= out.len { let _ = out.copy_from(all.view_of()) }
-    if n == 0 { smooth.os.Os.set_error(why) }
-    n
-}

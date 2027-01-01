@@ -1,5 +1,9 @@
 # Changes
 
+## 0.37.0
+
+- Changed: copying, moving and deleting files with undo, network folders, thumbnails, the look into a file with the space bar, kept copies, the icons of the desktop and the choice of the language are now written in Blood instead of C. This is the fifth step of moving the program to Blood, and with it more than another third of the C code is gone.
+
 ## 0.36.0
 
 - Changed: the task manager, updates, tray icons, hiding the taskbar of Windows, and all that the bar asks of Windows, such as open windows, pinned apps, battery and network, are now written in Blood instead of C. They call Windows directly. This is the fourth step of moving the program to Blood, and with it a third of the C code is gone.

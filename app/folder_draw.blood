@@ -444,7 +444,7 @@ fn draw_columns(s: State) needs { smooth.Layer } {
     if !pc { sign(x, TOP + 6, 8, if s.down { "\u{E70D}" } else { "\u{E70E}" }, GREY) }
 }
 
-pub fn draw(s: State) needs { smooth.Layer, smooth.Files, smooth.os.Os, smooth.zip.Desk } {
+pub fn draw(s: State) needs { smooth.Layer, smooth.Files, smooth.os.Os } {
     let on: Vec<bool> = []
     for t in tools(s) { on.push(possible(s, t.id)) }
     let far = smooth.Files.progress()

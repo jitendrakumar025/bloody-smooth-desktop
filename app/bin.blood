@@ -1,6 +1,6 @@
 /// The Recycle Bin. Windows keeps what was deleted in a folder on each drive: a file $R... with what it was, and beside it a
 /// note $I... with the size, the time and the place it was at. Reading the notes is much faster than asking Windows for each
-/// thing. What is done with them is an operation of `native/files.c`.
+/// thing. What is done with them is an operation of `files.blood`.
 namespace smooth.bin
 
 /// The longest note there can be.
@@ -25,7 +25,7 @@ fn places() -> Vec<str> needs { smooth.os.Os } {
 }
 
 /// Whether a path is something that lies in the bin itself. Nothing else is ever put back or deleted for good.
-fn holds(path: str) -> bool needs { smooth.os.Os } {
+pub fn holds(path: str) -> bool needs { smooth.os.Os } {
     let slash = path.rfind("\\") ?? return false
     if !path[slash + 1..path.len()].starts_with("$$R") || path.len() < slash + 4 { return false }
     let dir = path[0..slash].clone()
@@ -34,8 +34,6 @@ fn holds(path: str) -> bool needs { smooth.os.Os } {
     let user = smooth.system.user()
     !user.is_empty() && dir.len() > 2 && std.text.is_ascii_alpha(dir.byte(0)) && smooth.system.same(dir[1..dir.len()].clone(), ":\\$$Recycle.Bin\\${user}")
 }
-@export("sb_bin_holds")
-pub fn holds_it(path: [u8]) -> u32 needs { smooth.os.Os } { if holds(std.text.from_utf8_lossy(path)) { 1 } else { 0 } }
 
 /// The note beside something in the bin.
 fn note_of(path: str) -> str { let i = path.rfind("\\") ?? return ""; "${path[0..i]}\\$$I${path[i + 3..path.len()]}" }
@@ -71,30 +69,25 @@ fn read_note(path: str, mut buf: Vec<u8>) -> Option<(u64, u64, str)> needs { smo
 }
 
 /// Where something in the bin was before.
-@export("sb_bin_origin")
-pub fn origin(path: [u8], mut out: [u8]) -> u64 needs { smooth.os.Os } {
-    let p = std.text.from_utf8_lossy(path)
-    if !holds(p) { return 0 }
+pub fn was_at(p: str) -> str needs { smooth.os.Os } {
+    if !holds(p) { return "" }
     let buf = Vec.filled<u8>(NOTE, 0u8)
-    let (_, _, was) = read_note(note_of(p), mut buf) ?? return 0
-    smooth.system.give(was, mut out)
+    let (_, _, was) = read_note(note_of(p), mut buf) ?? return ""
+    was
 }
 
 /// Takes away the note of something that is not in the bin any more.
-@export("sb_bin_forget")
-pub fn forget(path: [u8]) needs { smooth.os.Os } {
-    let p = std.text.from_utf8_lossy(path)
+pub fn forget_one(p: str) needs { smooth.os.Os } {
     if holds(p) && !smooth.disk.is_there(p) { let _ = smooth.disk.delete(note_of(p), 0) }
 }
 
 /// The folder in which a change of the bin can be seen: that of the drive with Windows, which is the first one mostly.
-@export("sb_bin_watched")
-pub fn watched(mut out: [u8]) -> u64 needs { smooth.os.Os } {
+pub fn watched() -> str needs { smooth.os.Os } {
     let all = places()
-    if all.is_empty() { return 0 }
+    if all.is_empty() { return "" }
     let home = smooth.system.env("SystemRoot")
-    for p in all { if !home.is_empty() && smooth.system.same(p[0..1].clone(), home[0..1].clone()) { return smooth.system.give(p, mut out) } }
-    smooth.system.give(all[0], mut out)
+    for p in all { if !home.is_empty() && smooth.system.same(p[0..1].clone(), home[0..1].clone()) { return p.clone() } }
+    all[0].clone()
 }
 
 /// All that is in the bin, a line for each like those of folders. The time is when it was deleted, the name is its path in the

@@ -1,0 +1,472 @@
+/// The look into one file with the space bar: what kind it is, its picture, the start of its text, and music and films, which
+/// play in a process of their own.
+namespace smooth.look
+
+extern service Look {
+    fn perceived(@ptr ending: [u16], mut kind: i32, mut how: i32, name: u64) -> i32 = "AssocGetPerceivedType";
+    fn from_ansi(page: u32, flags: u32, @ptr s: [u8], n: i32, @ptr mut out: [u16], room: i32) -> i32 = "MultiByteToWideChar";
+    fn same_handle(from: u64, h: u64, to: u64, mut out: u64, rights: u32, along: i32, how: u32) -> i32 = "DuplicateHandle";
+    fn list_make(at: u64, n: u32, flags: u32, mut size: u64) -> i32 = "InitializeProcThreadAttributeList";
+    fn list_add(at: u64, flags: u32, what: u64, value: u64, n: u64, was: u64, back: u64) -> i32 = "UpdateProcThreadAttribute";
+    fn list_end(at: u64) = "DeleteProcThreadAttributeList";
+    fn module(name: u64) -> u64 = "GetModuleHandleW";
+    fn class_make(@ptr about: [u8]) -> u32 = "RegisterClassW";
+    fn make(more: u32, @ptr class: [u16], title: u64, style: u32, x: i32, y: i32, w: i32, h: i32, within: u64, menu: u64, module: u64, p: u64) -> u64 = "CreateWindowExW";
+    fn unmake(h: u64) -> i32 = "DestroyWindow";
+    fn move_to(h: u64, x: i32, y: i32, w: i32, height: i32, again: i32) -> i32 = "MoveWindow";
+    fn again(h: u64, part: u64, clear: i32) -> i32 = "InvalidateRect";
+    fn paint_begin(h: u64, @ptr mut about: [u8]) -> u64 = "BeginPaint";
+    fn paint_end(h: u64, @ptr about: [u8]) -> i32 = "EndPaint";
+    fn fill(dc: u64, @ptr place: [u8], brush: u64) -> i32 = "FillRect";
+    fn stock(i: i32) -> u64 = "GetStockObject";
+    fn usual(h: u64, m: u32, w: u64, l: u64) -> i64 = "DefWindowProcW";
+    fn wait_news(n: u32, @ptr all: [u8], every: i32, ms: u32, what: u32) -> u32 = "MsgWaitForMultipleObjects";
+    fn message(@ptr mut m: [u8], h: u64, from: u32, to: u32, how: u32) -> i32 = "PeekMessageW";
+    fn hand_out(@ptr m: [u8]) -> i64 = "DispatchMessageW";
+    fn address(f: std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>, from: u64, n: u64) -> u64 = "memmove";
+    fn window_address(f: std.ffi.CFn<fn(u64, u32, u64, u64) -> i64>, from: u64, n: u64) -> u64 = "memmove";
+    @c_symbol("smooth_look_load")
+    fn loader() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("smooth_screen")
+    fn screen_proc() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> i64>;
+    @c_symbol("smooth_player_ask")
+    fn on_ask() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_player_count")
+    fn on_count() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_player_told")
+    fn on_told() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+}
+
+/// What a file can be.
+const NOTHING: u32 = 0
+const PICTURE: u32 = 1
+const TEXT: u32 = 2
+const VIDEO: u32 = 3
+const SOUND: u32 = 4
+const OTHER: u32 = 5
+const FOLDER: u32 = 6
+
+struct Show {
+    path: str = "", kind: u32 = 0
+    /// Counts what was asked for, so that a late picture is thrown away.
+    epoch: u32 = 0
+    /// For which size.
+    asked_w: i32 = 0, asked_h: i32 = 0
+    /// The picture that is painted. Only the window's own thread frees it, so a new one waits beside it until it is painted.
+    now: smooth.picture.Picture = smooth.picture.Picture {}, next: smooth.picture.Picture = smooth.picture.Picture {}, has_next: bool = false
+    /// The size of the picture in the file.
+    real_w: u32 = 0, real_h: u32 = 0
+    /// The player: memory that both processes know, the process, what wakes it, and where a film is shown.
+    shared: u64 = 0, player: u64 = 0, wake: u64 = 0, screen: u64 = 0, started: bool = false
+}
+fn nothing() -> Show { Show {} }
+fn put(mut to: smooth.os.Out, p: smooth.picture.Picture) { to.num(p.at); to.num(p.w.to_u64()); to.num(p.h.to_u64()) }
+fn get(mut from: smooth.os.In) -> smooth.picture.Picture { smooth.picture.Picture { at: from.num(), w: from.num().to_u32(), h: from.num().to_u32() } }
+impl smooth.os.Kept for Show {
+    fn store(x: Show, mut to: smooth.os.Out) {
+        to.text(x.path); to.num(x.kind.to_u64()); to.num(x.epoch.to_u64()); to.num(x.asked_w.to_u64()); to.num(x.asked_h.to_u64())
+        put(mut to, x.now); put(mut to, x.next); to.yes(x.has_next); to.num(x.real_w.to_u64()); to.num(x.real_h.to_u64())
+        to.num(x.shared); to.num(x.player); to.num(x.wake); to.num(x.screen); to.yes(x.started)
+    }
+    fn fetch(mut from: smooth.os.In) -> Show {
+        Show {
+            path: from.text(), kind: from.num().to_u32(), epoch: from.num().to_u32(), asked_w: from.num().to_i32(), asked_h: from.num().to_i32()
+            now: get(mut from), next: get(mut from), has_next: from.yes(), real_w: from.num().to_u32(), real_h: from.num().to_u32()
+            shared: from.num(), player: from.num(), wake: from.num(), screen: from.num(), started: from.yes()
+        }
+    }
+}
+fn show<R>(f: (mut Show) -> R from { f }) -> R needs { smooth.os.Os } { smooth.os.with<Show, R>(smooth.os.LOOK, nothing, f) }
+
+// ---- Its picture ----
+
+struct Ask { path: str, kind: u32, w: u32, h: u32, epoch: u32, size: u32 }
+impl smooth.os.Kept for Ask {
+    fn store(x: Ask, mut to: smooth.os.Out) { to.text(x.path); to.num(x.kind.to_u64()); to.num(x.w.to_u64()); to.num(x.h.to_u64()); to.num(x.epoch.to_u64()); to.num(x.size.to_u64()) }
+    fn fetch(mut from: smooth.os.In) -> Ask { Ask { path: from.text(), kind: from.num().to_u32(), w: from.num().to_u32(), h: from.num().to_u32(), epoch: from.num().to_u32(), size: from.num().to_u32() } }
+}
+@c_fn("smooth_look_load")
+pub fn loader(ask: u64) -> u32 {
+    provide { smooth.os.Os, smooth.picture.Pictures, std.Unsafe } { provide { smooth.os.Com } {
+        let a = smooth.os.taken<Ask>(ask)
+        let _ = smooth.os.Os.com_begin(0, 2 | 4)
+        let p = smooth.picture.Picture {}
+        let real = (0u32, 0u32)
+        if a.kind == PICTURE {
+            let (q, w, h) = smooth.picture.read(a.path, smooth.picture.Wish { w: a.w, h: a.h, upright: true })
+            p = q
+            if p.at != 0 { real = (w, h) } else { p = smooth.picture.photoshop(a.path, a.w, a.h) }
+        }
+        if p.at == 0 { p = smooth.picture.of_file(a.path, a.size) }
+        // One that nobody painted goes at once.
+        let (good, old) = show({ mut s => if s.epoch == a.epoch { let old = s.next; s.next = p.clone(); s.has_next = true; s.real_w = real.0; s.real_h = real.1; (true, old) } else { (false, p.clone()) } })
+        smooth.picture.forget(old)
+        if good { let _ = smooth.os.Os.post(smooth.os.Os.window(), smooth.shown.NEWS, 0, 0) }
+        smooth.os.Os.com_end()
+    } }
+    0
+}
+
+/// The picture of the file that is looked at, in the middle of a box. It is asked for when it is painted first.
+@export("sb_show_paint")
+pub fn paint(x: i32, y: i32, w: i32, h: i32) needs { smooth.os.Os, smooth.shown.Screen, Look } {
+    let bw = smooth.shown.Screen.px(w)
+    let bh = smooth.shown.Screen.px(h)
+    let (ask, path, kind, epoch, p, old) = show({ mut s =>
+        let old = smooth.picture.Picture {}
+        if s.has_next { old = s.now; s.now = s.next; s.next = smooth.picture.Picture {}; s.has_next = false }
+        let ask = !s.path.is_empty() && bw > 0 && bh > 0 && (s.asked_w != bw || s.asked_h != bh)
+        if ask { s.asked_w = bw; s.asked_h = bh; s.epoch = s.epoch.wrapping_add(1) }
+        (ask, if ask { s.path.clone() } else { "" }, s.kind, s.epoch, s.now.clone(), old)
+    })
+    smooth.picture.forget(old)
+    if ask {
+        let size = std.num.min(std.num.min(bw, bh), smooth.shown.Screen.px(if kind == PICTURE { 480 } else { 256 }))
+        let _ = smooth.os.start(Look.loader(), smooth.os.hand<Ask>(Ask { path: path, kind: kind, w: bw.to_u32(), h: bh.to_u32(), epoch: epoch, size: size.to_u32() }))
+    }
+    if p.at != 0 { let _ = smooth.shown.Screen.paint(x, y, w, h, p.at, p.w.to_i32(), p.h.to_i32(), if kind == PICTURE { smooth.shown.Screen.px(4) } else { 0 }) }
+}
+
+// ---- Music and films ----
+
+// Windows' player leaves about 100 MB behind in the process that used it, for good. So it runs in a process of its own,
+// "--play", which is ended together with the look. The two share a little memory, where each number has only one of them
+// that writes it; the film is shown in a window of ours.
+/// Written by the player: whether it plays, where it is, how long all is, and whether it cannot.
+const PLAYING: u64 = 0
+const PLACE: u64 = 8
+const LENGTH: u64 = 16
+const FAILED: u64 = 24
+/// Written by the folder window: how often the button was pressed, how often a place was chosen together with the place in
+/// thousandths, how often the film has to be painted again, whether nothing is to be heard, where films are shown, and the file.
+const TOGGLES: u64 = 32
+const SEEK: u64 = 40
+const REDRAW: u64 = 48
+const MUTED: u64 = 56
+const SCREEN: u64 = 64
+const FILE: u64 = 72
+const SHARED: u64 = 72 + 65536
+
+@c_fn("smooth_player_ask")
+pub fn on_ask(me: u64, id: u64, out: u64, _a: u64, _b: u64, _c: u64, _d: u64) -> i32 {
+    let hr: i32 = -2147467262
+    provide { smooth.os.Os } {
+        let want = smooth.os.bytes_at(id, 16)
+        let ok = want == smooth.os.guid("00000000-0000-0000-c000-000000000046") || want == smooth.os.guid("766c8ffb-5fdb-4fea-a28d-b912996f51bd")
+        smooth.os.put_number(out, if ok { me } else { 0 })
+        if ok { hr = 0 }
+    }
+    hr
+}
+@c_fn("smooth_player_count")
+pub fn on_count(_me: u64, _a: u64, _b: u64, _c: u64, _d: u64, _e: u64, _f: u64) -> i32 { 1 }
+/// What the player tells of has how it went behind the kind.
+@c_fn("smooth_player_told")
+pub fn on_told(me: u64, event: u64, _b: u64, _c: u64, _d: u64, _e: u64, _f: u64) -> i32 {
+    provide { smooth.os.Os } { if smooth.os.half_at(event + 4) >= 0x80000000 { smooth.os.put_number(smooth.os.number_at(me + 8) + FAILED, 1) } }
+    0
+}
+
+/// The process that plays. Its handles come from the folder window: the shared memory, that process, and what wakes it.
+@export("sb_play_run")
+pub fn play_run(args: [u8]) { provide { smooth.os.Os, smooth.picture.Pictures, Look, std.Unsafe } { provide { smooth.os.Com } { play(std.text.from_utf8_lossy(args)) } } }
+fn handle(s: str) -> u64 { let n: u64 = 0; for i in 0..s.len() { if s.byte(i) >= '0' && s.byte(i) <= '9' { n = n.wrapping_mul(10).wrapping_add((s.byte(i) - '0').to_u64()) } }; n }
+fn play(args: str) needs { smooth.os.Os, smooth.os.Com, smooth.picture.Pictures, Look } {
+    let all: Vec<u64> = []
+    for s in args.split(" ") { all.push(handle(s)) }
+    if all.len() < 3 { return }
+    let shared = smooth.picture.Pictures.map(all[0], 0xF001F, 0, 0, SHARED)
+    if shared == 0 { return }
+    let _ = smooth.os.Os.com_begin(0, 2 | 4)
+    let told = smooth.os.Os.local(0x40, 48)
+    smooth.os.put_number(told, told + 16)
+    smooth.os.put_number(told + 8, shared)
+    smooth.os.put_number(told + 16, Look.address(Look.on_ask(), 0, 0))
+    smooth.os.put_number(told + 24, Look.address(Look.on_count(), 0, 0))
+    smooth.os.put_number(told + 32, Look.address(Look.on_count(), 0, 0))
+    smooth.os.put_number(told + 40, Look.address(Look.on_told(), 0, 0))
+    let make = smooth.os.function("mfplay.dll", "MFPCreateMediaPlayer")
+    let slot = Vec.filled<u8>(8, 0u8)
+    let to = smooth.os.number_at(shared + SCREEN)
+    let hr = if make == 0 { -1 } else { smooth.os.Com.call6(make, shared + FILE, 1, 0, told, to, smooth.os.at(mut slot), 0) }
+    let pl = std.bytes.load_u64_le(slot, 0)
+    if hr < 0 || pl == 0 { smooth.os.put_number(shared + FAILED, 1); return }
+    if smooth.os.number_at(shared + MUTED) != 0 { let _ = smooth.os.com1(pl, 24, 1) }
+    let on = Vec.filled<u8>(16, 0u8)
+    on.put_u64_le(0, all[1])
+    on.put_u64_le(8, all[2])
+    // Times are counted in parts of a second, which this stands for.
+    let parts = Vec.filled<u8>(16, 0u8)
+    let v = Vec.filled<u8>(24, 0u8)
+    let toggles: u64 = 0
+    let seek: u64 = 0
+    let redraw: u64 = 0
+    let m = Vec.filled<u8>(48, 0u8)
+    while smooth.os.number_at(shared + FAILED) == 0 {
+        let pressed = smooth.os.number_at(shared + TOGGLES)
+        if pressed != toggles {
+            // Twice is the same as not at all.
+            if (pressed - toggles) % 2 == 1 { let _ = smooth.os.com0(pl, if state(pl) == 2 { 4 } else { 3 }) }
+            toggles = pressed
+        }
+        if smooth.os.com2(pl, 9, smooth.os.at(mut parts), smooth.os.at(mut v)) >= 0 {
+            let length = std.bytes.load_u64_le(v, 8)
+            smooth.os.put_number(shared + LENGTH, length / 10000)
+            let want = smooth.os.number_at(shared + SEEK)
+            if want != seek {
+                seek = want
+                let w = Vec.filled<u8>(24, 0u8)
+                w[0] = 20
+                w.put_u64_le(8, length / 1000 * (want & 0xFFFFFFFF))
+                let _ = smooth.os.com2(pl, 7, smooth.os.at(mut parts), smooth.os.at(mut w))
+                smooth.os.keep(w)
+            }
+        }
+        if smooth.os.com2(pl, 8, smooth.os.at(mut parts), smooth.os.at(mut v)) >= 0 { smooth.os.put_number(shared + PLACE, std.bytes.load_u64_le(v, 8) / 10000) }
+        smooth.os.put_number(shared + PLAYING, if state(pl) == 2 { 1 } else { 0 })
+        let paints = smooth.os.number_at(shared + REDRAW)
+        if paints != redraw { redraw = paints; if to != 0 { let _ = smooth.os.com0(pl, 32) } }
+        if Look.wait_news(2, on, 0, 100, 0x4FF) == 0 { break }
+        while Look.message(mut m.slice_mut(0, 48), 0, 0, 0, 1) != 0 { let _ = Look.hand_out(m) }
+    }
+    smooth.os.keep(parts)
+    // Ending the process takes everything along.
+}
+fn state(pl: u64) -> u32 needs { smooth.os.Os, smooth.os.Com } { let b = Vec.filled<u8>(8, 0u8); let _ = smooth.os.com1(pl, 13, smooth.os.at(mut b)); std.bytes.load_u32_le(b, 0) }
+
+/// The window that a film is shown in. It lets the mouse through.
+@c_fn("smooth_screen")
+pub fn screen_proc(h: u64, m: u32, w: u64, l: u64) -> i64 {
+    provide { smooth.os.Os, Look } {
+        if m == 0x84 { return -1 }
+        if m == 0x14 { return 1 }
+        if m != 0xF { return Look.usual(h, m, w, l) }
+        let p = Vec.filled<u8>(72, 0u8)
+        let dc = Look.paint_begin(h, mut p.slice_mut(0, 72))
+        let (started, shared, wake) = show({ mut s => (s.started, s.shared, s.wake) })
+        if !started { let _ = Look.fill(dc, p.view_of()[12..28], Look.stock(4)) }
+        let _ = Look.paint_end(h, p)
+        if started && shared != 0 { more(shared + REDRAW); let _ = smooth.os.Os.event_set(wake) }
+    }
+    0
+}
+fn more(at: u64) needs { smooth.os.Os } { smooth.os.put_number(at, smooth.os.number_at(at) + 1) }
+
+fn quiet() needs { smooth.os.Os, smooth.picture.Pictures, Look } {
+    let (shared, player, wake, screen) = show({ mut s => let all = (s.shared, s.player, s.wake, s.screen); s.shared = 0; s.player = 0; s.wake = 0; s.screen = 0; s.started = false; all })
+    if player != 0 { let _ = smooth.os.Os.process_end(player, 0); let _ = smooth.os.Os.close(player) }
+    if shared != 0 { let _ = smooth.picture.Pictures.unmap(shared) }
+    if wake != 0 { let _ = smooth.os.Os.close(wake) }
+    if screen != 0 { let _ = Look.unmake(screen) }
+}
+
+/// Starts this program once more, as the player. Only these three handles go along, and nothing else that happens to be open.
+fn start_player(map: u64, me: u64, wake: u64) -> u64 needs { smooth.os.Os, Look } {
+    let pass = Vec.filled<u8>(24, 0u8)
+    pass.put_u64_le(0, map)
+    pass.put_u64_le(8, me)
+    pass.put_u64_le(16, wake)
+    let size: u64 = 0
+    let _ = Look.list_make(0, 1, 0, mut size)
+    let list = smooth.os.Os.local(0x40, std.num.max(size, 64))
+    let out: u64 = 0
+    if list != 0 && Look.list_make(list, 1, 0, mut size) != 0 {
+        let how = Vec.filled<u8>(112, 0u8)
+        how.put_u32_le(0, 112)
+        how.put_u32_le(60, 0x80)
+        how.put_u64_le(104, list)
+        let about = Vec.filled<u8>(24, 0u8)
+        let exe = smooth.os.me()
+        let line = smooth.os.wide("\"${exe}\" --play ${map} ${me} ${wake}")
+        let n = line.len()
+        if Look.list_add(list, 0, 0x20002, smooth.os.at(mut pass), 24, 0, 0) != 0
+            && smooth.os.Os.process_start(smooth.os.wide(exe), mut line.slice_mut(0, n), 0, 0, 1, 0x80000 | 0x8000000, 0, 0, how, mut about.slice_mut(0, 24)) != 0 {
+            let _ = smooth.os.Os.close(std.bytes.load_u64_le(about, 8))
+            out = std.bytes.load_u64_le(about, 0)
+        }
+        Look.list_end(list)
+    }
+    smooth.os.keep(pass)
+    if list != 0 { let _ = smooth.os.Os.local_free(list) }
+    out
+}
+
+/// Plays the file that is looked at. A film is shown in the box, which can be moved by calling this again. Returns 0 when it cannot be played.
+@export("sb_show_play")
+pub fn show_play(x: i32, y: i32, w: i32, h: i32) -> u32 needs { smooth.os.Os, smooth.shown.Screen, smooth.picture.Pictures, Look } {
+    let (path, kind, player, screen) = show({ mut s => (s.path.clone(), s.kind, s.player, s.screen) })
+    let px = smooth.shown.Screen.px(x)
+    let py = smooth.shown.Screen.px(y)
+    let pw = smooth.shown.Screen.px(w)
+    let ph = smooth.shown.Screen.px(h)
+    if player != 0 { if screen != 0 { let _ = Look.move_to(screen, px, py, pw, ph, 1) }; return 1 }
+    let file = smooth.os.wide(path)
+    if path.is_empty() || file.len() > 32768 { return 0 }
+    // What the other process may have is marked so.
+    let along = Vec.filled<u8>(24, 0u8)
+    along[0] = 24
+    along[16] = 1
+    let rights = smooth.os.at(mut along)
+    let map = smooth.picture.Pictures.share(smooth.os.NONE, rights, 4, 0, SHARED.to_u32(), 0)
+    let shared: u64 = if map == 0 { 0 } else { smooth.picture.Pictures.map(map, 0xF001F, 0, 0, SHARED) }
+    let wake = smooth.os.Os.event(rights, 0, 0, .None)
+    smooth.os.keep(along)
+    show({ mut s => { s.shared = shared; s.wake = wake; s.started = false } })
+    let me: u64 = 0
+    let own = smooth.os.Os.process_me()
+    if shared != 0 && wake != 0 && Look.same_handle(own, own, own, mut me, 0x100000, 1, 0) != 0 {
+        smooth.os.Os.copy_to(shared + FILE, file, file.len() * 2)
+        // A test that plays something does not have to be heard.
+        if !smooth.os.env("BLOODY_SMOOTH_SILENT").is_empty() { smooth.os.put_number(shared + MUTED, 1) }
+        if kind == VIDEO {
+            let class = smooth.os.wide("BloodySmoothScreen")
+            let module = Look.module(0)
+            let about = Vec.filled<u8>(72, 0u8)
+            about.put_u64_le(8, Look.window_address(Look.screen_proc(), 0, 0))
+            about.put_u64_le(24, module)
+            about.put_u64_le(64, smooth.os.at_wide(mut class))
+            let _ = Look.class_make(about)
+            let made = Look.make(0, class, 0, 0x50000000, px, py, pw, ph, smooth.os.Os.window(), 0, module, 0)
+            smooth.os.put_number(shared + SCREEN, made)
+            show({ mut s => { s.screen = made } })
+        }
+        let p = start_player(map, me, wake)
+        show({ mut s => { s.player = p } })
+        player = p
+    }
+    if me != 0 { let _ = smooth.os.Os.close(me) }
+    if map != 0 { let _ = smooth.os.Os.close(map) }
+    if player == 0 { quiet(); 0 } else { 1 }
+}
+
+fn player() -> (u64, u64) needs { smooth.os.Os } { show({ mut s => (s.shared, s.wake) }) }
+@export("sb_show_toggle")
+pub fn toggle() needs { smooth.os.Os } { let (shared, wake) = player(); if shared != 0 { more(shared + TOGGLES); let _ = smooth.os.Os.event_set(wake) } }
+@export("sb_show_seek")
+pub fn seek(thousandths: u32) needs { smooth.os.Os } {
+    let (shared, wake) = player()
+    if shared == 0 { return }
+    smooth.os.put_number(shared + SEEK, ((smooth.os.number_at(shared + SEEK) >> 32) + 1 & 0xFFFFFFFF) << 32 | std.num.min(thousandths, 1000).to_u64())
+    let _ = smooth.os.Os.event_set(wake)
+}
+
+/// Writes 1 while it plays and -1 when it turns out that it cannot be played, where it is and how long it is in
+/// milliseconds, and the size of the picture in the file.
+@export("sb_show_state")
+pub fn state_of(mut out: [i32]) needs { smooth.os.Os, smooth.picture.Pictures, Look } {
+    if out.len < 5 { return }
+    for i in 0..out.len { out[i] = 0 }
+    let (real, shared, player) = show({ mut s => ((s.real_w, s.real_h), s.shared, s.player) })
+    out[3] = real.0.to_i32()
+    out[4] = real.1.to_i32()
+    if shared == 0 { return }
+    if smooth.os.number_at(shared + FAILED) != 0 || smooth.os.Os.wait(player, 0) == 0 { quiet(); out[0] = -1; return }
+    out[0] = smooth.os.number_at(shared + PLAYING).to_i32()
+    out[1] = smooth.os.number_at(shared + PLACE).to_i32()
+    out[2] = smooth.os.number_at(shared + LENGTH).to_i32()
+    if out[0] != 0 {
+        let (first, screen) = show({ mut s => let first = !s.started; s.started = true; (first, s.screen) })
+        if first && screen != 0 { let _ = Look.again(screen, 0, 0) }
+    }
+}
+
+// ---- What kind of file it is ----
+
+fn start_of(path: str, most: u64) -> Vec<u8> needs { smooth.os.Os } {
+    let b = Vec.filled<u8>(most, 0u8)
+    let f = smooth.disk.open(path, smooth.disk.READ_BUSY)
+    if f == 0 { return [] }
+    let n = smooth.disk.read(f, 0, mut b.slice_mut(0, most))
+    let _ = smooth.os.Os.close(f)
+    b.truncate(std.num.max(n, 0).to_u64())
+    b
+}
+/// 1 for text in units of two bytes, 2 when the large byte comes first, or 0.
+fn wide_kind(b: [u8]) -> u32 { if b.len < 2 { 0 } else if b[0] == 0xFF && b[1] == 0xFE { 1 } else if b[0] == 0xFE && b[1] == 0xFF { 2 } else { 0 } }
+fn is_text(b: [u8]) -> bool {
+    if wide_kind(b) != 0 { return true }
+    for c in b { if c < 32 && c != 9 && c != 10 && c != 12 && c != 13 && c != 27 { return false } }
+    true
+}
+/// The ending of a name with its point, in small letters.
+fn ending(path: str) -> str {
+    let name = smooth.disk.last_part(path)
+    let i = name.rfind(".") ?? return ""
+    let e = std.text.ascii_lower_str(name[i..name.len()].clone())
+    if e.contains(" ") { "" } else { e }
+}
+
+@export("sb_show_end")
+pub fn end() needs { smooth.os.Os, smooth.picture.Pictures, Look } {
+    if !smooth.os.begun(smooth.os.LOOK) { return }
+    quiet()
+    let (a, b) = show({ mut s => let all = (s.now.clone(), s.next.clone()); let epoch = s.epoch.wrapping_add(1); s = Show { epoch: epoch }; all })
+    smooth.picture.forget(a)
+    smooth.picture.forget(b)
+}
+
+/// Looks into a file from now on. Returns what it is: one of the kinds above.
+@export("sb_look_into")
+pub fn into(path: [u8]) -> u32 needs { smooth.os.Os, smooth.picture.Pictures, Look } {
+    end()
+    let p = std.text.from_utf8_lossy(path)
+    if p.is_empty() { return NOTHING }
+    let a = smooth.os.Os.attributes(smooth.os.wide(p))
+    if a == 0xFFFFFFFF { return NOTHING }
+    let kind = if a & smooth.disk.FOLDER != 0 { FOLDER } else if a & (0x1000 | 0x400000) != 0 {
+        // Files that are only in the cloud are not fetched for a look.
+        OTHER
+    } else {
+        let e = ending(p)
+        let known: i32 = -2
+        let how: i32 = 0
+        if !e.is_empty() { let _ = Look.perceived(smooth.os.wide(e), mut known, mut how, 0) }
+        if e == ".psd" || e == ".psb" || (known == 2 && e != ".svg") { PICTURE } else if known == 4 && e != ".ts" { VIDEO } else if known == 3 { SOUND } else if is_text(start_of(p, 4096)) { TEXT } else { OTHER }
+    }
+    show({ mut s => { s.path = p.clone(); s.kind = kind } })
+    kind
+}
+
+const MOST: u64 = 131072
+/// The start of a text file as UTF-8, whatever it was written in. What does not fit is left out.
+@export("sb_show_text")
+pub fn text(mut out: [u8]) -> u64 needs { smooth.os.Os, Look } {
+    let path = show({ mut s => if s.kind == TEXT { s.path.clone() } else { "" } })
+    if path.is_empty() { return 0 }
+    let s = read_as(start_of(path, MOST))
+    let b = std.bytes.of_str(s)
+    let n = whole_letters(b, out.len)
+    let _ = out.copy_from(b[0..n])
+    n
+}
+/// How many bytes, `most` at most, end with a whole letter.
+fn whole_letters(b: [u8], most: u64) -> u64 {
+    if b.len <= most { return b.len }
+    let n = most
+    while n > 0 && b[n] & 0xC0 == 0x80 { n -= 1 }
+    n
+}
+fn read_as(b: [u8]) -> str needs { Look } {
+    let kind = wide_kind(b)
+    if kind != 0 {
+        let u: Vec<u16> = []
+        let i: u64 = 2
+        while i + 1 < b.len { u.push(if kind == 2 { b[i].to_u16() << 8 | b[i + 1].to_u16() } else { b[i + 1].to_u16() << 8 | b[i].to_u16() }); i += 2 }
+        return std.utf16.utf16_to_utf8_lossy(u.view_of())
+    }
+    let from: u64 = if b.len >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF { 3 } else { 0 }
+    // The end can be in the middle of a letter.
+    let to = if b.len == MOST { whole_letters(b, MOST - 1) } else { b.len }
+    if to <= from { return "" }
+    let good: Option<str> = try { Option.Some(std.text.from_utf8_slice(b[from..to])?) } catch { std.Malformed { .. } => Option.None }
+    if good is .Some { value: s } { return s.clone() }
+    let u = smooth.os.room(b.len)
+    let n = Look.from_ansi(0, 0, b[from..b.len], (b.len - from).to_i32(), mut u.slice_mut(0, b.len), b.len.to_i32())
+    smooth.os.first(u, std.num.max(n, 0).to_u32())
+}
+
+test "what is a text" {
+    assert is_text([104, 105, 13, 10, 9]) && !is_text([104, 0, 105]) && is_text([0xFF, 0xFE, 104, 0]) && is_text([])
+    assert ending("C:\\a.b\\Name.TXT") == ".txt" && ending("C:\\a.b\\name") == "" && ending("C:\\v1. old name") == ""
+    assert whole_letters([97, 0xC3, 0xA4, 98], 2) == 1 && whole_letters([97, 0xC3, 0xA4, 98], 3) == 3 && whole_letters([97], 5) == 1
+}

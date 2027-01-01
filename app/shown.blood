@@ -1,0 +1,236 @@
+/// Pictures on the screen that are read on threads of their own, so that a slow file never holds up a window: those of files
+/// in the folder window, wallpapers to choose from, and copied pictures. Until one is there, its place stays empty.
+namespace smooth.shown
+
+pub extern service Screen {
+    fn px(points: i32) -> i32 = "layer_px";
+    fn paint(x: i32, y: i32, w: i32, h: i32, from: u64, pw: i32, ph: i32, round: i32) -> bool = "layer_paint";
+}
+extern service Shown {
+    @c_symbol("smooth_shown")
+    fn loader() -> std.ffi.CFn<fn(u64) -> u32>;
+}
+
+/// `WM_APP` + 5: a picture is there.
+pub const NEWS: u32 = 0x8005
+
+/// The kinds, each with a list of its own.
+const FILE: u32 = 0
+const WALL: u32 = 1
+const COPIED: u32 = 2
+const SMALL: u32 = 3
+/// How many each keeps, and how many threads read them.
+fn most(kind: u32) -> u64 { if kind == FILE { 320 } else if kind == WALL { 64 } else { 24 } }
+fn threads(kind: u32) -> u64 { if kind == FILE { 2 } else { 1 } }
+
+// A list is memory of Windows, because it is looked through for each picture that is painted. First come these numbers:
+const NUMBERS: u64 = 0
+const USES: u64 = 8
+const LOADERS: u64 = 16
+/// An event for threads that wait for more.
+const MORE: u64 = 24
+const FIRST: u64 = 32
+// And then one of these for each picture:
+const STATE: u64 = 0
+const KEY: u64 = 8
+const W: u64 = 16
+const H: u64 = 24
+const PW: u64 = 32
+const PH: u64 = 40
+const NUMBER: u64 = 48
+const USED: u64 = 56
+const PX: u64 = 64
+const PATH: u64 = 72
+const ENTRY: u64 = 80
+
+const FREE: u64 = 0
+const WANTED: u64 = 1
+const LOADING: u64 = 2
+const READY: u64 = 3
+
+struct Path { text: str }
+impl smooth.os.Kept for Path {
+    fn store(x: Path, mut to: smooth.os.Out) { to.text(x.text) }
+    fn fetch(mut from: smooth.os.In) -> Path { Path { text: from.text() } }
+}
+
+/// Waits until nobody else is at a list, and returns it. `leave` has to follow.
+fn enter(kind: u32) -> u64 needs { smooth.os.Os } {
+    let list = smooth.os.Os.cell(smooth.os.SHOWN + kind)
+    if list == 0 {
+        list = smooth.os.Os.local(0x40, FIRST + most(kind) * ENTRY)
+        if list != 0 { smooth.os.put_number(list + MORE, smooth.os.Os.event(0, 0, 0, .None)) }
+    }
+    list
+}
+fn leave(kind: u32, list: u64) needs { smooth.os.Os } { smooth.os.Os.cell_close(smooth.os.SHOWN + kind, list) }
+fn all_in(kind: u32, list: u64) -> Vec<u8> needs { smooth.os.Os } { smooth.os.bytes_at(list + FIRST, most(kind) * ENTRY) }
+fn field(all: [u8], i: u64, what: u64) -> u64 { std.bytes.load_u64_le(all, i * ENTRY + what) }
+fn next(at: u64) -> u64 needs { smooth.os.Os } { let n = smooth.os.number_at(at) + 1; smooth.os.put_number(at, n); n }
+
+fn empty(list: u64, all: [u8], i: u64) needs { smooth.os.Os } {
+    for what in [PX, PATH] { let p = field(all, i, what); if p != 0 { let _ = smooth.os.Os.local_free(p) } }
+    for k in 0..ENTRY / 8 { smooth.os.put_number(list + FIRST + i * ENTRY + k * 8, 0) }
+}
+fn clear(kind: u32, but: u64) needs { smooth.os.Os } {
+    let list = enter(kind)
+    if list != 0 {
+        let all = all_in(kind, list)
+        for i in 0..most(kind) { if field(all, i, STATE) != FREE && field(all, i, KEY) != but { empty(list, all, i) } }
+    }
+    leave(kind, list)
+}
+
+/// The picture of a file as it is known by now, and its size. Only the window's own thread comes here, and only here are
+/// pictures thrown away, so one can be used until the next is asked for. At most `keep` stay.
+fn ask(kind: u32, path: str, stamp: u32, w: u32, h: u32, keep: u64) -> smooth.picture.Picture needs { smooth.os.Os, smooth.os.Com, smooth.picture.Pictures, Shown } {
+    let key = mark(path) ^ stamp.to_u64() << 32
+    let list = enter(kind)
+    if list == 0 { leave(kind, list); return smooth.picture.Picture {} }
+    let all = all_in(kind, list)
+    let n = most(kind)
+    let at = n
+    let free = n
+    let used: u64 = 0
+    for i in 0..n {
+        if field(all, i, STATE) == FREE { if free == n { free = i }; continue }
+        used += 1
+        if field(all, i, KEY) == key && field(all, i, W) == w.to_u64() && field(all, i, H) == h.to_u64() { at = i; break }
+    }
+    let begins = false
+    let out = smooth.picture.Picture {}
+    if at < n { out = smooth.picture.Picture { at: field(all, at, PX), w: field(all, at, PW).to_u32(), h: field(all, at, PH).to_u32() } } else {
+        while used >= keep {
+            let old = n
+            for i in 0..n { if field(all, i, STATE) != FREE && (old == n || field(all, i, USED) < field(all, old, USED)) { old = i } }
+            empty(list, all, old)
+            all.put_u64_le(old * ENTRY + STATE, FREE)
+            free = old
+            used -= 1
+        }
+        at = free
+        let e = list + FIRST + at * ENTRY
+        smooth.os.put_number(e + KEY, key)
+        smooth.os.put_number(e + W, w.to_u64())
+        smooth.os.put_number(e + H, h.to_u64())
+        smooth.os.put_number(e + NUMBER, next(list + NUMBERS))
+        if kind == SMALL {
+            out = small(path, w, h)
+            smooth.os.put_number(e + PX, out.at)
+            smooth.os.put_number(e + PW, out.w.to_u64())
+            smooth.os.put_number(e + PH, out.h.to_u64())
+            smooth.os.put_number(e + STATE, READY)
+        } else {
+            smooth.os.put_number(e + PATH, smooth.os.hand<Path>(Path { text: path.clone() }))
+            smooth.os.put_number(e + STATE, WANTED)
+            let now = smooth.os.number_at(list + LOADERS)
+            begins = now < threads(kind)
+            if begins { smooth.os.put_number(list + LOADERS, now + 1) }
+            let _ = smooth.os.Os.event_set(smooth.os.number_at(list + MORE))
+        }
+    }
+    smooth.os.put_number(list + FIRST + at * ENTRY + USED, next(list + USES))
+    leave(kind, list)
+    if begins && !smooth.os.start(Shown.loader(), kind.to_u64()) { let l = enter(kind); smooth.os.put_number(l + LOADERS, smooth.os.number_at(l + LOADERS) - 1); leave(kind, l) }
+    out
+}
+fn mark(path: str) -> u64 { std.hash.fnv1a(std.bytes.of_str(path)) }
+
+/// A copied picture has a small one beside its file, which is read at once.
+fn small(path: str, w: u32, h: u32) -> smooth.picture.Picture needs { smooth.os.Os, smooth.os.Com, smooth.picture.Pictures } {
+    smooth.picture.read(small_of(path), smooth.picture.Wish { w: w, h: h, cover: true }).0
+}
+pub fn small_of(path: str) -> str { if path.len() > 4 { "${path[0..path.len() - 4]}-s.png" } else { path.clone() } }
+
+@c_fn("smooth_shown")
+pub fn loader(kind: u64) -> u32 {
+    provide { smooth.os.Os, smooth.picture.Pictures, std.Unsafe } { provide { smooth.os.Com } {
+        let _ = smooth.os.Os.com_begin(0, 2 | 4)
+        work(kind.to_u32())
+        smooth.os.Os.com_end()
+    } }
+    0
+}
+fn work(kind: u32) needs { smooth.os.Os, smooth.os.Com, smooth.picture.Pictures } {
+    let waited = kind != FILE
+    loop {
+        let list = enter(kind)
+        let all = all_in(kind, list)
+        // What was painted last is what can be seen now.
+        let at = most(kind)
+        for i in 0..most(kind) { if field(all, i, STATE) == WANTED && (at == most(kind) || field(all, i, USED) > field(all, at, USED)) { at = i } }
+        if at == most(kind) {
+            if waited { smooth.os.put_number(list + LOADERS, smooth.os.number_at(list + LOADERS) - 1); leave(kind, list); return }
+            let more = smooth.os.number_at(list + MORE)
+            leave(kind, list)
+            // Without work for a while the thread ends, so that nothing of it stays behind.
+            waited = smooth.os.Os.wait(more, 4000) != 0
+            continue
+        }
+        waited = kind != FILE
+        let number = field(all, at, NUMBER)
+        let path = smooth.os.peek<Path, str>(field(all, at, PATH), { p => p.text.clone() })
+        let w = field(all, at, W).to_u32()
+        let h = field(all, at, H).to_u32()
+        smooth.os.put_number(list + FIRST + at * ENTRY + STATE, LOADING)
+        leave(kind, list)
+        let p = picture(kind, path, w, h)
+        list = enter(kind)
+        let e = list + FIRST + at * ENTRY
+        let good = smooth.os.number_at(e + NUMBER) == number && smooth.os.number_at(e + STATE) == LOADING
+        if good {
+            smooth.os.put_number(e + PX, p.at)
+            smooth.os.put_number(e + PW, p.w.to_u64())
+            smooth.os.put_number(e + PH, p.h.to_u64())
+            smooth.os.put_number(e + STATE, READY)
+        }
+        leave(kind, list)
+        if good { let _ = smooth.os.Os.post(smooth.os.Os.window(), NEWS, 0, 0) } else { smooth.picture.forget(p) }
+    }
+}
+fn picture(kind: u32, path: str, w: u32, h: u32) -> smooth.picture.Picture needs { smooth.os.Os, smooth.os.Com, smooth.picture.Pictures } {
+    if kind == WALL { return smooth.picture.covering(path[0..path.find("*") ?? path.len()].clone(), w, h) }
+    if kind == COPIED { return smooth.picture.read(path, smooth.picture.Wish { w: w, h: h }).0 }
+    let p = smooth.picture.of_file(path, w)
+    // Right after the start of the program Windows sometimes has no icon to give yet.
+    for k in 1u32..5 {
+        if p.at != 0 || smooth.os.Os.attributes(smooth.os.wide(path)) == 0xFFFFFFFF { break }
+        smooth.os.Os.sleep(40 * k)
+        p = smooth.picture.of_file(path, w)
+    }
+    p
+}
+
+/// The picture of a file in the middle of a square. The stamp is a number that changes with the file.
+@export("sb_thumb")
+pub fn thumb(x: i32, y: i32, size: i32, path: [u8], stamp: u32) { provide { smooth.os.Os, smooth.picture.Pictures, Shown, Screen, std.Unsafe } { provide { smooth.os.Com } { thumb_in(x, y, size, std.text.from_utf8_lossy(path), stamp) } } }
+fn thumb_in(x: i32, y: i32, size: i32, path: str, stamp: u32) needs { smooth.os.Os, smooth.os.Com, smooth.picture.Pictures, Screen, Shown } {
+    if !Screen.paint(x, y, size, size, 0, 0, 0, 0) { return }
+    let want = std.num.max(Screen.px(size), 1).to_u32()
+    // Large pictures need more room each, so fewer of them are kept, but always more than a window shows.
+    let p = ask(FILE, path, stamp, want, want, if want > 200 { 72 } else if want > 110 { 160 } else { most(FILE) })
+    if p.at != 0 { let _ = Screen.paint(x, y, size, size, p.at, p.w.to_i32(), p.h.to_i32(), 0) }
+}
+
+/// For `native/layer.c`: a wallpaper that covers so many points, or 0 when it is not there yet.
+@export("wall_picture")
+pub fn wall(path: [u8], w: i32, h: i32) -> u64 {
+    if path.len == 0 || path.len > 1000 || w <= 0 || h <= 0 { return 0 }
+    provide { smooth.os.Os, smooth.picture.Pictures, Shown, Screen, std.Unsafe } { provide { smooth.os.Com } { ask(WALL, std.text.from_utf8_lossy(path), 0, w.to_u32(), h.to_u32(), most(WALL)).at } }
+}
+/// Forgets all wallpapers but this one.
+@export("sb_walls_forget")
+pub fn walls_forget(but: [u8]) needs { smooth.os.Os } { clear(WALL, mark(std.text.from_utf8_lossy(but))) }
+
+/// For `native/layer.c`: a copied picture so many points large at most, and its size. Those that cover their place come at
+/// once from the small file, others a moment later.
+@export("clip_picture")
+pub fn copied(path: [u8], w: i32, h: i32, cover: bool, mut size: [i32]) -> u64 {
+    if path.len == 0 || path.len > 1000 || w <= 0 || h <= 0 || size.len < 2 { return 0 }
+    let p = provide { smooth.os.Os, smooth.picture.Pictures, Shown, Screen, std.Unsafe } { provide { smooth.os.Com } { ask(if cover { SMALL } else { COPIED }, std.text.from_utf8_lossy(path), 0, w.to_u32(), h.to_u32(), 24) } }
+    size[0] = p.w.to_i32()
+    size[1] = p.h.to_i32()
+    p.at
+}
+@export("sb_clip_forget")
+pub fn copied_forget() needs { smooth.os.Os } { clear(COPIED, 0); clear(SMALL, 0) }
