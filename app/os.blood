@@ -151,6 +151,7 @@ extern service Os {
     fn read(f: u64, @ptr mut out: [u8], n: u32, mut got: u32, at: u64) -> i32 = "ReadFile";
     fn write(f: u64, @ptr s: [u8], n: u32, mut done: u32, at: u64) -> i32 = "WriteFile";
     fn file_delete(@ptr path: [u16]) -> i32 = "DeleteFileW";
+    fn file_time(f: u64, made: u64, used: u64, mut written: u64) -> i32 = "GetFileTime";
     fn file_size(f: u64, mut n: u64) -> i32 = "GetFileSizeEx";
     fn read_at(f: u64, @ptr mut out: [u8], n: u32, mut got: u32, @ptr at: [u8]) -> i32 = "ReadFile";
     fn write_at(f: u64, @ptr s: [u8], n: u32, mut done: u32, @ptr at: [u8]) -> i32 = "WriteFile";
@@ -183,6 +184,9 @@ extern service Com {
     @indirect fn call3(f: u64, it: u64, a: u64, b: u64, c: u64) -> i32;
     @indirect fn call4(f: u64, it: u64, a: u64, b: u64, c: u64, d: u64) -> i32;
     @indirect fn call6(f: u64, it: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64) -> i32;
+    /// One that takes a part of 1, and one that returns a handle.
+    @indirect fn call_part(f: u64, it: u64, a: f32, b: u64) -> i32;
+    @indirect fn call_handle(f: u64, it: u64, a: u64) -> u64;
 }
 
 pub const NONE: u64 = 0xFFFFFFFFFFFFFFFF
@@ -255,7 +259,7 @@ pub fn guid(s: str) -> Vec<u8> {
 
 // ---- Objects of Windows ----
 
-fn entry(it: u64, n: u64) -> u64 needs { Os } { number_at(number_at(it) + n * 8) }
+pub fn entry(it: u64, n: u64) -> u64 needs { Os } { number_at(number_at(it) + n * 8) }
 /// What `IShellItem` is called, which most functions of the shell want to have.
 pub const ITEM: str = "43826d1e-e718-42ee-bc55-a1e261c37bfe"
 /// The thing at a path, or 0. Whoever gets it releases it.
@@ -350,6 +354,21 @@ pub const LOOK: u32 = 33
 pub const COPIED: u32 = 34
 pub const DESK_VIEW: u32 = 35
 pub const LANGUAGE: u32 = 36
+pub const ICONS: u32 = 37
+pub const PEEK: u32 = 38
+pub const LABEL: u32 = 39
+pub const SOUND: u32 = 40
+pub const QUICK: u32 = 41
+pub const QUICK_NEWS: u32 = 42
+pub const HOME: u32 = 43
+pub const HOME_NEWS: u32 = 44
+pub const TURN: u32 = 45
+pub const DESK: u32 = 46
+pub const PICK: u32 = 47
+pub const DROP: u32 = 48
+pub const DROP_FILES: u32 = 49
+pub const LABEL_TEXT: u32 = 50
+pub const HOME_LAST: u32 = 51
 
 /// Lets one at a time at what is kept in a place. `fresh` makes it the first time. Nothing in `f` may come back here for the same place.
 pub fn with<T: Kept, R>(place: u32, fresh: () -> T from {}, f: (mut T) -> R from { f }) -> R needs { Os } {
@@ -395,6 +414,34 @@ pub fn hand<T: Kept>(v: T) -> u64 needs { Os } { write<T>(0, v) }
 pub fn taken<T: Kept>(raw: u64) -> T needs { Os } { let v = read<T>(raw); let _ = Os.local_free(raw); v }
 /// Looks at such a value without taking it.
 pub fn peek<T: Kept, R>(raw: u64, f: (T) -> R from { f }) -> R needs { Os } { let v = read<T>(raw); f(v) }
+
+/// A text on its own.
+pub struct Line { text: str = "" }
+impl Kept for Line {
+    fn store(x: Line, mut to: Out) { to.text(x.text) }
+    fn fetch(mut from: In) -> Line { Line { text: from.text() } }
+}
+fn no_line() -> Line { Line {} }
+pub fn put_line(place: u32, s: str) needs { Os } { with<Line, ()>(place, no_line, { mut l => { l.text = s.clone() } }) }
+pub fn line(place: u32) -> str needs { Os } { with<Line, str>(place, no_line, { mut l => l.text.clone() }) }
+/// Writes it to where the caller wants it, as much as there is room for, and forgets it.
+pub fn take_line(place: u32, mut out: [u8]) -> u64 needs { Os } {
+    let s = with<Line, str>(place, no_line, { mut l => std.mem.replace(mut l.text, "") })
+    let n = std.num.min(s.len(), out.len)
+    for i in 0..n { out[i] = s.byte(i) }
+    n
+}
+
+// Windows calls a window of ours back while another call is under way, so what windows and hooks share are single numbers,
+// which are never held on to: `NOTES` of them in one place, all 0 at first.
+pub const NOTES: u64 = 128
+/// Where they are, for bytes of Windows among them. They stay there.
+pub fn notes(place: u32) -> u64 needs { Os } { let at = open_notes(place); Os.cell_close(place, at); at }
+/// Keeps all others out until `Os.cell_close`, for changes that belong together.
+pub fn open_notes(place: u32) -> u64 needs { Os } { let at = Os.cell(place); if at == 0 { Os.local(0x40, NOTES * 8) } else { at } }
+pub fn note(place: u32, i: u64) -> u64 needs { Os } { let at = open_notes(place); let v = number_at(at + i * 8); Os.cell_close(place, at); v }
+/// Writes one down, and returns what it was.
+pub fn put_note(place: u32, i: u64, v: u64) -> u64 needs { Os } { let at = open_notes(place); let was = number_at(at + i * 8); put_number(at + i * 8, v); Os.cell_close(place, at); was }
 
 /// Whether something is kept in a place yet.
 pub fn begun(place: u32) -> bool needs { Os } { let raw = Os.cell(place); Os.cell_close(place, raw); raw != 0 }

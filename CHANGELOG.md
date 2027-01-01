@@ -1,5 +1,9 @@
 # Changes
 
+## 0.38.0
+
+- Changed: the icons of the bar, live previews, name labels, the volume, the quick settings, music and notifications, Alt+Tab, the menu of the desktop, the colour picker and dragging files are now written in Blood instead of C. This is the sixth step of moving the program to Blood. What is left in C draws the windows, listens to the keyboard and talks to screen readers.
+
 ## 0.37.0
 
 - Changed: copying, moving and deleting files with undo, network folders, thumbnails, the look into a file with the space bar, kept copies, the icons of the desktop and the choice of the language are now written in Blood instead of C. This is the fifth step of moving the program to Blood, and with it more than another third of the C code is gone.

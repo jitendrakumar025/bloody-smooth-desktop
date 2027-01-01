@@ -17,7 +17,7 @@ extern volatile LONG keys_taken; // 16 is the Windows key, 32 the volume keys, 6
 
 static bool held(int key) { return GetAsyncKeyState(key) < 0; }
 
-// Looks at one key for the hook in clip.c. Returns whether nobody else shall see it. The Windows key itself always goes
+// Looks at one key for the hook in hook.c. Returns whether nobody else shall see it. The Windows key itself always goes
 // on to Windows, so all combinations that are not ours work as ever. Nothing about keys is stored but which ones were
 // taken and are still down.
 bool win_key(const KBDLLHOOKSTRUCT *k, bool down) {

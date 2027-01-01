@@ -1,0 +1,147 @@
+/// The colour picker: a still picture of all screens with a loupe at the pointer.
+namespace smooth.pick
+
+pub extern service Pick {
+    fn picture(dc: u64, w: i32, h: i32) -> u64 = "CreateCompatibleBitmap";
+    fn canvas(dc: u64) -> u64 = "CreateCompatibleDC";
+    fn canvas_end(dc: u64) -> i32 = "DeleteDC";
+    fn copy(to: u64, x: i32, y: i32, w: i32, h: i32, from: u64, fx: i32, fy: i32, how: u32) -> i32 = "BitBlt";
+    fn enlarge(to: u64, x: i32, y: i32, w: i32, h: i32, from: u64, fx: i32, fy: i32, fw: i32, fh: i32, how: u32) -> i32 = "StretchBlt";
+    fn enlarge_how(dc: u64, how: i32) -> i32 = "SetStretchBltMode";
+    fn colour(dc: u64, x: i32, y: i32) -> u32 = "GetPixel";
+    @c_symbol("smooth_pick")
+    fn proc() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> i64>;
+}
+
+/// So many points across are seen in the loupe, each so large.
+const ZOOM: i32 = 11
+const CELL: i32 = 12
+const SOURCE: u32 = 0xCC0020
+
+// What is kept: the picture of the screens, one to paint on, their size, where the pointer is, the colour there, whether it
+// is done (1 chosen, 2 given up), and whether the button went down in here.
+const SHOT: u64 = 0
+const BACK: u64 = 1
+const SIZE: u64 = 2
+const AT: u64 = 3
+const COLOUR: u64 = 4
+const DONE: u64 = 5
+const DOWN: u64 = 6
+
+fn get(i: u64) -> u64 needs { smooth.os.Os } { smooth.os.note(smooth.os.PICK, i) }
+fn put(i: u64, v: u64) needs { smooth.os.Os } { let _ = smooth.os.put_note(smooth.os.PICK, i, v) }
+
+/// Where the loupe is: beside the pointer, on the side where there is room.
+fn loupe() -> [i32; 4] needs { smooth.os.Os, smooth.window.Bar } {
+    let x = smooth.window.across(get(AT))
+    let y = smooth.window.along(get(AT))
+    let side = smooth.window.Bar.px(CELL) * ZOOM
+    let off = smooth.window.Bar.px(18)
+    let h = side + smooth.window.Bar.px(28)
+    let l = if x + off + side > smooth.window.across(get(SIZE)) { x - off - side } else { x + off }
+    let t = if y + off + h > smooth.window.along(get(SIZE)) { y - off - h } else { y + off }
+    [l, t, l + side, t + h]
+}
+fn look(x: i32, y: i32) needs { smooth.os.Os, Pick } { put(AT, smooth.window.point(x, y)); put(COLOUR, Pick.colour(get(SHOT), x, y).to_u64()) }
+
+fn paint(h: u64) needs { smooth.os.Os, smooth.window.Win, smooth.window.Bar, Pick } {
+    let p = Vec.filled<u8>(72, 0u8)
+    let dc = smooth.window.Win.paint_begin(h, mut p.slice_mut(0, 72))
+    let l = std.bytes.load_u32_le(p, 12).to_i32()
+    let t = std.bytes.load_u32_le(p, 16).to_i32()
+    let w = std.bytes.load_u32_le(p, 20).to_i32() - l
+    let height = std.bytes.load_u32_le(p, 24).to_i32() - t
+    let shot = get(SHOT)
+    let back = get(BACK)
+    let r = loupe()
+    let side = r[2] - r[0]
+    let one = side / ZOOM
+    let half = ZOOM / 2
+    let _ = Pick.copy(back, l, t, w, height, shot, l, t, SOURCE)
+    let _ = Pick.enlarge_how(back, 3)
+    let _ = Pick.enlarge(back, r[0], r[1], side, side, shot, smooth.window.across(get(AT)) - half, smooth.window.along(get(AT)) - half, ZOOM, ZOOM, SOURCE)
+    let middle: [i32; 4] = [r[0] + half * one, r[1] + half * one, r[0] + (half + 1) * one, r[1] + (half + 1) * one]
+    let foot: [i32; 4] = [r[0], r[1] + side, r[2], r[3]]
+    let _ = smooth.window.Win.frame(back, middle, smooth.window.Win.stock(0))
+    let _ = smooth.window.Win.fill(back, foot, smooth.window.Win.stock(4))
+    let hex = Vec.new<u8>()
+    hex.push_hex(red_first((get(COLOUR) & 0xFFFFFF).to_u32()).to_u64(), 6, .Upper)
+    let font = smooth.window.Win.font(-smooth.window.Bar.px(14), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, smooth.os.wide("Segoe UI"))
+    let old = smooth.window.Win.take(back, font)
+    let _ = smooth.window.Win.colour(back, 0xFFFFFF)
+    let _ = smooth.window.Win.behind(back, 1)
+    let _ = smooth.window.Win.text(back, smooth.os.wide("#${std.text.from_utf8_lossy(hex)}"), -1, mut foot, 1 | 4 | 0x20)
+    let _ = smooth.window.Win.take(back, old)
+    let _ = smooth.window.Win.forget(font)
+    let _ = smooth.window.Win.frame(back, r, smooth.window.Win.stock(2))
+    let _ = Pick.copy(dc, l, t, w, height, back, l, t, SOURCE)
+    let _ = smooth.window.Win.paint_end(h, p)
+}
+/// Windows has blue first.
+pub fn red_first(c: u32) -> u32 { (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255) }
+
+@c_fn("smooth_pick")
+pub fn proc(h: u64, m: u32, w: u64, l: u64) -> i64 {
+    provide { smooth.os.Os, smooth.window.Win, smooth.window.Bar, Pick } {
+        // The click that opened the picker may still end here, so only a press made in the picker counts.
+        if m == 0x201 { put(DOWN, 1) }
+        if m == 0x200 || m == 0x201 {
+            let _ = smooth.window.Win.again(h, .Some(loupe()), 0)
+            let (x, y) = smooth.window.mouse_at(l)
+            look(x, y)
+            let _ = smooth.window.Win.again(h, .Some(loupe()), 0)
+            return 0
+        }
+        if m == 0x202 { if get(DOWN) != 0 { put(DONE, 1) }; return 0 }
+        // The right button, Escape, and another window in front.
+        if m == 0x205 || (m == 0x100 && w == 0x1B) || (m == 6 && w & 0xFFFF == 0) { if get(DONE) == 0 { put(DONE, 2) }; return 0 }
+        if m == 0x14 { return 1 }
+        if m == 0xF { paint(h); return 0 }
+        smooth.window.Win.usual(h, m, w, l)
+    }
+}
+
+/// Shows a still picture of all screens and waits for a click on a colour. Returns it as 0xRRGGBB, or -1.
+@export("sb_pick_colour")
+pub fn colour() -> i32 needs { smooth.os.Os, smooth.window.Win, smooth.window.Bar, Pick } {
+    let x = smooth.window.Win.measure(76)
+    let y = smooth.window.Win.measure(77)
+    let w = smooth.window.Win.measure(78)
+    let h = smooth.window.Win.measure(79)
+    let screen = smooth.window.Win.dc(0)
+    let a = Pick.picture(screen, w, h)
+    let b = Pick.picture(screen, w, h)
+    let shot = Pick.canvas(screen)
+    let back = Pick.canvas(screen)
+    let a0 = smooth.window.Win.take(shot, a)
+    let b0 = smooth.window.Win.take(back, b)
+    let _ = Pick.copy(shot, 0, 0, w, h, screen, x, y, SOURCE)
+    let _ = smooth.window.Win.dc_back(0, screen)
+    put(SHOT, shot)
+    put(BACK, back)
+    put(SIZE, smooth.window.point(w, h))
+    put(DONE, 0)
+    put(DOWN, 0)
+    let (px, py) = smooth.window.pointer()
+    look(px - x, py - y)
+    let win = smooth.window.made("BloodySmoothPick", Pick.proc(), 32515, 0x88, [x, y, w, h], 0)
+    if win != 0 {
+        let _ = smooth.window.Win.show(win, 5)
+        let _ = smooth.os.Os.window_front(win)
+        let m = Vec.filled<u8>(48, 0u8)
+        while get(DONE) == 0 {
+            let got = smooth.window.Win.message(mut m.slice_mut(0, 48), 0, 0, 0)
+            if got <= 0 { if got == 0 { smooth.window.Win.quit(std.bytes.load_u32_le(m, 16).to_i32()) }; break }
+            let _ = smooth.window.Win.letters(m)
+            let _ = smooth.window.Win.hand_out(m)
+        }
+        let _ = smooth.window.Win.unmake(win)
+    }
+    let _ = smooth.window.Win.take(shot, a0)
+    let _ = smooth.window.Win.take(back, b0)
+    let _ = Pick.canvas_end(shot)
+    let _ = Pick.canvas_end(back)
+    let _ = smooth.window.Win.forget(a)
+    let _ = smooth.window.Win.forget(b)
+    if get(DONE) == 1 { red_first((get(COLOUR) & 0xFFFFFF).to_u32()).to_i32() } else { -1 }
+}

@@ -125,11 +125,8 @@ fn decode(png: [u8]) -> Vec<u8> needs { smooth.os.Os, smooth.os.Com, Tray } {
     if ok { px } else { none }
 }
 
-/// The picture of "tray:7", for the window's thread: `native/bar.c`.
-@export("tray_art")
-pub fn art(name: u64) -> u64 needs { smooth.os.Os } {
-    let s = smooth.os.text_at(name)
-    let number = if s.len() > 5 { (std.num.parse_u64(s[5..s.len()]) ?? 0).to_u32() } else { 0 }
+/// The picture of the icon with this number, for the window's thread.
+pub fn art(number: u32) -> u64 needs { smooth.os.Os } {
     if number == 0 { return 0 }
     smooth.os.with<Icons, u64>(smooth.os.TRAY, nothing, { mut t =>
         let at: u64 = 0

@@ -2,7 +2,7 @@
 /// what is pinned, shortcuts, and opening something with another program.
 namespace smooth.paste
 
-extern service Paste {
+pub extern service Paste {
     fn dropped(h: u64, i: u32, @ptr mut out: [u16], n: u32) -> u32 = "DragQueryFileW";
     fn dropped_length(h: u64, i: u32, none: u64, n: u32) -> u32 = "DragQueryFileW";
     fn free(@ptr root: [u16], mut left: u64, mut size: u64, all: u64) -> i32 = "GetDiskFreeSpaceExW";

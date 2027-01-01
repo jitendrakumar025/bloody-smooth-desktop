@@ -1,0 +1,18 @@
+namespace smooth.window
+
+test "numbers are read from a list with anything between them" {
+    let n = numbers(std.bytes.of_str("12 -7\n0,x 4294967296\t"))
+    assert n.len() == 4 && n[0] == 12 && n[1] == -7 && n[2] == 0 && n[3] == 4294967296 && numbers(std.bytes.of_str("")).is_empty()
+}
+test "a place is two numbers in one" {
+    let p = point(-1920, 15)
+    assert across(p) == -1920 && along(p) == 15
+}
+test "a live picture keeps its shape" {
+    assert smooth.peek.fitted(200, 100, 1000, 1000) == (100, 100) && smooth.peek.fitted(200, 100, 1000, 250) == (200, 50) && smooth.peek.fitted(200, 100, 0, 0) == (200, 100)
+    let p = smooth.peek.shown_at(-5, 7, 20, 10, true, false)
+    assert std.bytes.load_u32_le(p, 4) == 0xFFFFFFFB && std.bytes.load_u32_le(p, 12) == 15 && std.bytes.load_u32_le(p, 16) == 17
+}
+test "red and blue change places" {
+    assert smooth.pick.red_first(0x112233) == 0x332211
+}

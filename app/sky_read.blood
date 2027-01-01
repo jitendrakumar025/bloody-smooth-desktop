@@ -193,7 +193,6 @@ fn colour(kind: i32, x: f32, y: f32) -> u32 {
 }
 
 /// Paints the picture of a kind, 64 by 64. The colours are multiplied with how much there is of them.
-@export("sb_sky_paint")
 pub fn paint(kind: i32, mut out: [u32]) {
     for i in 0..std.num.min<u64>(out.len, SIDE * SIDE) {
         let sum: [u32; 4] = [0, 0, 0, 0]

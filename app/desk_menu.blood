@@ -1,0 +1,178 @@
+/// The menu of the desktop. A right click there is taken before Explorer sees it; together with Shift, or on an icon that is
+/// no file on the desktop, it goes on to Explorer as ever. `deskview.blood` finds out what is there.
+namespace smooth.desk_menu
+
+pub extern service Mouse {
+    fn listen(what: i32, f: std.ffi.CFn<fn(i32, u64, u64) -> i64>, module: u64, thread: u32) -> u64 = "SetWindowsHookExW";
+    fn listen_end(h: u64) -> i32 = "UnhookWindowsHookEx";
+    fn next(h: u64, code: i32, w: u64, l: u64) -> i64 = "CallNextHookEx";
+    fn tell(thread: u32, what: u32, a: u64, b: i64) -> i32 = "PostThreadMessageW";
+    fn threads_keys(thread: u32, @ptr mut out: [u8]) -> i32 = "GetGUIThreadInfo";
+    @c_symbol("smooth_mouse")
+    fn hook() -> std.ffi.CFn<fn(i32, u64, u64) -> i64>;
+    @c_symbol("smooth_mouse_thread")
+    fn listener() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("smooth_mouse_decide")
+    fn decider() -> std.ffi.CFn<fn(u64) -> u32>;
+}
+
+/// `WM_APP` + 8, a shortcut, and the one that is this menu. `WM_APP` + 1 makes the thread look again.
+const HOT: u32 = 0x8008
+const MENU: u64 = 130
+const LOOK: u32 = 0x8001
+
+// What is kept: whether the menu is ours, whether a thread is finding out what was clicked, the thread that listens, where
+// was clicked and the window there, and whether the button went down for us.
+const WANTED: u64 = 0
+const DECIDING: u64 = 1
+const THREAD: u64 = 2
+const PLACE: u64 = 3
+const UNDER: u64 = 4
+const TAKEN: u64 = 5
+const STARTED: u64 = 6
+
+fn get(i: u64) -> u64 needs { smooth.os.Os } { smooth.os.note(smooth.os.DESK, i) }
+fn put(i: u64, v: u64) -> u64 needs { smooth.os.Os } { smooth.os.put_note(smooth.os.DESK, i, v) }
+
+/// A right click, marked as one that this program makes.
+fn right_click() needs { smooth.shell.Keyboard } {
+    let b = Vec.filled<u8>(80, 0u8)
+    b.put_u32_le(20, 8)
+    b.put_u32_le(60, 16)
+    for i in [32u64, 72] { b.put_u64_le(i, smooth.shell.OURS) }
+    let _ = smooth.shell.Keyboard.send(2, b, 40)
+}
+
+fn test_name() -> str needs { smooth.os.Os } { smooth.os.env("BLOODY_SMOOTH_TEST_DESK") }
+fn is_desktop(h: u64) -> bool needs { smooth.os.Os } { let c = smooth.os.class_of(h); c == "Progman" || c == "WorkerW" }
+fn top_at(p: u64) -> u64 needs { smooth.os.Os, smooth.window.Win } { let h = smooth.window.Win.window_at(p); if h == 0 { 0 } else { smooth.os.Os.root(h, 2) } }
+fn on_desktop(p: u64) -> bool needs { smooth.os.Os, smooth.window.Win } {
+    let h = smooth.window.Win.window_at(p)
+    if h == 0 { return false }
+    let top = smooth.os.Os.root(h, 2)
+    // A test has a window of its own for the desktop.
+    let test_window = test_name()
+    if !test_window.is_empty() { return smooth.os.title_of(top) == test_window }
+    if !is_desktop(top) { return false }
+    let c = smooth.os.class_of(h)
+    h == top || c == "SHELLDLL_DefView" || (c == "SysListView32" && smooth.os.class_of(smooth.window.Win.parent(h)) == "SHELLDLL_DefView")
+}
+
+/// Asks what is at the place, which can take a moment, so the mouse must not wait for it.
+@c_fn("smooth_mouse_decide")
+pub fn decider(_x: u64) -> u32 {
+    provide { smooth.os.Os, smooth.deskview.Desk, smooth.shell.Keyboard, std.Unsafe } { provide { smooth.os.Com } {
+        let _ = smooth.os.Os.com_begin(0, 2)
+        let what = smooth.deskview.look()
+        smooth.os.Os.com_end()
+        let _ = put(DECIDING, 0)
+        if what == 2 || smooth.os.Os.post(smooth.os.Os.window(), HOT, MENU, 0) == 0 { right_click() }
+    } }
+    0
+}
+
+@c_fn("smooth_mouse")
+pub fn hook(code: i32, w: u64, l: u64) -> i64 {
+    provide { smooth.os.Os, smooth.window.Win, Mouse } {
+        // Nearly all that comes here is the mouse moving, which is let through at once.
+        if code != 0 || (w != 0x204 && w != 0x205) || smooth.os.number_at(l + 24) == smooth.shell.OURS { return Mouse.next(0, code, w, l) }
+        let p = smooth.os.number_at(l)
+        if w == 0x204 {
+            let ours = !smooth.window.is_held(0x10) && on_desktop(p) && smooth.window.Win.is_stuck(smooth.os.Os.window()) == 0 && smooth.window.Win.is_stuck(top_at(p)) == 0
+            let _ = put(TAKEN, if ours { 1 } else { 0 })
+            if ours { return 1 }
+        } else if put(TAKEN, 0) != 0 {
+            if put(DECIDING, 1) != 0 { return 1 }
+            let _ = put(PLACE, p)
+            let _ = put(UNDER, top_at(p))
+            if !smooth.os.start(Mouse.decider(), 0) { let _ = put(DECIDING, 0) }
+            return 1
+        }
+        Mouse.next(0, code, w, l)
+    }
+}
+
+/// While one window fills the only screen, nobody can click on the desktop, and the mouse is not listened to at all.
+fn reachable() -> bool needs { smooth.os.Os, smooth.window.Win } {
+    let h = smooth.os.Os.front()
+    if smooth.window.Win.measure(80) > 1 || h == 0 || is_desktop(h) { return true }
+    if smooth.window.Win.is_filling(h) != 0 { return false }
+    let r = smooth.window.rect_of(h)
+    let (all, _) = smooth.window.screen(smooth.window.Win.screen_of(h, 1))
+    !(r[0] <= all[0] && r[1] <= all[1] && r[2] >= all[2] && r[3] >= all[3])
+}
+
+@c_fn("smooth_mouse_thread")
+pub fn listener(_x: u64) -> u32 {
+    provide { smooth.os.Os, smooth.window.Win, Mouse } {
+        let m = Vec.filled<u8>(48, 0u8)
+        // Nothing may hold up the mouse. Asking for a message makes the thread able to get some.
+        let _ = smooth.os.Os.thread_class(smooth.os.Os.thread_me(), 15)
+        let _ = smooth.window.Win.peek_message(mut m.slice_mut(0, 48), 0, 0, 0, 0)
+        let _ = put(THREAD, smooth.os.Os.thread_id().to_u64())
+        let on: u64 = 0
+        loop {
+            let want = get(WANTED) != 0 && reachable()
+            if want && on == 0 { on = Mouse.listen(14, Mouse.hook(), smooth.window.Win.module(0), 0) }
+            if !want && on != 0 { let _ = Mouse.listen_end(on); on = 0 }
+            loop {
+                if smooth.window.Win.message(mut m.slice_mut(0, 48), 0, 0, 0) <= 0 { return 0 }
+                if std.bytes.load_u32_le(m, 8) == LOOK { break }
+                let _ = smooth.window.Win.hand_out(m)
+            }
+        }
+    }
+    0
+}
+
+/// Another window came to the front.
+pub fn look() needs { smooth.os.Os, Mouse } { let thread = get(THREAD); if thread != 0 { let _ = Mouse.tell(thread.to_u32(), LOOK, 0, 0) } }
+@export("sb_desk")
+pub fn desk(on: u32) needs { smooth.os.Os, Mouse } {
+    let _ = put(WANTED, on.to_u64())
+    if on != 0 && put(STARTED, 1) == 0 && !smooth.os.start(Mouse.listener(), 0) { let _ = put(STARTED, 0) }
+    look()
+}
+
+/// Where was clicked, two numbers of four bytes in one, and the window there.
+pub fn place_clicked() -> u64 needs { smooth.os.Os } { get(PLACE) }
+pub fn window_clicked() -> u64 needs { smooth.os.Os } { get(UNDER) }
+/// The same for `native/layer.c`.
+@export("desk_at")
+pub fn at() -> u64 needs { smooth.os.Os } { get(PLACE) }
+@export("desk_under")
+pub fn under() -> u64 needs { smooth.os.Os } { get(UNDER) }
+
+/// For `native/keys.c`: whether Ctrl+V means the desktop now, and there are files to paste. Anything else is left to
+/// Explorer, and so is a name that is being typed.
+@export("desk_takes_paste")
+pub fn takes_paste() -> bool needs { smooth.os.Os, Mouse } {
+    let h = smooth.os.Os.front()
+    if h == 0 || smooth.os.Os.clip_has(15) == 0 { return false }
+    let test_window = test_name()
+    let tried = !test_window.is_empty()
+    if (if tried { smooth.os.title_of(h) != test_window } else { !is_desktop(h) }) { return false }
+    let i = Vec.filled<u8>(72, 0u8)
+    i.put_u32_le(0, 72)
+    let pid: u32 = 0
+    if Mouse.threads_keys(smooth.os.Os.window_thread(h, mut pid), mut i.slice_mut(0, 72)) == 0 { return false }
+    let keys = std.bytes.load_u64_le(i, 16)
+    if keys == 0 { return false }
+    let c = smooth.os.class_of(keys)
+    if tried { !c.contains("Edit") && !c.contains("EDIT") } else { c == "SysListView32" || c == "SHELLDLL_DefView" || keys == h }
+}
+
+/// The menu of Windows, at the place of the click.
+@export("sb_desk_windows")
+pub fn windows_menu() needs { smooth.os.Os, smooth.window.Win, smooth.shell.Keyboard } {
+    let p = get(PLACE)
+    let _ = smooth.window.Win.point_to(smooth.window.across(p), smooth.window.along(p))
+    right_click()
+}
+@export("sb_desk_folder")
+pub fn folder(mut out: [u8]) -> u64 needs { smooth.os.Os } {
+    let dir = smooth.os.env("BLOODY_SMOOTH_TEST_DESK_DIR")
+    if dir.is_empty() { dir = smooth.os.known("b4bfcc3a-db2c-424c-b029-7fe99a87c641") }
+    let n = smooth.system.give(std.bytes.of_str(dir), mut out)
+    if n > out.len { 0 } else { n }
+}

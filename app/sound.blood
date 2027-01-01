@@ -1,0 +1,208 @@
+/// Sound: how loud the output is and how loud it is set, which output is used, and the volume of each program.
+namespace smooth.sound
+
+pub extern service Sound {
+    @c_symbol("smooth_sound_ask")
+    fn on_ask() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_sound_count")
+    fn on_count() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_sound_told")
+    fn on_told() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    fn address(f: std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>, from: u64, n: u64) -> u64 = "memmove";
+    fn value_done(@ptr mut v: [u8]) -> i32 = "PropVariantClear";
+}
+
+/// `WM_APP` + 3: it was set louder or softer.
+const NEWS: u32 = 0x8003
+
+// What is kept: the volume and the meter of the output, and what Windows tells of changes.
+const VOLUME: u64 = 0
+const METER: u64 = 1
+const TOLD: u64 = 2
+
+fn note(i: u64) -> u64 needs { smooth.os.Os } { smooth.os.note(smooth.os.SOUND, i) }
+
+@c_fn("smooth_sound_ask")
+pub fn on_ask(me: u64, _id: u64, out: u64, _a: u64, _b: u64, _c: u64, _d: u64) -> i32 { provide { smooth.os.Os } { smooth.os.put_number(out, me) }; 0 }
+@c_fn("smooth_sound_count")
+pub fn on_count(_me: u64, _a: u64, _b: u64, _c: u64, _d: u64, _e: u64, _f: u64) -> i32 { 1 }
+@c_fn("smooth_sound_told")
+pub fn on_told(_me: u64, _a: u64, _b: u64, _c: u64, _d: u64, _e: u64, _f: u64) -> i32 { provide { smooth.os.Os } { let _ = smooth.os.Os.post(smooth.os.Os.window(), NEWS, 0, 0) }; 0 }
+fn told() -> u64 needs { smooth.os.Os, Sound } {
+    let it = note(TOLD)
+    if it != 0 { return it }
+    it = smooth.os.Os.local(0x40, 40)
+    smooth.os.put_number(it, it + 8)
+    smooth.os.put_number(it + 8, Sound.address(Sound.on_ask(), 0, 0))
+    smooth.os.put_number(it + 16, Sound.address(Sound.on_count(), 0, 0))
+    smooth.os.put_number(it + 24, Sound.address(Sound.on_count(), 0, 0))
+    smooth.os.put_number(it + 32, Sound.address(Sound.on_told(), 0, 0))
+    let _ = smooth.os.put_note(smooth.os.SOUND, TOLD, it)
+    it
+}
+
+/// All outputs, to be asked, or 0.
+fn outputs() -> u64 needs { smooth.os.Os } {
+    let e: u64 = 0
+    if smooth.os.Os.com_make(smooth.os.guid("bcde0395-e52f-467c-8e3d-c4579291692e"), 0, 23, smooth.os.guid("a95664d2-9614-4f35-a746-de8db63617e6"), mut e) < 0 { 0 } else { e }
+}
+/// The one in use.
+fn chosen(e: u64) -> u64 needs { smooth.os.Os, smooth.os.Com } { smooth.picture.made(e, 4, [0, 1]) }
+fn part(output: u64, id: str) -> u64 needs { smooth.os.Os, smooth.os.Com } {
+    let g = smooth.os.guid(id)
+    let p = smooth.picture.made(output, 3, [smooth.os.at(mut g), 23, 0])
+    smooth.os.keep(g)
+    p
+}
+
+/// Finds the sound output again, which can be another one than before.
+@export("sb_sound_find")
+pub fn find() { provide { smooth.os.Os, Sound, std.Unsafe } { provide { smooth.os.Com } {
+    let it = told()
+    let old = smooth.os.put_note(smooth.os.SOUND, VOLUME, 0)
+    if old != 0 { let _ = smooth.os.com1(old, 4, it); smooth.os.release(old) }
+    smooth.os.release(smooth.os.put_note(smooth.os.SOUND, METER, 0))
+    let e = outputs()
+    let d = chosen(e)
+    let v = part(d, "5cdf2c82-841e-4546-9722-0cf74078229a")
+    if v != 0 { let _ = smooth.os.com1(v, 3, it) }
+    let _ = smooth.os.put_note(smooth.os.SOUND, VOLUME, v)
+    let _ = smooth.os.put_note(smooth.os.SOUND, METER, part(d, "c02216f6-8c67-4b5b-9d00-d008e73e0064"))
+    smooth.os.release(d)
+    smooth.os.release(e)
+} } }
+
+/// A part of 1 that an object tells, or none.
+fn told_part(it: u64, n: u64) -> Option<f32> needs { smooth.os.Os, smooth.os.Com } {
+    if it == 0 { return .None }
+    let b = Vec.filled<u8>(8, 0u8)
+    if smooth.os.com1(it, n, smooth.os.at(mut b)) < 0 { return .None }
+    .Some(f32.from_bits(std.bytes.load_u32_le(b, 0)))
+}
+fn put_part(it: u64, n: u64, v: f32) needs { smooth.os.Os, smooth.os.Com } { let _ = smooth.os.Com.call_part(smooth.os.entry(it, n), it, v, 0) }
+fn percent(v: f32) -> u32 { (v * 100.0 + 0.5).to_u32() }
+fn of_percent(n: i32) -> f32 { std.num.max(0, std.num.min(100, n)).to_f32() / 100.0 }
+
+/// For `native/layer.c`: how loud the sound output is at this moment, in thousandths. Nothing is recorded.
+@export("bar_peak")
+pub fn peak() -> u32 { provide { smooth.os.Os, std.Unsafe } { provide { smooth.os.Com } { ((told_part(note(METER), 3) ?? 0.0) * 1000.0).to_u32() } } }
+
+fn is_muted(v: u64) -> bool needs { smooth.os.Os, smooth.os.Com } {
+    let b = Vec.filled<u8>(8, 0u8)
+    let _ = smooth.os.com1(v, 15, smooth.os.at(mut b))
+    std.bytes.load_u32_le(b, 0) != 0
+}
+/// Percent, and 256 while muted. 512 means there is no sound output.
+@export("sb_volume")
+pub fn volume() -> u32 { provide { smooth.os.Os, std.Unsafe } { provide { smooth.os.Com } {
+    let v = note(VOLUME)
+    if told_part(v, 9) is .Some { value: p } { percent(p) | (if is_muted(v) { 256u32 } else { 0u32 }) } else { 512u32 }
+} } }
+@export("sb_volume_set")
+pub fn set(percent: i32) { provide { smooth.os.Os, std.Unsafe } { provide { smooth.os.Com } { let v = note(VOLUME); if v != 0 { put_part(v, 7, of_percent(percent)) } } } }
+fn mute(v: u64, on: bool) needs { smooth.os.Os, smooth.os.Com } { if v != 0 { let _ = smooth.os.com2(v, 14, if on { 1 } else { 0 }, 0) } }
+@export("sb_volume_mute")
+pub fn turn() { provide { smooth.os.Os, std.Unsafe } { provide { smooth.os.Com } { let v = note(VOLUME); if v != 0 { mute(v, !is_muted(v)) } } } }
+/// Some outputs end the silence by themselves when they get louder, so turning it around could bring it back.
+@export("sb_volume_unmute")
+pub fn unmute() { provide { smooth.os.Os, std.Unsafe } { provide { smooth.os.Com } { mute(note(VOLUME), false) } } }
+/// For `native/keys.c`.
+@export("bar_has_volume")
+pub fn has_volume() -> bool needs { smooth.os.Os } { note(VOLUME) != 0 }
+
+// ---- For the quick settings ----
+
+/// Windows has no documented call to choose the sound output. This is the one its own panel uses.
+pub fn choose(id: str) needs { smooth.os.Os, smooth.os.Com } {
+    let p: u64 = 0
+    if smooth.os.Os.com_make(smooth.os.guid("870af99c-171d-4f9e-af0d-e63df40c2bc9"), 0, 23, smooth.os.guid("f8679f50-850a-41cf-9c72-430f290290c8"), mut p) < 0 { return }
+    let u = smooth.os.wide(id)
+    for role in 0u64..3 { let _ = smooth.os.com2(p, 13, smooth.os.at_wide(mut u), role) }
+    smooth.os.keep(u)
+    smooth.os.release(p)
+}
+
+fn number(it: u64, n: u64) -> u32 needs { smooth.os.Os, smooth.os.Com } {
+    let b = Vec.filled<u8>(8, 0u8)
+    if smooth.os.com1(it, n, smooth.os.at(mut b)) < 0 { 0 } else { std.bytes.load_u32_le(b, 0) }
+}
+fn id_of(output: u64) -> str needs { smooth.os.Os, smooth.os.Com } { smooth.os.text_taken(smooth.picture.made(output, 5, [])) }
+/// The name that a person knows an output by.
+fn name_of(output: u64) -> str needs { smooth.os.Os, smooth.os.Com, Sound } {
+    let p = smooth.picture.made(output, 4, [0])
+    if p == 0 { return "" }
+    let key = smooth.os.guid("a45c254e-df1c-4efd-8020-67d146a850e0")
+    key.push_u32_le(14)
+    let v = Vec.filled<u8>(24, 0u8)
+    let ok = smooth.os.com2(p, 5, smooth.os.at(mut key), smooth.os.at(mut v)) >= 0 && std.bytes.load_u16_le(v, 0) == 31
+    smooth.os.keep(key)
+    let s = if ok { smooth.os.text_at(std.bytes.load_u64_le(v, 8)) } else { "" }
+    let _ = Sound.value_done(mut v.slice_mut(0, 24))
+    smooth.os.release(p)
+    s
+}
+
+/// The outputs and the programs that have sound, as lines for the panel.
+pub fn list() -> str needs { smooth.os.Os, smooth.os.Com, Sound } {
+    let out = ""
+    let e = outputs()
+    if e == 0 { return out }
+    let best = chosen(e)
+    let mine = if best == 0 { "" } else { id_of(best) }
+    let all = smooth.picture.made(e, 3, [0, 1])
+    let n = if all == 0 { 0u32 } else { number(all, 3) }
+    for i in 0..n {
+        let d = smooth.picture.made(all, 4, [i.to_u64()])
+        if d == 0 { continue }
+        let id = id_of(d)
+        let name = name_of(d)
+        if !name.is_empty() { out.push("o\t${if id == mine { 1u32 } else { 0u32 }}\t${smooth.os.flat(id)}\t${smooth.os.flat(name)}\n") }
+        smooth.os.release(d)
+    }
+    smooth.os.release(all)
+    let seen: Vec<u32> = []
+    each(best, { pid, state, volume =>
+        // One that ended stays in the list for a while.
+        if state != 2 && seen.len() < 32 && !seen.contains(pid) {
+            let h = smooth.os.Os.process(0x1000, 0, pid)
+            let path = if h == 0 { "" } else { smooth.os.path_of(h) }
+            if h != 0 { let _ = smooth.os.Os.close(h) }
+            if !path.is_empty() {
+                seen.push(pid)
+                out.push("a\t${pid}\t${percent(told_part(volume, 4) ?? 1.0)}\t${path}\t${smooth.system.name(path)}\n")
+            }
+        }
+    })
+    smooth.os.release(best)
+    smooth.os.release(e)
+    out
+}
+/// Goes through all that programs play on an output: the process, its state and its volume.
+fn each(output: u64, f: (u32, u32, u64) -> () from { f }) needs { smooth.os.Os, smooth.os.Com } {
+    if output == 0 { return }
+    let m = part(output, "77aa99a0-1bd6-484f-8bc7-2c654c9a9b6f")
+    let s = smooth.picture.made(m, 5, [])
+    let n = if s == 0 { 0u32 } else { number(s, 3) }
+    for i in 0..n {
+        let c = smooth.picture.made(s, 4, [i.to_u64()])
+        if c == 0 { continue }
+        let about = smooth.os.face(c, "bfb7ff88-7239-4fc9-8fa2-07c950be9c6d")
+        let v = smooth.os.face(c, "87ce5498-68d6-44e5-9215-6da47ef883d8")
+        let pid = if about != 0 && v != 0 { number(about, 14) } else { 0 }
+        if pid != 0 { f(pid, number(about, 3), v) }
+        smooth.os.release(v)
+        smooth.os.release(about)
+        smooth.os.release(c)
+    }
+    smooth.os.release(s)
+    smooth.os.release(m)
+}
+/// Sets the volume of everything that a process plays.
+pub fn set_app(pid: u32, percent: i32) needs { smooth.os.Os, smooth.os.Com } {
+    let e = outputs()
+    if e == 0 { return }
+    let best = chosen(e)
+    each(best, { p, _state, volume => if p == pid { put_part(volume, 3, of_percent(percent)) } })
+    smooth.os.release(best)
+    smooth.os.release(e)
+}

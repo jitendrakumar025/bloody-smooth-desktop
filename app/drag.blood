@@ -1,0 +1,320 @@
+/// Files that are dragged onto the bar, and files that are dragged out of it. Only their places are kept. A folder window
+/// copies or moves what is dropped on it.
+namespace smooth.drag
+
+pub extern service Drag {
+    fn address(f: std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>, from: u64, n: u64) -> u64 = "memmove";
+    fn take_part(h: u64, target: u64) -> i32 = "RegisterDragDrop";
+    fn leave(h: u64) -> i32 = "RevokeDragDrop";
+    fn done(@ptr mut medium: [u8]) = "ReleaseStgMedium";
+    fn parse(@ptr name: [u16], context: u64, mut id: u64, want: u32, have: u64) -> i32 = "SHParseDisplayName";
+    fn together(n: u32, @ptr ids: [u8], mut out: u64) -> i32 = "SHCreateShellItemArrayFromIDLists";
+    fn go(h: u64, data: u64, from: u64, may: u32, mut how: u32) -> i32 = "SHDoDragDrop";
+    fn capture_end() -> i32 = "ReleaseCapture";
+    @c_symbol("smooth_drag_ask")
+    fn on_ask() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_drag_count")
+    fn on_count() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_drag_enter")
+    fn on_enter() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_drag_over")
+    fn on_over() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_drag_leave")
+    fn on_leave() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_drag_drop")
+    fn on_drop() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+}
+
+/// What a drop does.
+pub const NOTHING: u32 = 0
+pub const COPY: u32 = 1
+pub const MOVE: u32 = 2
+pub const LINK: u32 = 4
+/// Keys that are held during it.
+const SHIFT: u32 = 4
+const CTRL: u32 = 8
+
+// What is kept: the object that Windows tells, whether files are over the bar, whether they come from the bar itself, what
+// draws the picture beside the pointer, and whether a drag out of a folder window is due.
+const TARGET: u64 = 0
+const FILES: u64 = 1
+const OUTWARD: u64 = 2
+const SHADE: u64 = 3
+const DUE: u64 = 4
+
+/// Paths, one in each line: what was dropped on the bar, what is dragged over a folder window and what is dragged out of
+/// one, and the folder that is under the pointer there with the time since when it is that one.
+struct Paths { dropped: str = "", carried: str = "", due: str = "", aim: str = "", since: u64 = 0 }
+fn none() -> Paths { Paths {} }
+impl smooth.os.Kept for Paths {
+    fn store(x: Paths, mut to: smooth.os.Out) { to.text(x.dropped); to.text(x.carried); to.text(x.due); to.text(x.aim); to.num(x.since) }
+    fn fetch(mut from: smooth.os.In) -> Paths { Paths { dropped: from.text(), carried: from.text(), due: from.text(), aim: from.text(), since: from.num() } }
+}
+fn paths<R>(f: (mut Paths) -> R from { f }) -> R needs { smooth.os.Os } { smooth.os.with<Paths, R>(smooth.os.DROP_FILES, none, f) }
+fn get(i: u64) -> u64 needs { smooth.os.Os } { smooth.os.note(smooth.os.DROP, i) }
+fn put(i: u64, v: u64) -> u64 needs { smooth.os.Os } { smooth.os.put_note(smooth.os.DROP, i, v) }
+
+// ---- What comes along ----
+
+/// How files are asked for: as a list, in memory.
+fn as_list(kind: u32) -> Vec<u8> { let f = Vec.filled<u8>(32, 0u8); f.put_u32_le(0, kind); f.put_u32_le(16, 1); f.put_u32_le(20, 0xFFFFFFFF); f.put_u32_le(24, 1); f }
+fn has_files(data: u64) -> bool needs { smooth.os.Os, smooth.os.Com } {
+    let f = as_list(15)
+    let yes = smooth.os.com1(data, 5, smooth.os.at(mut f)) == 0
+    smooth.os.keep(f)
+    yes
+}
+fn files_in(data: u64) -> str needs { smooth.os.Os, smooth.os.Com, smooth.paste.Paste, Drag } {
+    let f = as_list(15)
+    let m = Vec.filled<u8>(24, 0u8)
+    let ok = smooth.os.com2(data, 3, smooth.os.at(mut f), smooth.os.at(mut m)) >= 0
+    smooth.os.keep(f)
+    if !ok { return "" }
+    let out = ""
+    for p in smooth.paste.dropped(std.bytes.load_u64_le(m, 8)) { out.push("${p}\n") }
+    Drag.done(mut m.slice_mut(0, 24))
+    out
+}
+
+// ---- Onto a folder window ----
+
+/// The folder that dragged files would go to, or none. Returns for how many milliseconds it has been that one.
+@export("sb_aim")
+pub fn aim(folder: [u8]) -> u32 needs { smooth.os.Os } {
+    let to = if folder.len < 3000 { std.text.from_utf8_lossy(folder) } else { "" }
+    let now = smooth.os.Os.ticks()
+    (now - paths({ mut p => if p.aim != to || p.since == 0 { p.aim = to.clone(); p.since = now }; p.since })).to_u32()
+}
+
+fn starts_with(s: str, with: str, n: u64) -> bool { s.len() >= n && with.len() >= n && smooth.system.same(s[0..n].clone(), with[0..n].clone()) }
+
+/// Copying or moving, as in Windows: moving on the same drive and copying to another, unless a key says otherwise. Returns
+/// too whether one of the files is in that folder already.
+pub fn choose(files: str, aim: str, keys: u32, may: u32) -> (u32, bool) {
+    let same = false
+    let k = aim.len()
+    if files.is_empty() || k == 0 { return (NOTHING, same) }
+    if aim == smooth.files.BIN { return (may & MOVE, same) }
+    if k > 3 && aim.byte(k - 1) == '\\' { k -= 1 }
+    let moves = if keys & CTRL != 0 { false } else if keys & SHIFT != 0 { true } else { starts_with(files, aim, 2) && aim.byte(1) == ':' }
+    if may & MOVE == 0 { moves = false } else if may & COPY == 0 { moves = true }
+    let all_here = true
+    for p in files.split("\n") {
+        let n = p.len()
+        if n == 0 { continue }
+        // A folder cannot go into itself.
+        if n <= k && starts_with(p, aim, n) && (n == k || aim.byte(n) == '\\') { return (NOTHING, same) }
+        let dir = n
+        while dir > 0 && p.byte(dir - 1) != '\\' { dir -= 1 }
+        if dir > 3 { dir -= 1 }
+        if dir == k && starts_with(p, aim, k) { same = true } else { all_here = false }
+    }
+    (if moves && all_here { NOTHING } else if moves { MOVE } else { COPY }, same)
+}
+
+/// Draws what Windows shows beside the pointer.
+fn shade(n: u64, a: u64, b: u64, c: u64, d: u64) needs { smooth.os.Os, smooth.os.Com } { let it = get(SHADE); if it != 0 { let _ = smooth.os.com4(it, n, a, b, c, d) } }
+/// The place as that wants it: in memory.
+fn place_of(p: u64) -> Vec<u8> { let b = Vec.filled<u8>(8, 0u8); b.put_u64_le(0, p); b }
+fn tell(p: u64, how: i32) needs { smooth.window.Bar } { let _ = smooth.window.Bar.drag(smooth.window.across(p), smooth.window.along(p), how) }
+
+/// What would happen now, after the window had a chance to say which folder is there.
+fn over(keys: u32, p: u64, may: u32) -> (u32, bool, str, str) needs { smooth.os.Os, smooth.window.Bar } {
+    if paths({ mut x => !x.carried.is_empty() }) { tell(p, 1) }
+    let (carried, aim) = paths({ mut x => (x.carried.clone(), x.aim.clone()) })
+    let (how, same) = choose(carried, aim, keys, may)
+    (how, same, carried, aim)
+}
+fn end() needs { smooth.os.Os, smooth.window.Bar } {
+    paths({ mut x => { x.carried = ""; x.aim = ""; x.since = 0 } })
+    tell(0, 0)
+}
+fn dropped(data: u64, keys: u32, p: u64, may: u32) -> u32 needs { smooth.os.Os, smooth.os.Com, smooth.window.Bar, smooth.files.Files, smooth.find.Finder } {
+    let (how, same, carried, aim) = over(keys, p, may)
+    let at = place_of(p)
+    shade(6, data, smooth.os.at(mut at), how.to_u64(), 0)
+    smooth.os.keep(at)
+    let out = how
+    if how != NOTHING {
+        let to = if aim.len() > 3 && aim.ends_with("\\") { aim[0..aim.len() - 1].clone() } else { aim }
+        let _ = smooth.files.take(carried, to, how == MOVE, same)
+        // The files are moved here, so the program they come from must not delete them. It is told that nothing was moved.
+        if how == MOVE { nothing_moved(data); out = NOTHING }
+    }
+    end()
+    out
+}
+fn nothing_moved(data: u64) needs { smooth.os.Os, smooth.os.Com } {
+    let f = as_list(smooth.os.Os.clip_kind(smooth.os.wide("Performed DropEffect")))
+    let m = Vec.filled<u8>(24, 0u8)
+    let g = smooth.os.block([0, 0, 0, 0])
+    if g == 0 { return }
+    m.put_u32_le(0, 1)
+    m.put_u64_le(8, g)
+    if smooth.os.com3(data, 7, smooth.os.at(mut f), smooth.os.at(mut m), 1) < 0 { let _ = smooth.os.Os.global_free(g) }
+    smooth.os.keep(f)
+    smooth.os.keep(m)
+}
+
+// ---- Onto the bar ----
+
+fn effect(may: u32) -> u32 needs { smooth.os.Os } { if get(FILES) == 0 || get(OUTWARD) != 0 { NOTHING } else if may & COPY != 0 { COPY } else { may & LINK } }
+
+// ---- What Windows tells ----
+
+@c_fn("smooth_drag_ask")
+pub fn on_ask(me: u64, id: u64, out: u64, _a: u64, _b: u64, _c: u64, _d: u64) -> i32 {
+    let hr: i32 = -2147467262
+    provide { smooth.os.Os } {
+        let want = smooth.os.bytes_at(id, 16)
+        let ok = want == smooth.os.guid("00000000-0000-0000-c000-000000000046") || want == smooth.os.guid("00000122-0000-0000-c000-000000000046")
+        smooth.os.put_number(out, if ok { me } else { 0 })
+        if ok { hr = 0 }
+    }
+    hr
+}
+@c_fn("smooth_drag_count")
+pub fn on_count(_me: u64, _a: u64, _b: u64, _c: u64, _d: u64, _e: u64, _f: u64) -> i32 { 1 }
+@c_fn("smooth_drag_enter")
+pub fn on_enter(_me: u64, data: u64, keys: u64, p: u64, e: u64, _a: u64, _b: u64) -> i32 {
+    provide { smooth.os.Os, smooth.window.Bar, smooth.paste.Paste, Drag, std.Unsafe } { provide { smooth.os.Com } {
+        let may = smooth.os.half_at(e)
+        if smooth.window.Bar.glass() {
+            let _ = put(FILES, if has_files(data) { 1 } else { 0 })
+            let how = effect(may)
+            smooth.os.put_half(e, how)
+            if how != NOTHING { tell(p, 1) }
+        } else {
+            let all = files_in(data)
+            paths({ mut x => { x.carried = all.clone() } })
+            if get(SHADE) == 0 {
+                let it: u64 = 0
+                if smooth.os.Os.com_make(smooth.os.guid("4657278a-411b-11d2-839a-00c04fd918d0"), 0, 1, smooth.os.guid("4657278b-411b-11d2-839a-00c04fd918d0"), mut it) >= 0 { let _ = put(SHADE, it) }
+            }
+            let at = place_of(p)
+            shade(3, smooth.window.Bar.here(), data, smooth.os.at(mut at), may.to_u64())
+            smooth.os.keep(at)
+            over_folder(keys, p, e)
+        }
+    } }
+    0
+}
+fn over_folder(keys: u64, p: u64, e: u64) needs { smooth.os.Os, smooth.os.Com, smooth.window.Bar } {
+    let (how, _, _, _) = over((keys & 0xFFFFFFFF).to_u32(), p, smooth.os.half_at(e))
+    smooth.os.put_half(e, how)
+    let at = place_of(p)
+    shade(5, smooth.os.at(mut at), how.to_u64(), 0, 0)
+    smooth.os.keep(at)
+}
+@c_fn("smooth_drag_over")
+pub fn on_over(_me: u64, keys: u64, p: u64, e: u64, _a: u64, _b: u64, _c: u64) -> i32 {
+    provide { smooth.os.Os, smooth.window.Bar, std.Unsafe } { provide { smooth.os.Com } {
+        if !smooth.window.Bar.glass() { over_folder(keys, p, e); return 0 }
+        let how = effect(smooth.os.half_at(e))
+        smooth.os.put_half(e, how)
+        if how != NOTHING { tell(p, 1) }
+    } }
+    0
+}
+@c_fn("smooth_drag_leave")
+pub fn on_leave(_me: u64, _a: u64, _b: u64, _c: u64, _d: u64, _e: u64, _f: u64) -> i32 {
+    provide { smooth.os.Os, smooth.window.Bar, std.Unsafe } { provide { smooth.os.Com } {
+        if !smooth.window.Bar.glass() { shade(4, 0, 0, 0, 0); end(); return 0 }
+        if put(FILES, 0) != 0 && get(OUTWARD) == 0 { tell(0, 0) }
+    } }
+    0
+}
+@c_fn("smooth_drag_drop")
+pub fn on_drop(_me: u64, data: u64, keys: u64, p: u64, e: u64, _a: u64, _b: u64) -> i32 {
+    provide { smooth.os.Os, smooth.window.Bar, smooth.paste.Paste, smooth.files.Files, smooth.find.Finder, Drag, std.Unsafe } { provide { smooth.os.Com } {
+        let may = smooth.os.half_at(e)
+        if !smooth.window.Bar.glass() { smooth.os.put_half(e, dropped(data, (keys & 0xFFFFFFFF).to_u32(), p, may)); return 0 }
+        let how = effect(may)
+        smooth.os.put_half(e, how)
+        let _ = put(FILES, 0)
+        if how == NOTHING { return 0 }
+        let all = files_in(data)
+        if all.is_empty() { return 0 }
+        paths({ mut x => { x.dropped = all.clone() } })
+        tell(p, 2)
+    } }
+    0
+}
+
+/// For `native/layer.c`: a window takes files, and no longer does.
+@export("drop_open")
+pub fn open(h: u64) needs { smooth.os.Os, Drag } {
+    let it = get(TARGET)
+    if it == 0 {
+        it = smooth.os.Os.local(0x40, 64)
+        smooth.os.put_number(it, it + 8)
+        let all = [Drag.on_ask(), Drag.on_count(), Drag.on_count(), Drag.on_enter(), Drag.on_over(), Drag.on_leave(), Drag.on_drop()]
+        for i in 0..all.len { smooth.os.put_number(it + 8 + i * 8, Drag.address(all[i], 0, 0)) }
+        let _ = put(TARGET, it)
+    }
+    let _ = Drag.take_part(h, it)
+}
+@export("drop_close")
+pub fn close(h: u64) needs { Drag } { let _ = Drag.leave(h) }
+
+/// The files that were dropped on the bar. Too many for the room there is are cut at the end of a line.
+@export("sb_dropped")
+pub fn news(mut out: [u8]) -> u64 needs { smooth.os.Os } {
+    let s = paths({ mut x => std.mem.replace(mut x.dropped, "") })
+    smooth.system.give_lines(std.bytes.of_str(s), mut out)
+}
+
+// ---- Out of a window ----
+
+/// Drags files until the button is let go. Returns whether something took them.
+fn out(all: str, may: u32) -> bool needs { smooth.os.Os, smooth.os.Com, smooth.window.Bar, Drag } {
+    let ids = Vec.new<u8>()
+    for p in all.replace("\r", "").split("\n") {
+        let id: u64 = 0
+        if !p.is_empty() && Drag.parse(smooth.os.wide(p), 0, mut id, 0, 0) >= 0 && id != 0 { ids.push_u64_le(id) }
+    }
+    let n = ids.len() / 8
+    let things: u64 = 0
+    let data: u64 = 0
+    if n > 0 && Drag.together(n.to_u32(), ids, mut things) >= 0 {
+        let kind = smooth.os.guid("b8c0bd9f-ed24-455c-83e6-d5390c4fe8c4")
+        let face = smooth.os.guid("0000010e-0000-0000-c000-000000000046")
+        data = smooth.picture.made(things, 3, [0, smooth.os.at(mut kind), smooth.os.at(mut face)])
+        smooth.os.keep(kind)
+        smooth.os.keep(face)
+    }
+    let how: u32 = 0
+    let taken = false
+    if data != 0 {
+        let _ = put(OUTWARD, if smooth.window.Bar.glass() { 1 } else { 0 })
+        let _ = Drag.capture_end()
+        taken = Drag.go(smooth.window.Bar.here(), data, 0, may, mut how) == 0x40100 && how != 0
+        let _ = put(OUTWARD, 0)
+    }
+    smooth.os.release(data)
+    smooth.os.release(things)
+    for i in 0..n { smooth.os.Os.task_free(std.bytes.load_u64_le(ids, i * 8)) }
+    taken
+}
+/// Drags files, one path in each line, out of the bar. Returns 1 when something took them. They are only copied or linked,
+/// never moved, because the panel keeps their places.
+@export("sb_drag_out")
+pub fn drag_out(files: [u8]) -> u32 { provide { smooth.os.Os, smooth.window.Bar, Drag, std.Unsafe } { provide { smooth.os.Com } { if out(std.text.from_utf8_lossy(files), COPY | LINK) { 1u32 } else { 0u32 } } } }
+
+/// The same out of a folder window. It starts once Blood waits for the next event, because the files can also be dropped
+/// on the window itself, which has to be painted meanwhile.
+@export("sb_drag_files")
+pub fn drag_files(files: [u8]) needs { smooth.os.Os } {
+    let s = std.text.from_utf8_lossy(files)
+    paths({ mut x => { x.due = s.clone() } })
+    let _ = put(DUE, 1)
+}
+/// For `native/layer.c`, after each message.
+@export("drop_run")
+pub fn run() {
+    provide { smooth.os.Os, smooth.window.Bar, Drag, std.Unsafe } { provide { smooth.os.Com } {
+        if put(DUE, 0) == 0 { return }
+        let _ = out(paths({ mut x => std.mem.replace(mut x.due, "") }), COPY | MOVE | LINK)
+        tell(0, 3)
+    } }
+}

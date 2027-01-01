@@ -2,10 +2,7 @@
 /// asked from Explorer, which can take a moment, so only threads of their own come here, never the bar or the mouse.
 namespace smooth.deskview
 
-extern service Desk {
-    /// The window that was clicked, and where, as `native/desk.c` has it: two numbers of four bytes in one.
-    fn under() -> u64 = "desk_under";
-    fn place() -> u64 = "desk_at";
+pub extern service Desk {
     fn text_free(p: u64) = "SysFreeString";
     fn to_window(h: u64, @ptr mut at: [u8]) -> i32 = "ScreenToClient";
     fn parse(@ptr name: [u16], context: u64, mut id: u64, want: u32, have: u64) -> i32 = "SHParseDisplayName";
@@ -60,7 +57,7 @@ fn view() -> u64 needs { smooth.os.Os, smooth.os.Com, Desk } {
             let b = smooth.os.face(one, "d30c1661-cdaf-11d0-8a3e-00c04fc9e26e")
             let h = smooth.picture.made(b, 37, [])
             smooth.os.release(b)
-            if h & 0xFFFFFFFF == Desk.under() & 0xFFFFFFFF { d = one; break }
+            if h & 0xFFFFFFFF == smooth.desk_menu.window_clicked() & 0xFFFFFFFF { d = one; break }
             smooth.os.release(one)
         }
     }
@@ -152,16 +149,14 @@ fn told(a: u64, n: u64, mut child: Vec<u8>) -> i64 needs { smooth.os.Os, smooth.
     if smooth.os.com2(a, n, smooth.os.at(mut child), smooth.os.at(mut r)) < 0 || std.bytes.load_u16_le(r, 0) != 3 { -1 } else { std.bytes.load_u32_le(r, 8).to_i64() }
 }
 
-/// For `native/desk.c`, what is at the place of the click: 0 for nothing but the desktop, 1 for files the menu is for, 2 for
+/// What is at the place of the click: 0 for nothing but the desktop, 1 for files the menu is for, 2 for
 /// anything else, which is left to Windows. A file that was not picked is picked, as with a click on it.
-@export("desk_find")
-pub fn find() -> i32 { provide { smooth.os.Os, Desk, std.Unsafe } { provide { smooth.os.Com } { look() } } }
-fn look() -> i32 needs { smooth.os.Os, smooth.os.Com, Desk } {
+pub fn look() -> i32 needs { smooth.os.Os, smooth.os.Com, Desk } {
     let from_point = smooth.os.function("oleacc.dll", "AccessibleObjectFromPoint")
     let slot = Vec.filled<u8>(8, 0u8)
     let child = Vec.filled<u8>(24, 0u8)
     let a: u64 = 0
-    if from_point != 0 && smooth.os.Com.call3(from_point, Desk.place(), smooth.os.at(mut slot), smooth.os.at(mut child), 0) >= 0 { a = std.bytes.load_u64_le(slot, 0) }
+    if from_point != 0 && smooth.os.Com.call3(from_point, smooth.desk_menu.place_clicked(), smooth.os.at(mut slot), smooth.os.at(mut child), 0) >= 0 { a = std.bytes.load_u64_le(slot, 0) }
     let what: i32 = 2
     if a != 0 {
         let r = role(a, mut child)
@@ -288,7 +283,7 @@ fn name_new(v: u64, name: str) needs { smooth.os.Os, smooth.os.Com, Desk } {
     let id = child_of(name)
     if id == 0 { return }
     let p = Vec.filled<u8>(8, 0u8)
-    p.put_u64_le(0, Desk.place())
+    p.put_u64_le(0, smooth.desk_menu.place_clicked())
     let s = plain_view(v)
     let h = smooth.picture.made(s, 3, [])
     smooth.os.release(s)

@@ -7,8 +7,8 @@ manager, each in a process of its own, so that one that fails takes nothing with
 
 - **`app/*.blood`** decides: what is open, what is drawn where, what a click does. This is where new behaviour belongs, with tests beside it in
   `*_tests.blood`.
-- **`app/native/*.c`** draws, listens to the keyboard and the mouse, and does most of what Windows calls back for, such as dropping files. Each
-  file covers one subject and says so in its first lines. It used to do much more: the program is being moved to Blood step by step.
+- **`app/native/*.c`** draws, listens to the keyboard, and tells screen readers what is on the screen. Each file covers one subject and says so
+  in its first lines. It used to do much more: the program is being moved to Blood step by step.
 
 `app/main.blood` lists what the windows and panels may ask for, as services that a function has to name with `needs`. Behind most of them
 stands a function with `@export` in another `.blood` file, behind the others one in C.
@@ -25,11 +25,14 @@ objects of COM. A file that needs more of them lists its own. New ones have to s
 - **An address given to Windows** only holds for as long as its value is in use. Blood frees a value after its last use, so one that Windows
   still reads needs `defer smooth.os.keep(value)`.
 - **Windows calls back** into functions with `@c_fn`. `files.blood` and `look.blood` make objects of COM from a table of such functions in
-  memory of Windows, to be told how far an operation or the player is.
+  memory of Windows, to be told how far an operation or the player is. A window or a hook can be called again while it waits for Windows, and
+  `smooth.os.with` must not be held then. So these keep single numbers with `smooth.os.note` and `smooth.os.put_note`, each of which is
+  read or written at once.
 - **Pictures** are large, so they stay in memory of Windows, and only their address goes from `picture.blood` over `shown.blood`, which keeps
   those that can be seen, to the drawing.
 - Work that can take long runs on a thread of its own, such as `watch.blood` (app history and rules) for as long as the bar runs, or
-  `find.blood`, `gather.blood` and `fetched.blood` for one job.
+  `find.blood`, `gather.blood` and `fetched.blood` for one job. A thread that has allocated keeps a megabyte until it ends, so one that would
+  only wait should end and be started again, as in `home_read.blood` and `quick_read.blood`.
 
 The subjects: `disk` (reading and writing files, going through folders), `system` (names of programs, drives), `store` (what is kept in
 files of our own), `apps` (open windows, pins, colours), `computer` (battery, network, load), `process`, `measure`, `acts` and `starts`
@@ -38,6 +41,11 @@ files of our own), `apps` (open windows, pins, colours), `computer` (battery, ne
 (copying, moving, deleting, undo), `paste`, `bin`, `far` (the network, administrator, details of a file), `shown` (thumbnails) and `look` (the
 look with the space bar, and the player in a process of its own); for the bar `copied` (what the clipboard held), `deskview` (the icons of the
 desktop) and `language`.
+
+What the bar shows of other programs: `icons`, `peek` (live previews and name labels), `sound` (volume, outputs, the wave), `quick_read`
+(Wi-Fi, Bluetooth, brightness, power mode), `home_read` (music and notifications, over `runtime`, the newer half of Windows), `turn_keys`
+(Alt+Tab), `desk_menu` (the right mouse button on the desktop), `drag` (files dragged in and out) and `pick` (the colour picker). `window` has
+what all that make a window of their own need.
 
 An archive or a page from the internet may hold anything, so what comes from there is checked before it is used.
 

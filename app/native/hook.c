@@ -36,24 +36,25 @@ void sb_paste_keys(void) {
 
 static volatile DWORD snapped; // when the key for a picture of the screen was pressed
 uint32_t keys_snapped(void) { return snapped ? GetTickCount() - snapped : 0xFFFFFFFF; } // for copied.blood
-volatile LONG preview_drag;     // 1 while a window is dragged by its preview, 2 once Escape was pressed, see bar.c
+static volatile LONG preview_drag; // 1 while a window is dragged by its preview, 2 once Escape was pressed, see peek.blood
+int32_t preview_dragging(int32_t to) { if (to >= 0) preview_drag = to; return preview_drag; }
 
 // Which shortcuts are ours: 1 Win+V, 2 Alt+Tab, 4 Ctrl+Shift+Escape, 8 Alt+Space, 16 the Windows key, 32 the volume keys.
 volatile LONG keys_taken;
 
-bool turn_key(const KBDLLHOOKSTRUCT *k, bool down);
+bool turn_key(uint32_t key, uint32_t scan, bool down, int32_t ours); // turn_keys.blood
 bool win_key(const KBDLLHOOKSTRUCT *k, bool down);
 extern const ULONG_PTR keys_mark;
 
 // Windows' Explorer holds Win+V and does not share it, so it has to be taken before Explorer sees it. Only this one
-// combination and those in turn.c and keys.c are looked at, and nothing about keys is stored. Windows takes the hook away when this program ends.
+// combination and those in turn_keys.blood and keys.c are looked at, and nothing about keys is stored. Windows takes the hook away when this program ends.
 static LRESULT CALLBACK keys(int code, WPARAM w, LPARAM l) {
     static bool eaten;
     const KBDLLHOOKSTRUCT *k = (const KBDLLHOOKSTRUCT *)l;
     if (code != HC_ACTION || k->dwExtraInfo == keys_mark) return CallNextHookEx(NULL, code, w, l);
     if (k->vkCode == VK_SNAPSHOT) snapped = GetTickCount() | 1;
     if (preview_drag && k->vkCode == VK_ESCAPE) { if (w == WM_KEYDOWN) preview_drag = 2; return 1; }
-    if (turn_key(k, w == WM_KEYDOWN || w == WM_SYSKEYDOWN) || win_key(k, w == WM_KEYDOWN || w == WM_SYSKEYDOWN)) return 1;
+    if (turn_key(k->vkCode, k->scanCode, w == WM_KEYDOWN || w == WM_SYSKEYDOWN, keys_taken) || win_key(k, w == WM_KEYDOWN || w == WM_SYSKEYDOWN)) return 1;
     if (code == HC_ACTION && k->vkCode == 'V') {
         bool down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
         if (!down && eaten) { eaten = false; return 1; }

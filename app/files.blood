@@ -3,7 +3,7 @@
 /// own, and the window stays usable meanwhile.
 namespace smooth.files
 
-extern service Files {
+pub extern service Files {
     fn item_of(id: u64, @ptr kind: [u8], mut out: u64) -> i32 = "SHCreateItemFromIDList";
     fn id_of(it: u64, mut out: u64) -> i32 = "SHGetIDListFromObject";
     fn id_at(@ptr path: [u16]) -> u64 = "ILCreateFromPathW";
@@ -567,9 +567,6 @@ fn begin(move job: Job) -> u32 needs { smooth.os.Os, Files, smooth.find.Finder }
 }
 /// Copies or moves files, one path per line, into a folder.
 pub fn take(paths: str, to: str, move_it: bool, same: bool) -> u32 needs { smooth.os.Os, Files, smooth.find.Finder } { begin(Job { kind: if to == BIN { TRASH } else if move_it { MOVE } else { COPY }, same: same, paths: paths.clone(), to: to.clone() }) }
-/// For `native/drop.c`: files that were dropped on a folder.
-@export("files_take")
-pub fn dropped(paths: u64, to: u64, move_it: bool, same: bool) needs { smooth.os.Os, Files, smooth.find.Finder } { let _ = take(smooth.os.text_at(paths), smooth.os.text_at(to), move_it, same) }
 /// Moves the files, one path per line, to the Recycle Bin.
 @export("sb_trash")
 pub fn trash(paths: [u8]) -> u32 needs { smooth.os.Os, Files, smooth.find.Finder } { begin(Job { kind: TRASH, paths: std.text.from_utf8_lossy(paths) }) }

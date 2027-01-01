@@ -23,6 +23,12 @@ namespace smooth
 /// Without the texts of the program every key stands for itself.
 pub fn t(key: str) -> str { key.clone() }
 END
+[ -f $dir/files.blood ] && cat > $dir/taken.blood <<'END'
+namespace smooth.taken
+/// Lets a test drop files on a folder.
+@export("files_take")
+pub fn take(paths: u64, to: u64, move_it: bool, same: bool) needs { smooth.os.Os, smooth.files.Files, smooth.find.Finder } { let _ = smooth.files.take(smooth.os.text_at(paths), smooth.os.text_at(to), move_it, same) }
+END
 cat > $dir/main.blood <<'END'
 namespace bench
 extern service Test { fn go() -> u32 = "sb_go"; }
@@ -38,7 +44,7 @@ Package {
     version: "0.0.1"
     deps: []
     ffi: .Some { value: Ffi {
-        symbols: [$symbols]
+        symbols: ["files_take", $symbols]
         windows: Link {
             c_sources: ["go.c"$native]
             c_flags: ["-std=c23", "-O2", "-w", "-DUNICODE", "-D_UNICODE", "-DWIN32_LEAN_AND_MEAN", "-D_CRT_SECURE_NO_WARNINGS"]

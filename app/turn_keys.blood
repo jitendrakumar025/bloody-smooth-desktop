@@ -1,0 +1,142 @@
+/// The switcher of windows as far as Windows is concerned: the keys while Alt+Tab is under way, live pictures of the windows,
+/// and going to one of them.
+namespace smooth.turn_keys
+
+pub extern service Turn {
+    fn state(key: i32) -> i32 = "GetKeyState";
+    fn layout(thread: u32) -> u64 = "GetKeyboardLayout";
+    fn letter(key: u32, scan: u32, @ptr held: [u8], @ptr mut out: [u16], n: i32, how: u32, layout: u64) -> i32 = "ToUnicodeEx";
+}
+
+/// `WM_APP` + 8 and + 10: a shortcut of ours, and a key for the switcher.
+const HOT: u32 = 0x8008
+const KEY: u32 = 0x800A
+const NEXT: u64 = 3
+const BACK: u64 = 4
+const GO: u64 = 5
+const STAY: u64 = 7
+const TASKS: u64 = 8
+
+const TAB: u32 = 9
+const SHIFT: u32 = 0x10
+const CTRL: u32 = 0x11
+const ALT: u32 = 0x12
+const ESCAPE: u32 = 0x1B
+const WIN: u32 = 0x5B
+/// A key that means nothing. Without a key in between, letting go of Alt would open the menu of the window in front.
+const NOTHING: u32 = 0xE8
+
+// What is kept: whether the switcher is under way (0 no, 1 until Alt is let go, 2 until something is chosen), the two keys
+// that were taken when they went down, and the live pictures: how many, and the window and the picture of each.
+const TURNING: u64 = 0
+const TAB_TAKEN: u64 = 1
+const ESCAPE_TAKEN: u64 = 2
+const COUNT: u64 = 3
+const LIVE: u64 = 8
+const MOST: u64 = 40
+
+fn get(i: u64) -> u64 needs { smooth.os.Os } { smooth.os.note(smooth.os.TURN, i) }
+fn put(i: u64, v: u64) -> u64 needs { smooth.os.Os } { smooth.os.put_note(smooth.os.TURN, i, v) }
+fn held(key: u32) -> bool needs { smooth.window.Win } { smooth.window.is_held(key.to_i32()) }
+fn tell(what: u64) needs { smooth.os.Os } { let _ = smooth.os.Os.post(smooth.os.Os.window(), HOT, what, 0) }
+
+/// Looks at one key for the hook in `native/hook.c`. Returns whether nobody else shall see it. Keys other than Alt+Tab and
+/// Ctrl+Shift+Escape are only taken while the switcher is on the screen, and nothing about them is stored. `ours` says which
+/// shortcuts are: 2 is Alt+Tab, 4 Ctrl+Shift+Escape.
+@export("turn_key")
+pub fn key(c: u32, scan: u32, down: bool, ours: i32) -> bool needs { smooth.os.Os, smooth.window.Win, smooth.window.Bar, smooth.shell.Keyboard } {
+    if c == NOTHING { return false }
+    let turning = get(TURNING)
+    if c == TAB {
+        if !down { return put(TAB_TAKEN, 0) != 0 }
+        if !held(ALT) || held(WIN) || held(WIN + 1) { return turning != 0 }
+        if turning == 0 && ours & 2 == 0 { return false }
+        let _ = put(TAB_TAKEN, 1)
+        if turning == 0 {
+            let stays = held(CTRL)
+            let _ = put(TURNING, if stays { 2 } else { 1 })
+            smooth.shell.press([NOTHING.to_i32(), -NOTHING.to_i32()])
+            if stays { tell(STAY) }
+        }
+        tell(if held(SHIFT) { BACK } else { NEXT })
+        return true
+    }
+    if c == ESCAPE && turning == 0 {
+        if !down { return put(ESCAPE_TAKEN, 0) != 0 }
+        if !held(CTRL) || !held(SHIFT) || held(ALT) || ours & 4 == 0 { return false }
+        if put(ESCAPE_TAKEN, 1) == 0 { tell(TASKS) }
+        return true
+    }
+    if turning == 0 { return false }
+    // The keys on the left and on the right have numbers of their own.
+    if c == ALT || c == 0xA4 || c == 0xA5 {
+        if !down && turning == 1 { let _ = put(TURNING, 0); tell(GO) }
+        return false
+    }
+    if c == SHIFT || c == CTRL || c == WIN || c == WIN + 1 || (c >= 0xA0 && c <= 0xA3) { return false }
+    // Should an end have been missed, the keys belong to the others again.
+    if (if turning == 1 { !held(ALT) } else { !smooth.window.Bar.ours(smooth.os.Os.front()) }) { let _ = put(TURNING, 0); return false }
+    if down { let _ = smooth.os.Os.post(smooth.os.Os.window(), KEY, c.to_u64(), scan.to_i64()) }
+    true
+}
+@export("sb_turn_end")
+pub fn end() needs { smooth.os.Os } { let _ = put(TURNING, 0) }
+
+/// For `native/layer.c`: the letter that a key stands for, without the Alt that is held.
+@export("turn_letter")
+pub fn letter(key: u64, scan: i64) -> u32 needs { smooth.window.Win, Turn } {
+    let all = Vec.filled<u8>(256, 0u8)
+    if held(SHIFT) { all[SHIFT.to_u64()] = 0x80 }
+    if Turn.state(0x14) & 1 != 0 { all[0x14] = 1 }
+    let u: [u16; 4] = [0, 0, 0, 0]
+    if Turn.letter(key.to_u32(), scan.to_u32(), all, mut u, 4, 4, Turn.layout(0)) == 1 && u[0] >= 32 && u[0] != 127 { u[0].to_u32() } else { 0 }
+}
+
+/// Brings a window to the front.
+@export("sb_turn_to")
+pub fn to(h: u64) needs { smooth.os.Os, smooth.apps.Desk } { if smooth.os.Os.is_window(h) != 0 { smooth.apps.bring(h) } }
+
+// ---- Live pictures ----
+
+/// Shows these windows live: number, x, y, width and height of the box in each line. All others go.
+@export("sb_turn_live")
+pub fn live(windows: [u8]) needs { smooth.os.Os, smooth.window.Bar, smooth.peek.Live } {
+    let all = smooth.window.numbers(windows)
+    let of: Vec<u64> = []
+    let pictures: Vec<u64> = []
+    for i in 0..get(COUNT) { of.push(get(LIVE + i * 2)); pictures.push(get(LIVE + i * 2 + 1)) }
+    let used = Vec.filled<bool>(of.len(), false)
+    for line in 0..all.len() / 5 {
+        let h = all[line * 5].to_u64()
+        let i: u64 = 0
+        while i < of.len() && of[i] != h { i += 1 }
+        if i == of.len() {
+            if i == MOST { continue }
+            let it: u64 = 0
+            if smooth.peek.Live.show(smooth.window.Bar.here(), h, mut it) < 0 { continue }
+            of.push(h)
+            pictures.push(it)
+            used.push(false)
+        }
+        used[i] = true
+        let s: [i32; 2] = [0, 0]
+        let _ = smooth.peek.Live.size(pictures[i], mut s)
+        let place = all[line * 5 + 1..line * 5 + 5].to_vec()
+        let w = smooth.window.Bar.px(place[2].to_i32())
+        let height = smooth.window.Bar.px(place[3].to_i32())
+        let (tw, th) = smooth.peek.fitted(w, height, s[0], s[1])
+        // Small windows are not blown up.
+        if s[0] > 0 && tw > s[0] { tw = s[0]; th = s[1] }
+        // A minimised window that Windows has no picture of is only a title bar, so its icon stays visible.
+        let seen = s[0] > 0 && !(smooth.os.Os.is_small(h) != 0 && s[1] < 60)
+        let _ = smooth.peek.Live.set(pictures[i], smooth.peek.shown_at(smooth.window.Bar.px(place[0].to_i32()) + (w - tw) / 2, smooth.window.Bar.down(place[1].to_i32()) + (height - th) / 2, tw, th, seen, false))
+    }
+    let n: u64 = 0
+    for i in 0..of.len() {
+        if !used[i] { let _ = smooth.peek.Live.end(pictures[i]); continue }
+        let _ = put(LIVE + n * 2, of[i])
+        let _ = put(LIVE + n * 2 + 1, pictures[i])
+        n += 1
+    }
+    let _ = put(COUNT, n)
+}

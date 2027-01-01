@@ -2,7 +2,7 @@
 /// it is done on threads of their own, and each stops when something else is asked for.
 namespace smooth.find
 
-extern service Finder {
+pub extern service Finder {
     @c_symbol("smooth_find")
     fn thread() -> std.ffi.CFn<fn(u64) -> u32>;
 }

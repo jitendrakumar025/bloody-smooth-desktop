@@ -9,7 +9,6 @@ pub extern service Desk {
     fn home(@ptr mut out: [i32]) = "layer_home";
     fn to_front(h: u64) = "layer_front";
     fn changed() = "layer_windows_changed";
-    fn look() = "desk_look";
     fn watch(from: u32, to: u32, library: u64, f: std.ffi.CFn<fn(u64, u32, u64, i32, i32, u32, u32)>, pid: u32, thread: u32, how: u32) -> u64 = "SetWinEventHook";
     fn unwatch(h: u64) -> i32 = "UnhookWinEvent";
     @c_symbol("smooth_window_moved")
@@ -17,9 +16,6 @@ pub extern service Desk {
     fn store(h: u64, @ptr id: [u8], mut out: u64) -> i32 = "SHGetPropertyStoreForWindow";
     fn value_done(@ptr mut v: [u8]) -> i32 = "PropVariantClear";
     fn parameter(what: u32, n: u32, @ptr mut out: [u16], how: u32) -> i32 = "SystemParametersInfoW";
-    /// A picture of a file, 64 by 64 pixels, and the one of the cover: `native/bar.c` and `native/home.c`.
-    fn picture(@ptr path: [u16], size: i32, how: i32, @ptr mut px: [u8]) -> bool = "bar_picture";
-    fn cover() -> u64 = "home_art";
 }
 
 // ---- Which windows count ----
@@ -78,9 +74,9 @@ pub fn program(h: u64) -> str needs { smooth.os.Os, smooth.os.Com, Desk } {
 /// The windows a taskbar shows, the front one first: number, app, whether it has the focus, title, screen.
 @export("sb_windows")
 pub fn windows(mut out: [u8]) -> u64 {
-    provide { smooth.os.Os, Desk, std.Unsafe } { provide { smooth.os.Com } {
+    provide { smooth.os.Os, Desk, smooth.desk_menu.Mouse, std.Unsafe } { provide { smooth.os.Com } {
         let s = list()
-        Desk.look()
+        smooth.desk_menu.look()
         smooth.system.give_lines(s, mut out)
     } }
 }
@@ -162,7 +158,8 @@ pub fn dodge(on: u32) needs { smooth.os.Os, Desk } {
 }
 
 @export("sb_show")
-pub fn show(h: u64) needs { smooth.os.Os, Desk } { if smooth.os.Os.is_small(h) != 0 { let _ = smooth.os.Os.window_show(h, 9) }; Desk.to_front(h) }
+pub fn show(h: u64) needs { smooth.os.Os, Desk } { bring(h) }
+pub fn bring(h: u64) needs { smooth.os.Os, Desk } { if smooth.os.Os.is_small(h) != 0 { let _ = smooth.os.Os.window_show(h, 9) }; Desk.to_front(h) }
 @export("sb_minimize")
 pub fn minimize(h: u64) needs { smooth.os.Os } { let _ = smooth.os.Os.window_show(h, 6) }
 @export("sb_end")
@@ -237,13 +234,14 @@ fn lively(px: [u8]) -> u32 {
 /// The colour that goes with the wallpaper (0), or the accent colour of Windows (1), also when the wallpaper is grey.
 /// 2 is the colour of the cover of what plays, or 0 when it has none.
 @export("sb_accent")
-pub fn accent(of: u32) -> u32 needs { smooth.os.Os, Desk } {
-    if of == 2 { let art = Desk.cover(); return if art == 0 { 0 } else { lively(smooth.os.bytes_at(art, SIDE * SIDE * 4)) } }
+pub fn accent(of: u32) -> u32 { provide { smooth.os.Os, smooth.picture.Pictures, Desk, std.Unsafe } { provide { smooth.os.Com } { colour_of(of) } } }
+fn colour_of(of: u32) -> u32 needs { smooth.os.Os, smooth.os.Com, smooth.picture.Pictures, Desk } {
+    if of == 2 { let art = smooth.home_read.cover(); return if art == 0 { 0 } else { lively(smooth.os.bytes_at(art, SIDE * SIDE * 4)) } }
     if of == 0 {
         let path = smooth.os.room(260)
         let _ = Desk.parameter(0x73, 260, mut path.slice_mut(0, 260), 0)
-        let px = Vec.filled<u8>(SIDE * SIDE * 4, 0u8)
-        if path[0] != 0 && Desk.picture(path, SIDE.to_i32(), 8, mut px.slice_mut(0, SIDE * SIDE * 4)) { let found = lively(px); if found != 0 { return found } }
+        let px = if path[0] == 0 { 0 } else { smooth.picture.centred(smooth.os.upto_end(path), SIDE.to_u32(), 8) }
+        if px != 0 { let found = lively(smooth.os.bytes_at(px, SIDE * SIDE * 4)); let _ = smooth.os.Os.local_free(px); if found != 0 { return found } }
     }
     let c = (smooth.system.number("Software\\Microsoft\\Windows\\DWM", "AccentColor") ?? 0xFFD77800).to_u32()
     0xFF000000u32 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255)

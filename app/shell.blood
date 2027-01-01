@@ -39,7 +39,7 @@ pub fn files(pc: u32) needs { smooth.os.Os } {
 }
 
 /// On keys that this program presses, so that its own watching leaves them alone: `native/keys.c`.
-const OURS: u64 = 0xB100D
+pub const OURS: u64 = 0xB100D
 const WINDOWS_KEY: u32 = 0x5B
 /// Presses these keys and lets them go, a negative one is let go.
 pub fn press(keys: Vec<i32>) needs { Keyboard } {

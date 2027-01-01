@@ -1,0 +1,392 @@
+/// Two small windows beside the bar: live previews of the windows of an app, by which a window can also be dragged away, and
+/// the name of what the pointer is on.
+namespace smooth.peek
+
+extern service Peek {
+    @c_symbol("smooth_peek")
+    fn proc() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> i64>;
+    @c_symbol("smooth_label")
+    fn label_proc() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> i64>;
+    /// Tells the keyboard hook in `native/hook.c` that a window is dragged (1) or no longer (0), or only asks with -1.
+    /// 2 comes back once Escape was pressed.
+    fn dragging(to: i32) -> i32 = "preview_dragging";
+}
+/// Live pictures of other windows.
+pub extern service Live {
+    fn show(within: u64, of: u64, mut out: u64) -> i32 = "DwmRegisterThumbnail";
+    fn end(it: u64) -> i32 = "DwmUnregisterThumbnail";
+    fn size(it: u64, @ptr mut out: [i32]) -> i32 = "DwmQueryThumbnailSourceSize";
+    fn set(it: u64, @ptr how: [u8]) -> i32 = "DwmUpdateThumbnailProperties";
+}
+
+/// The size of one preview with the line above it, and the space between two, in points.
+const TILES: u64 = 6
+const TILE_W: i32 = 208
+const TILE_H: i32 = 126
+const HEAD: i32 = 30
+const GAP: i32 = 8
+
+const SHOW: u64 = 1
+const HIDE: u64 = 2
+const ESCAPE: u64 = 3
+
+// What is kept of the previews.
+const WINDOW: u64 = 0
+const COUNT: u64 = 1
+const NEXT_COUNT: u64 = 2
+const MIDDLE: u64 = 3
+/// The preview under the pointer, counted from 1, and whether the pointer is on its cross.
+const HOT: u64 = 4
+const CLOSE: u64 = 5
+/// The bar that they belong to.
+const BAR: u64 = 6
+/// The preview that is pressed, counted from 1, and where.
+const PRESSED: u64 = 7
+const PRESS: u64 = 8
+/// The window that is dragged by its preview, on which screen it was, and where on it the pointer is.
+const CARRIED: u64 = 9
+const WAS_ON: u64 = 10
+const GRIP: u64 = 11
+/// The window and the live picture of each, and the windows that come next.
+const SHOWN: u64 = 16
+const NEXT: u64 = 32
+/// Where the dragged window was before, as Windows writes it down.
+const WAS: u64 = 40
+
+fn get(i: u64) -> u64 needs { smooth.os.Os } { smooth.os.note(smooth.os.PEEK, i) }
+fn put(i: u64, v: u64) needs { smooth.os.Os } { let _ = smooth.os.put_note(smooth.os.PEEK, i, v) }
+
+/// A size made smaller or larger to fit into a box.
+pub fn fitted(w: i32, h: i32, sw: i32, sh: i32) -> (i32, i32) {
+    let th = if sw > 0 { part(w, sh, sw) } else { h }
+    if th > h { (if sh > 0 { part(h, sw, sh) } else { w }, h) } else { (w, th) }
+}
+fn part(a: i32, b: i32, of: i32) -> i32 { ((a.to_i64() * b.to_i64() + of.to_i64() / 2) / of.to_i64()).to_i32() }
+/// How a live picture is shown, as Windows wants to be told.
+pub fn shown_at(x: i32, y: i32, w: i32, h: i32, seen: bool, inside: bool) -> Vec<u8> {
+    let p = Vec.filled<u8>(45, 0u8)
+    p.put_u32_le(0, 1 | 8 | (if inside { 16 } else { 0 }))
+    p.put_u32_le(4, x.to_u32())
+    p.put_u32_le(8, y.to_u32())
+    p.put_u32_le(12, (x + w).to_u32())
+    p.put_u32_le(16, (y + h).to_u32())
+    p[37] = if seen { 1 } else { 0 }
+    p[41] = if inside { 1 } else { 0 }
+    p
+}
+
+fn drop_tiles() needs { smooth.os.Os, Live } {
+    for i in 0..smooth.os.put_note(smooth.os.PEEK, COUNT, 0) { let t = get(SHOWN + i * 2 + 1); if t != 0 { let _ = Live.end(t) } }
+}
+fn hide() needs { smooth.os.Os, smooth.window.Win, Live } {
+    if get(CARRIED) != 0 { return }
+    let h = get(WINDOW)
+    put(PRESSED, 0)
+    let _ = smooth.window.Win.timer_end(h, SHOW)
+    let _ = smooth.window.Win.timer_end(h, HIDE)
+    drop_tiles()
+    let _ = smooth.window.Win.show(h, 0)
+}
+/// The place of a preview with the line above it: left, top, right, bottom.
+fn tile(i: u64) -> [i32; 4] needs { smooth.window.Bar } {
+    let x = smooth.window.Bar.px(GAP + i.to_i32() * (TILE_W + GAP))
+    [x, smooth.window.Bar.px(GAP), x + smooth.window.Bar.px(TILE_W), smooth.window.Bar.px(GAP + HEAD + TILE_H)]
+}
+
+fn show() needs { smooth.os.Os, smooth.window.Win, smooth.window.Bar, Live } {
+    if get(CARRIED) != 0 { return }
+    drop_tiles()
+    let peek = get(WINDOW)
+    let n = get(NEXT_COUNT)
+    let w = smooth.window.Bar.px(GAP + n.to_i32() * (TILE_W + GAP))
+    let h = smooth.window.Bar.px(GAP * 2 + HEAD + TILE_H)
+    let (x, y) = smooth.window.beside(get(BAR), get(MIDDLE).to_i32(), w, h)
+    put(HOT, 0)
+    for i in 0..n {
+        let of = get(NEXT + i)
+        let it: u64 = 0
+        put(SHOWN + i * 2, of)
+        let ok = Live.show(peek, of, mut it) >= 0
+        put(SHOWN + i * 2 + 1, if ok { it } else { 0 })
+        if !ok { continue }
+        let s: [i32; 2] = [1, 1]
+        let _ = Live.size(it, mut s)
+        let r = tile(i)
+        let edge = smooth.window.Bar.px(4)
+        let top = r[1] + smooth.window.Bar.px(HEAD)
+        let rw = r[2] - r[0] - edge * 2
+        let rh = r[3] - edge - top
+        let (tw, th) = fitted(rw, rh, s[0], s[1])
+        let _ = Live.set(it, shown_at(r[0] + edge + (rw - tw) / 2, top + (rh - th) / 2, tw, th, true, true))
+    }
+    put(COUNT, n)
+    let _ = smooth.window.Win.place(peek, smooth.os.NONE, x, y, w, h, 0x10 | 0x40)
+    let _ = smooth.window.Win.again(peek, .None, 1)
+}
+
+// ---- Dragging a window by its preview ----
+
+fn carry_to(x: i32, y: i32) needs { smooth.os.Os, smooth.window.Win } {
+    let grip = get(GRIP)
+    let _ = smooth.window.Win.place(get(CARRIED), 0, x - smooth.window.across(grip), y - smooth.window.along(grip), 0, 0, 1 | 4 | 0x10 | 0x4000)
+}
+/// The window itself takes the place of its preview and follows the pointer.
+fn carry_off(i: u64, x: i32, y: i32) needs { smooth.os.Os, smooth.window.Win, smooth.window.Bar, Live, Peek } {
+    let h = get(SHOWN + i * 2)
+    let was = smooth.os.notes(smooth.os.PEEK) + WAS * 8
+    smooth.os.put_half(was, 44)
+    if smooth.window.Win.placement(h, was) == 0 { return }
+    put(WAS_ON, smooth.window.Win.screen_of(h, 2))
+    let w = (smooth.os.half_at(was + 36).to_i32() - smooth.os.half_at(was + 28).to_i32())
+    put(GRIP, smooth.window.point(w / 2, smooth.window.Bar.px(16)))
+    if smooth.os.half_at(was + 8) != 1 {
+        // Shown as it is without filling the screen, and nobody waits for it.
+        let now = smooth.os.bytes_at(was, 44)
+        now.put_u32_le(8, 4)
+        now.put_u32_le(4, 4)
+        let _ = smooth.window.Win.placement_set(h, smooth.os.at(mut now))
+        smooth.os.keep(now)
+    }
+    // The previews only go out of sight, because a window that is hidden loses the mouse.
+    drop_tiles()
+    let peek = get(WINDOW)
+    let _ = smooth.window.Win.place(peek, 0, -32000, -32000, 1, 1, 4 | 0x10)
+    put(CARRIED, h)
+    let _ = Peek.dragging(1)
+    let _ = smooth.window.Win.timer(peek, ESCAPE, 30, 0)
+    smooth.window.Bar.to_front(h)
+    carry_to(x, y)
+}
+/// Lets go of it. At the top edge it fills the screen, as it also does on another screen when it did so before.
+fn put_down(stays: bool) needs { smooth.os.Os, smooth.window.Win, Live, Peek } {
+    let h = smooth.os.put_note(smooth.os.PEEK, CARRIED, 0)
+    if h == 0 { return }
+    let _ = Peek.dragging(0)
+    let peek = get(WINDOW)
+    let _ = smooth.window.Win.timer_end(peek, ESCAPE)
+    if smooth.window.Win.capture_now() == peek { let _ = smooth.window.Win.capture_end() }
+    hide()
+    let was = smooth.os.notes(smooth.os.PEEK) + WAS * 8
+    let flags = smooth.os.half_at(was + 4)
+    if !stays { smooth.os.put_half(was + 4, flags | 4); let _ = smooth.window.Win.placement_set(h, was); return }
+    let (x, y) = smooth.window.pointer()
+    let on = smooth.window.Win.screen_at(smooth.window.point(x, y), 2)
+    let (all, _) = smooth.window.screen(on)
+    let how = smooth.os.half_at(was + 8)
+    let filled = how == 3 || (how == 2 && flags & 2 != 0)
+    if smooth.os.Os.style(h, -16) & 0x10000 != 0 && (y <= all[1] + 2 || (filled && on != get(WAS_ON))) { let _ = smooth.os.Os.window_show(h, 3) }
+}
+
+// ---- The window of the previews ----
+
+fn moved(h: u64, w: u64, l: u64) needs { smooth.os.Os, smooth.window.Win, smooth.window.Bar, Live, Peek } {
+    let (x, y) = smooth.window.mouse_at(l)
+    if get(CARRIED) != 0 { let (px, py) = smooth.window.pointer(); carry_to(px, py); return }
+    let pressed = get(PRESSED)
+    if pressed != 0 && w & 1 != 0 {
+        let from = get(PRESS)
+        let dx = x - smooth.window.across(from)
+        let dy = y - smooth.window.along(from)
+        if dx > 6 || dx < -6 || dy > 6 || dy < -6 {
+            put(PRESSED, 0)
+            let p: [i32; 2] = [x, y]
+            let _ = smooth.window.Win.to_screen(h, mut p)
+            carry_off(pressed - 1, p[0], p[1])
+        }
+        return
+    }
+    let hot: u64 = 0
+    for i in 0..get(COUNT) { if smooth.window.within(tile(i), x, y) { hot = i + 1 } }
+    let r = tile(if hot == 0 { 0 } else { hot - 1 })
+    let close: u64 = if hot != 0 && x > r[2] - smooth.window.Bar.px(28) && y < r[1] + smooth.window.Bar.px(HEAD) { 1 } else { 0 }
+    let _ = smooth.window.Win.timer_end(h, HIDE)
+    let t = Vec.filled<u8>(24, 0u8)
+    t.put_u32_le(0, 24)
+    t.put_u32_le(4, 2)
+    t.put_u64_le(8, h)
+    let _ = smooth.window.Win.track(mut t.slice_mut(0, 24))
+    if hot != get(HOT) || close != get(CLOSE) { put(HOT, hot); put(CLOSE, close); let _ = smooth.window.Win.again(h, .None, 1) }
+}
+fn paint(h: u64) needs { smooth.os.Os, smooth.window.Win, smooth.window.Bar } {
+    let p = Vec.filled<u8>(72, 0u8)
+    let dc = smooth.window.Win.paint_begin(h, mut p.slice_mut(0, 72))
+    let text = smooth.window.words_font()
+    let sign = smooth.window.Win.font(-smooth.window.Bar.px(9), 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 5, 0, smooth.os.wide("Segoe Fluent Icons"))
+    let old = smooth.window.Win.take(dc, text)
+    let _ = smooth.window.Win.behind(dc, 1)
+    let lit = smooth.window.Bar.lit()
+    let cross: Vec<u16> = [0xE711u16]
+    for i in 0..get(COUNT) {
+        let r = tile(i)
+        let hot = get(HOT) == i + 1
+        if hot { smooth.window.fill(dc, r, if lit { 0xE2DEE0 } else { 0x3A3336 }) }
+        r[3] = r[1] + smooth.window.Bar.px(HEAD)
+        r[0] += smooth.window.Bar.px(8)
+        r[2] -= smooth.window.Bar.px(30)
+        let _ = smooth.window.Win.take(dc, text)
+        let _ = smooth.window.Win.colour(dc, smooth.window.ink())
+        let t = smooth.os.room(200)
+        let n = smooth.os.Os.title(get(SHOWN + i * 2), mut t.slice_mut(0, 200), 200)
+        let _ = smooth.window.Win.text(dc, t, n, mut r, smooth.window.ONE_LINE | smooth.window.DOTS)
+        r[0] = r[2]
+        r[2] += smooth.window.Bar.px(28)
+        let _ = smooth.window.Win.take(dc, sign)
+        let _ = smooth.window.Win.colour(dc, if hot && get(CLOSE) != 0 { 0x7070FF } else if lit { 0x66605E } else { 0xA6A0A0 })
+        let _ = smooth.window.Win.text(dc, cross, 1, mut r, smooth.window.ONE_LINE | smooth.window.CENTRED)
+    }
+    let _ = smooth.window.Win.take(dc, old)
+    let _ = smooth.window.Win.forget(text)
+    let _ = smooth.window.Win.forget(sign)
+    let _ = smooth.window.Win.paint_end(h, p)
+}
+
+@c_fn("smooth_peek")
+pub fn proc(h: u64, m: u32, w: u64, l: u64) -> i64 {
+    provide { smooth.os.Os, smooth.window.Win, smooth.window.Bar, smooth.apps.Desk, Live, Peek } { told(h, m, w, l) }
+}
+fn told(h: u64, m: u32, w: u64, l: u64) -> i64 needs { smooth.os.Os, smooth.window.Win, smooth.window.Bar, smooth.apps.Desk, Live, Peek } {
+    // A timer.
+    if m == 0x113 {
+        if w == ESCAPE { if Peek.dragging(-1) == 2 || smooth.window.is_held(0x1B) { put_down(false) }; return 0 }
+        let _ = smooth.window.Win.timer_end(h, w)
+        if w == SHOW { show(); return 0 }
+        let (x, y) = smooth.window.pointer()
+        if !smooth.window.within(smooth.window.rect_of(h), x, y) { hide() }
+        return 0
+    }
+    if m == 0x200 { moved(h, w, l); return 0 }
+    // The mouse left.
+    if m == 0x2A3 { if get(CARRIED) == 0 && get(PRESSED) == 0 { let _ = smooth.window.Win.timer(h, HIDE, 250, 0) }; return 0 }
+    let hot = get(HOT)
+    let good = hot != 0 && hot <= get(COUNT)
+    if m == 0x201 {
+        if !good || get(CLOSE) != 0 { return 0 }
+        let (x, y) = smooth.window.mouse_at(l)
+        put(PRESSED, hot)
+        put(PRESS, smooth.window.point(x, y))
+        let _ = smooth.window.Win.capture(h)
+        return 0
+    }
+    // Something else took the mouse.
+    if m == 0x215 { if get(CARRIED) != 0 { put_down(true) }; put(PRESSED, 0); return 0 }
+    // The left or the middle button went up.
+    if m == 0x202 || m == 0x208 {
+        if get(CARRIED) != 0 { put_down(true); return 0 }
+        if smooth.window.Win.capture_now() == h { let _ = smooth.window.Win.capture_end() }
+        if !good { return 0 }
+        let of = get(SHOWN + (hot - 1) * 2)
+        let close = get(CLOSE) != 0 || m == 0x208
+        if close { let _ = smooth.os.Os.post(of, 0x10, 0, 0) }
+        hide()
+        if !close { smooth.apps.bring(of) }
+        return 0
+    }
+    // A click does not give it the keyboard.
+    if m == 0x21 { return 3 }
+    if m == 0x14 {
+        let r: [i32; 4] = [0, 0, 0, 0]
+        let _ = smooth.window.Win.inside(h, mut r)
+        smooth.window.fill(w, r, smooth.window.ground())
+        return 1
+    }
+    if m == 0xF { paint(h); return 0 }
+    smooth.window.Win.usual(h, m, w, l)
+}
+
+/// Shows these windows above x after a moment, or at once when other previews are on the screen.
+@export("sb_peek")
+pub fn peek(windows: [u8], x: i32) needs { smooth.os.Os, smooth.window.Win, smooth.window.Bar, Peek } {
+    hide_label()
+    let h = get(WINDOW)
+    if h == 0 { h = smooth.window.made("BloodySmoothPeek", Peek.proc(), 32512, smooth.window.FLOATS, [0, 0, 1, 1], 2); put(WINDOW, h) }
+    put(BAR, smooth.window.Bar.here())
+    let n: u64 = 0
+    for of in smooth.window.numbers(windows) { if n < TILES { put(NEXT + n, of.to_u64()); n += 1 } }
+    put(NEXT_COUNT, n)
+    put(MIDDLE, smooth.window.Bar.px(x).to_u64())
+    let _ = smooth.window.Win.timer_end(h, HIDE)
+    let _ = smooth.window.Win.timer(h, SHOW, if smooth.os.Os.is_shown(h) != 0 { 40 } else { 380 }, 0)
+}
+@export("sb_peek_hide")
+pub fn peek_hide(now: u32) needs { smooth.os.Os, smooth.window.Win, Live } {
+    hide_label()
+    let h = get(WINDOW)
+    if h == 0 { return }
+    let _ = smooth.window.Win.timer_end(h, SHOW)
+    if now != 0 { hide() } else { let _ = smooth.window.Win.timer(h, HIDE, 250, 0) }
+}
+
+// ---- The name of what the pointer is on ----
+
+// The same numbers as above for the window, its middle and the bar.
+/// Where it is in a panel, counted from 1, or 0 for a name beside the whole bar.
+const UP: u64 = 1
+
+fn said(i: u64) -> u64 needs { smooth.os.Os } { smooth.os.note(smooth.os.LABEL, i) }
+fn say(i: u64, v: u64) needs { smooth.os.Os } { let _ = smooth.os.put_note(smooth.os.LABEL, i, v) }
+fn hide_label() needs { smooth.os.Os, smooth.window.Win } {
+    let h = said(WINDOW)
+    if h != 0 { let _ = smooth.window.Win.timer_end(h, SHOW); let _ = smooth.window.Win.show(h, 0) }
+}
+fn show_label(h: u64) needs { smooth.os.Os, smooth.window.Win, smooth.window.Bar } {
+    let s = smooth.os.wide(smooth.os.line(smooth.os.LABEL_TEXT))
+    let size: [i32; 2] = [0, 0]
+    let dc = smooth.window.Win.dc(h)
+    let font = smooth.window.words_font()
+    let old = smooth.window.Win.take(dc, font)
+    let _ = smooth.window.Win.size(dc, s, (s.len() - 1).to_i32(), mut size)
+    let _ = smooth.window.Win.take(dc, old)
+    let _ = smooth.window.Win.forget(font)
+    let _ = smooth.window.Win.dc_back(h, dc)
+    let w = std.num.min(size[0] + smooth.window.Bar.px(22), smooth.window.Bar.px(360))
+    let height = smooth.window.Bar.px(30)
+    let bar = said(BAR)
+    let (x, y) = smooth.window.beside(bar, said(MIDDLE).to_i32(), w, height)
+    let up = said(UP)
+    if up != 0 { y = smooth.window.rect_of(bar)[1] + (up - 1).to_i32() - height - smooth.window.Bar.px(6) }
+    let _ = smooth.window.Win.place(h, smooth.os.NONE, x, y, w, height, 0x10 | 0x40)
+    let _ = smooth.window.Win.again(h, .None, 1)
+    let _ = smooth.window.Win.at_once(h)
+}
+@c_fn("smooth_label")
+pub fn label_proc(h: u64, m: u32, w: u64, l: u64) -> i64 {
+    provide { smooth.os.Os, smooth.window.Win, smooth.window.Bar } {
+        if m == 0x113 { let _ = smooth.window.Win.timer_end(h, w); show_label(h); return 0 }
+        // The mouse goes through it.
+        if m == 0x84 { return -1 }
+        if m == 0x14 { return 1 }
+        if m != 0xF { return smooth.window.Win.usual(h, m, w, l) }
+        let p = Vec.filled<u8>(72, 0u8)
+        let dc = smooth.window.Win.paint_begin(h, mut p.slice_mut(0, 72))
+        let r: [i32; 4] = [0, 0, 0, 0]
+        let _ = smooth.window.Win.inside(h, mut r)
+        smooth.window.fill(dc, r, smooth.window.ground())
+        let font = smooth.window.words_font()
+        let old = smooth.window.Win.take(dc, font)
+        let _ = smooth.window.Win.behind(dc, 1)
+        let _ = smooth.window.Win.colour(dc, smooth.window.ink())
+        r[0] += smooth.window.Bar.px(8)
+        r[2] -= smooth.window.Bar.px(8)
+        let _ = smooth.window.Win.text(dc, smooth.os.wide(smooth.os.line(smooth.os.LABEL_TEXT)), -1, mut r, smooth.window.ONE_LINE | smooth.window.CENTRED | smooth.window.DOTS)
+        let _ = smooth.window.Win.take(dc, old)
+        let _ = smooth.window.Win.forget(font)
+        let _ = smooth.window.Win.paint_end(h, p)
+    }
+    0
+}
+
+/// Shows a name above x after a moment, or at once when another name is there. Inside a panel y tells where, else it is -1.
+@export("sb_name")
+pub fn name(s: [u8], x: i32, y: i32) needs { smooth.os.Os, smooth.window.Win, smooth.window.Bar, Peek } {
+    let b = Vec.filled<u8>(1200, 0u8)
+    let n = smooth.os.Os.words(s, mut b.slice_mut(0, 1200))
+    // Windows paints no more than this in one line anyway.
+    let u = smooth.os.wide(std.text.from_utf8_lossy(b.view_range(0, n)))
+    smooth.os.put_line(smooth.os.LABEL_TEXT, smooth.os.first(u, std.num.min(u.len() - 1, 199).to_u32()))
+    let h = said(WINDOW)
+    if h == 0 { h = smooth.window.made("BloodySmoothName", Peek.label_proc(), 0, smooth.window.FLOATS, [0, 0, 1, 1], 3); say(WINDOW, h) }
+    say(BAR, smooth.window.Bar.here())
+    say(MIDDLE, smooth.window.Bar.px(x).to_u64())
+    say(UP, if y < 0 { 0 } else { smooth.window.Bar.px(y).to_u64() + 1 })
+    let _ = smooth.window.Win.timer(h, SHOW, if smooth.os.Os.is_shown(h) != 0 { 30 } else { 380 }, 0)
+}

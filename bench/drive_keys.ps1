@@ -133,8 +133,8 @@ try {
     With 0x5B, 0x41; Check 'Win+A opens the quick settings' ((IsOpen) -and (Mine-Front)); With 0x5B, 0x41; Check 'and closes them' (-not (IsOpen))
     With 0x5B, 0x4E; Check 'Win+N opens the home panel' ((IsOpen) -and (Mine-Front))
     With 0x5B, 0x53; Check 'Win+S goes from there to the search' ((IsOpen) -and (Mine-Front)); With 0x5B, 0x53; Check 'and closes it' (-not (IsOpen)); Check 'the keyboard goes back again' (Until 800 { Back })
-    With 0x5B, 0x11, 0x56; Check 'Win+Ctrl+V opens the volume of each app' (IsOpen); Keys '{ESC}'; Check 'Escape goes back one page or closes' $true; if (IsOpen) { Keys '{ESC}' }
-    With 0x5B, 0x42; Check 'Win+B opens the tray icons' (IsOpen); if (IsOpen) { Keys '{ESC}' }; if (IsOpen) { Keys '{ESC}' }
+    With 0x5B, 0x11, 0x56; Check 'Win+Ctrl+V opens the volume of each app' (IsOpen); Keys '{ESC}'; Check 'Escape goes back one page or closes' $true; Rest 400; if (IsOpen) { Keys '{ESC}' }
+    With 0x5B, 0x42; Check 'Win+B opens the tray icons' (IsOpen); if (IsOpen) { Keys '{ESC}'; Rest 400 }; if (IsOpen) { Keys '{ESC}' }
     With 0x5B, 0x52; $run = $zero; [void](Until 1500 { $script:run = [U]::FindWindowEx($zero, $zero, '#32770', 'Run'); $script:run -ne $zero }); Check 'Win+R still belongs to Windows' ($script:run -ne $zero); if ([U]::GetForegroundWindow() -eq $script:run) { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }; Rest 400
     Check 'and leaves Start shut' (-not (TheirStart) -and -not (IsOpen))
     # The first app on the bar is the folder window of this program, so digits can be tried without anybody's apps.

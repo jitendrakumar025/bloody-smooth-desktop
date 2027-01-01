@@ -1,0 +1,7 @@
+namespace smooth.quick_read
+
+fn net(name: str, signal: u32, on: bool, profile: Option<str>) -> Net { Net { name: name.clone(), raw: std.bytes.of_str(name), signal: signal, locked: true, on: on, profile: profile.clone() } }
+
+test "a network that is listed twice is one line" {
+    assert as_lines([net("Home", 80, false, .None), net("", 50, false, .None), net("Home", 80, true, .Some("Home 2")), net("Cafe", 30, false, .None)]) == "n\t80\t1\t1\tHome\tHome 2\nn\t30\t1\t0\tCafe\t\n"
+}

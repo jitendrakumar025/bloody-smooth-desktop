@@ -1,0 +1,156 @@
+/// Icons of apps and files for the bar, Start and the panels, and the few pictures of our own among them. They are read on
+/// a thread of their own, except where a window cannot be shown without them.
+namespace smooth.icons
+
+extern service Icons {
+    @c_symbol("smooth_icons")
+    fn loader() -> std.ffi.CFn<fn(u64) -> u32>;
+}
+
+/// How many points they have, how many are kept, and how many of these when Start closes.
+const SIDE: u64 = 64
+const MOST: u64 = 240
+const STAY: u64 = 40
+
+// The list is memory of Windows, because it is looked through for each icon that is painted. First these numbers, the
+// pictures of the weather, and then five numbers for each icon, each kind in a row.
+const COUNT: u64 = 0
+const NUMBERS: u64 = 8
+const AT_WORK: u64 = 16
+const SKY: u64 = 24
+const KINDS: u64 = 9
+const KEY: u64 = SKY + KINDS * 8
+const ROW: u64 = MOST * 8
+const NUMBER: u64 = KEY + ROW
+const STATE: u64 = NUMBER + ROW
+const PX: u64 = STATE + ROW
+const PATH: u64 = PX + ROW
+
+const WANTED: u64 = 0
+const LOADING: u64 = 1
+const READY: u64 = 2
+
+fn enter() -> u64 needs { smooth.os.Os } { let at = smooth.os.Os.cell(smooth.os.ICONS); if at == 0 { smooth.os.Os.local(0x40, PATH + ROW) } else { at } }
+fn leave(at: u64) needs { smooth.os.Os } { smooth.os.Os.cell_close(smooth.os.ICONS, at) }
+fn get(list: u64, what: u64, i: u64) -> u64 needs { smooth.os.Os } { smooth.os.number_at(list + what + i * 8) }
+fn put(list: u64, what: u64, i: u64, v: u64) needs { smooth.os.Os } { smooth.os.put_number(list + what + i * 8, v) }
+/// Where a number is in a row, or how many there are.
+fn find(list: u64, what: u64, v: u64) -> u64 needs { smooth.os.Os } {
+    let n = smooth.os.number_at(list + COUNT)
+    let b = smooth.os.bytes_at(list + what, n * 8)
+    for i in 0..n { if std.bytes.load_u64_le(b, i * 8) == v { return i } }
+    n
+}
+/// Frees all but the first ones. Only the window's own thread comes here.
+fn forget(list: u64, stay: u64) needs { smooth.os.Os } {
+    let n = smooth.os.number_at(list + COUNT)
+    while n > stay {
+        n -= 1
+        for what in [PX, PATH] { let p = get(list, what, n); if p != 0 { let _ = smooth.os.Os.local_free(p) } }
+    }
+    smooth.os.put_number(list + COUNT, n)
+}
+
+fn load(app: str) -> u64 needs { smooth.os.Os, smooth.os.Com, smooth.picture.Pictures } {
+    let path = app.clone()
+    if app == "explorer" { path = "${smooth.os.windows_folder()}\\explorer.exe" } else if app.starts_with("steam:") {
+        let file = smooth.gather.steam_icon(app)
+        if !file.is_empty() { path = file }
+        if path.len() > 4 && smooth.system.same(path[path.len() - 4..path.len()].clone(), ".jpg") { return smooth.picture.covering(path, SIDE.to_u32(), SIDE.to_u32()).at }
+    }
+    smooth.picture.centred(path, SIDE.to_u32(), 4)
+}
+
+/// Loads the icons that were asked for without waiting, and ends when there are no more.
+@c_fn("smooth_icons")
+pub fn loader(_x: u64) -> u32 {
+    provide { smooth.os.Os, smooth.picture.Pictures, std.Unsafe } { provide { smooth.os.Com } {
+        let _ = smooth.os.Os.com_begin(0, 2 | 4)
+        loop {
+            let list = enter()
+            let i = find(list, STATE, WANTED)
+            if i == smooth.os.number_at(list + COUNT) { smooth.os.put_number(list + AT_WORK, 0); leave(list); break }
+            put(list, STATE, i, LOADING)
+            let number = get(list, NUMBER, i)
+            let app = smooth.os.peek<smooth.os.Line, str>(get(list, PATH, i), { l => l.text.clone() })
+            leave(list)
+            ready(number, load(app))
+            let _ = smooth.os.Os.post(smooth.os.Os.window(), smooth.shown.NEWS, 0, 0)
+        }
+        smooth.os.Os.com_end()
+    } }
+    0
+}
+/// Gives a picture to the icon it was made for, if that is still there.
+fn ready(number: u64, px: u64) needs { smooth.os.Os } {
+    let list = enter()
+    let i = find(list, NUMBER, number)
+    let there = i < smooth.os.number_at(list + COUNT)
+    if there { put(list, PX, i, px); put(list, STATE, i, READY) }
+    leave(list)
+    if !there && px != 0 { let _ = smooth.os.Os.local_free(px) }
+}
+
+/// The weather for a name like "sky:3". Each kind is painted once, and it stays.
+fn sky(kind: u64) -> u64 needs { smooth.os.Os } {
+    if kind >= KINDS { return 0 }
+    let list = enter()
+    let at = get(list, SKY, kind)
+    leave(list)
+    if at != 0 { return at }
+    let px = Vec.filled<u32>(SIDE * SIDE, 0u32)
+    smooth.sky.paint(kind.to_i32(), mut px.slice_mut(0, SIDE * SIDE))
+    let b = Vec.filled<u8>(SIDE * SIDE * 4, 0u8)
+    for i in 0..SIDE * SIDE { b.put_u32_le(i * 4, px[i]) }
+    at = smooth.picture.held_bytes(b)
+    list = enter()
+    put(list, SKY, kind, at)
+    leave(list)
+    at
+}
+
+/// The icon of an app or file, 64 points wide, with colours multiplied by alpha. 0 when there is none, or none yet.
+/// Pictures are only ever freed on the window's own thread, so the caller can use one until it asks for the next.
+@export("bar_icon")
+pub fn icon(app: [u8], wait: bool) -> u64 {
+    if app.len > 1000 { return 0 }
+    provide { smooth.os.Os, smooth.picture.Pictures, Icons, std.Unsafe } { provide { smooth.os.Com } { of(app, wait) } }
+}
+fn of(app: [u8], wait: bool) -> u64 needs { smooth.os.Os, smooth.os.Com, smooth.picture.Pictures, Icons } {
+    let key = std.hash.fnv1a(app)
+    let list = enter()
+    let i = find(list, KEY, key)
+    let n = smooth.os.number_at(list + COUNT)
+    if i < n { let px = get(list, PX, i); leave(list); return px }
+    leave(list)
+    let name = std.text.from_utf8_lossy(app)
+    if name == "cover" { return smooth.home_read.cover() }
+    if name.starts_with("tray:") { return smooth.tray.art((std.num.parse_u64(name[5..name.len()]) ?? 0).to_u32()) }
+    if name.starts_with("sky:") { return sky(std.num.parse_u64(name[4..name.len()]) ?? KINDS) }
+    list = enter()
+    if smooth.os.number_at(list + COUNT) == MOST { forget(list, STAY) }
+    n = smooth.os.number_at(list + COUNT)
+    let number = smooth.os.number_at(list + NUMBERS) + 1
+    smooth.os.put_number(list + NUMBERS, number)
+    put(list, KEY, n, key)
+    put(list, NUMBER, n, number)
+    put(list, STATE, n, if wait { LOADING } else { WANTED })
+    put(list, PX, n, 0)
+    put(list, PATH, n, smooth.os.hand<smooth.os.Line>(smooth.os.Line { text: name.clone() }))
+    smooth.os.put_number(list + COUNT, n + 1)
+    let begins = !wait && smooth.os.number_at(list + AT_WORK) == 0
+    if begins { smooth.os.put_number(list + AT_WORK, 1) }
+    leave(list)
+    if begins && !smooth.os.start(Icons.loader(), 0) { list = enter(); smooth.os.put_number(list + AT_WORK, 0); leave(list) }
+    if !wait { return 0 }
+    let px = load(name)
+    ready(number, px)
+    px
+}
+
+/// Loads an icon ahead of its use.
+@export("sb_icon_ahead")
+pub fn ahead(app: [u8]) { let _ = icon(app, false) }
+/// Frees the icons that only Start shows further down.
+@export("sb_icons_forget")
+pub fn start_closed() needs { smooth.os.Os } { let list = enter(); forget(list, STAY); leave(list) }

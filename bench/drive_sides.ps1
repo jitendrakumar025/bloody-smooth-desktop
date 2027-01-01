@@ -142,7 +142,8 @@ try {
   for ($i = 0; $i -lt 6; $i++) { Screens @($left); Screens $left, $right }; $x = Get-Process -Id $p.Id; "after six more times: private $([math]::Round($x.PrivateMemorySize64/1MB,1)) MB, handles $($x.HandleCount)"
   Check 'it is there after many times' ((Two) -ne $zero)
   [void][V]::PostMessage((Two), 0x10, $zero, $zero); Check 'closing either bar ends both' ($p.WaitForExit(4000))
-  # Only the apps of this screen.
+  # Only the apps of this screen. With many apps open the bars of these narrow screens overlap, and a click meant for one can have minimised the window.
+  $g.WindowState = 'Normal'; Rest 300
   Add-Content "$t\settings.txt" "`napps_here=1"
   $p = Start-Process $Exe -PassThru; [void](Until 5000 { (Two) -ne $zero }); Go ($wa.Left + 200) ($wa.Top + 300); Rest 1200
   $l = Width (Bar); $r = Width (Two); $g.Left = $mid + 200; Screens $left, $right

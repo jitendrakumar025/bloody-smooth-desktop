@@ -162,9 +162,35 @@ pub fn covering(path: str, w: u32, h: u32) -> Picture needs { smooth.os.Os, smoo
     forget(p)
     Picture {}
 }
-/// For `native/bar.c`, which frees it with `LocalFree`.
-@export("picture_cover")
-pub fn cover_out(path: u64, w: u32, h: u32) -> u64 { provide { smooth.os.Os, Pictures, std.Unsafe } { provide { smooth.os.Com } { covering(smooth.os.text_at(path), w, h).at } } }
+/// The middle of a picture in a stream as a square with sides of so many points, or 0.
+pub fn square(stream: u64, side: u32) -> u64 needs { smooth.os.Os, smooth.os.Com } {
+    let f = factory()
+    let d = made(f, 4, [stream, 0, 0])
+    let frame = made(d, 13, [0])
+    let (w, h) = if frame == 0 { (0u32, 0u32) } else { size_of(frame) }
+    let px: u64 = 0
+    if w > 0 && h > 0 {
+        let middle = made(f, 12, [])
+        let small = made(f, 11, [])
+        let c = made(f, 10, [])
+        let all = std.num.min(w, h)
+        let cut = Vec.filled<u8>(16, 0u8)
+        cut.put_u32_le(0, (w - all) / 2)
+        cut.put_u32_le(4, (h - all) / 2)
+        cut.put_u32_le(8, all)
+        cut.put_u32_le(12, all)
+        let kind = kind_of(false)
+        let row = side.to_u64() * 4
+        if middle != 0 && small != 0 && c != 0 { px = smooth.os.Os.local(0, row * side.to_u64()) }
+        if px != 0 && (smooth.os.com2(middle, 8, frame, smooth.os.at(mut cut)) < 0 || smooth.os.com4(small, 8, middle, side.to_u64(), side.to_u64(), 3) < 0
+            || smooth.os.com6(c, 8, small, smooth.os.at(mut kind), 0, 0, 0, 0) < 0 || smooth.os.com4(c, 7, 0, row, row * side.to_u64(), px) < 0) { let _ = smooth.os.Os.local_free(px); px = 0 }
+        smooth.os.keep(cut)
+        smooth.os.keep(kind)
+        for it in [c, small, middle] { smooth.os.release(it) }
+    }
+    for it in [frame, d, f] { smooth.os.release(it) }
+    px
+}
 
 /// Writes a picture, whose colours are not multiplied by alpha, as a PNG file. Returns whether that was possible.
 pub fn write(path: str, p: Picture) -> bool needs { smooth.os.Os, smooth.os.Com } {
@@ -207,20 +233,48 @@ pub fn order(w: u32, h: u32, from_top: bool) -> Vec<u8> {
 /// Memory of Windows with these bytes in it.
 pub fn held_bytes(b: [u8]) -> u64 needs { smooth.os.Os } { let at = smooth.os.Os.local(0, b.len); if at != 0 { let _ = smooth.os.Os.copy_out(at, b, b.len) }; at }
 
+/// Asks for it: 0 is the thumbnail or else the icon, 4 only the icon, 8 only the thumbnail. Right after the start Windows may
+/// still be getting its icons ready, and then `waits` asks again for a second.
+fn asked(path: str, size: u32, how: u64, waits: bool) -> u64 needs { smooth.os.Os, smooth.os.Com } {
+    let it: u64 = 0
+    if smooth.os.Os.item(smooth.os.wide(path), 0, smooth.os.guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), mut it) < 0 { return 0 }
+    let slot = Vec.filled<u8>(8, 0u8)
+    let hr: i32 = 0
+    for _ in 0..41 {
+        hr = smooth.os.com3(it, 3, size.to_u64() << 32 | size.to_u64(), how, smooth.os.at(mut slot))
+        if !waits || hr != -2147483638 { break }
+        smooth.os.Os.sleep(25)
+    }
+    smooth.os.release(it)
+    if hr < 0 { 0 } else { std.bytes.load_u64_le(slot, 0) }
+}
 /// Its thumbnail, or its icon where it has none. At most `size` points wide and high.
 pub fn of_file(path: str, size: u32) -> Picture needs { smooth.os.Os, smooth.os.Com, Pictures } {
-    let it: u64 = 0
-    if smooth.os.Os.item(smooth.os.wide(path), 0, smooth.os.guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), mut it) < 0 { return Picture {} }
-    let b = made(it, 3, [size.to_u64() << 32 | size.to_u64(), 0])
-    smooth.os.release(it)
-    if b == 0 { return Picture {} }
+    let b = asked(path, size, 0, false)
+    if b == 0 { Picture {} } else { points(b, size, 2 * size, true) }
+}
+/// Its icon (4) or its thumbnail (8) in the middle of a square, or 0.
+pub fn centred(path: str, size: u32, how: u64) -> u64 needs { smooth.os.Os, smooth.os.Com, Pictures } {
+    let b = asked(path, size, how, true)
+    if b == 0 { return 0 }
+    let p = points(b, size, size, false)
+    if p.at == 0 || (p.w == size && p.h == size) { return p.at }
+    let row = size.to_u64() * 4
+    let to = smooth.os.Os.local(0x40, row * size.to_u64())
+    let w = p.w.to_u64() * 4
+    if to != 0 { for y in 0..p.h { smooth.os.move_bytes(to + (y + (size - p.h) / 2).to_u64() * row + ((size - p.w) / 2).to_u64() * 4, p.at + y.to_u64() * w, w) } }
+    forget(p)
+    to
+}
+/// The points of a picture of Windows, which is done with then. One that is wider or higher than `most` is none.
+fn points(b: u64, size: u32, most: u32, mends: bool) -> Picture needs { smooth.os.Os, Pictures } {
     let about = Vec.filled<u8>(32, 0u8)
     let got = Pictures.bitmap(b, 32, mut about.slice_mut(0, 32))
     let w = std.bytes.load_u32_le(about, 4)
     let h = std.bytes.load_u32_le(about, 8)
     if h >= 0x80000000 { h = 0u32.wrapping_sub(h) }
     let out = Picture {}
-    if got != 0 && w > 0 && h > 0 && w <= 2 * size && h <= 2 * size {
+    if got != 0 && w > 0 && h > 0 && w <= most && h <= most {
         let n = w.to_u64() * h.to_u64() * 4
         let px = Vec.filled<u8>(n, 0u8)
         let dc = Pictures.screen(0)
@@ -230,7 +284,7 @@ pub fn of_file(path: str, size: u32) -> Picture needs { smooth.os.Os, smooth.os.
         let any: u8 = 0
         let i: u64 = 3
         while i < n && any == 0 { any |= px[i]; i += 4 }
-        if any == 0 { i = 3; while i < n { px[i] = 255; i += 4 } }
+        if mends && any == 0 { i = 3; while i < n { px[i] = 255; i += 4 } }
         out = Picture { at: held_bytes(px), w: w, h: h }
     }
     let _ = Pictures.bitmap_free(b)

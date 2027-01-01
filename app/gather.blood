@@ -183,7 +183,7 @@ fn add_games(mut apps: Vec<App>) needs { smooth.os.Os, Gather } {
 }
 
 /// The file with the icon of a game: the one Windows has for uninstalling it, or the small picture that Steam keeps.
-fn steam_icon(app: str) -> str needs { smooth.os.Os } {
+pub fn steam_icon(app: str) -> str needs { smooth.os.Os } {
     let id = app[(app.rfind("/") ?? return "") + 1..app.len()].clone()
     if id.len() > 19 { return "" }
     if smooth.system.text_of_all("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Steam App ${id}", "DisplayIcon") is .Some { value: path } {
@@ -197,14 +197,6 @@ fn steam_icon(app: str) -> str needs { smooth.os.Os } {
     // Newer ones have a folder for each game, where the icon is the picture whose name is a sum of 40 letters.
     for (_, name) in smooth.disk.things("${cache}\\${id}") { if name.len() == 44 && name.ends_with(".jpg") { return "${cache}\\${id}\\${name}" } }
     "${dir}\\steam.exe"
-}
-/// For the icons of windows. There is room for 1024 letters.
-@export("steam_icon")
-pub fn steam_icon_to(app: u64, out: u64) -> bool needs { smooth.os.Os } {
-    let u = smooth.os.wide(steam_icon(smooth.os.text_at(app)))
-    if u.len() < 2 || u.len() > 1024 { return false }
-    smooth.os.Os.copy_to(out, u, u.len() * 2)
-    true
 }
 
 // ---- Files opened lately ----

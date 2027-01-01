@@ -1,0 +1,23 @@
+namespace smooth.drag
+
+const ALL: u32 = 7
+fn how(files: str, aim: str, keys: u32, may: u32) -> u32 { let (h, _) = choose(files, aim, keys, may); h }
+fn here(files: str, aim: str) -> bool { let (_, s) = choose(files, aim, 0, ALL); s }
+
+test "files move on the same drive and are copied to another" {
+    assert how("C:\\a\\x.txt\n", "C:\\b", 0, ALL) == MOVE && how("C:\\a\\x.txt\n", "D:\\b", 0, ALL) == COPY && how("c:\\a\\x.txt\n", "C:\\b\\", 0, ALL) == MOVE
+    assert how("\\\\pc\\share\\x.txt\n", "\\\\pc\\other", 0, ALL) == COPY
+}
+test "a held key decides, as far as the other program allows it" {
+    assert how("C:\\a\\x\n", "C:\\b", CTRL, ALL) == COPY && how("C:\\a\\x\n", "D:\\b", SHIFT, ALL) == MOVE
+    assert how("C:\\a\\x\n", "C:\\b", 0, COPY) == COPY && how("C:\\a\\x\n", "D:\\b", 0, MOVE) == MOVE
+}
+test "nothing goes into itself or to where it is" {
+    assert how("C:\\a\\x\n", "C:\\a\\x", 0, ALL) == NOTHING && how("C:\\a\\x\n", "C:\\a\\x\\deep", CTRL, ALL) == NOTHING && how("C:\\a\\x\n", "C:\\a\\xy", 0, ALL) == MOVE
+    assert how("C:\\a\\x\nC:\\a\\y\n", "C:\\A", 0, ALL) == NOTHING && how("C:\\a\\x\nC:\\b\\y\n", "C:\\a", 0, ALL) == MOVE && how("C:\\a\\x\n", "C:\\a", CTRL, ALL) == COPY
+    assert here("C:\\a\\x\n", "C:\\a\\") && here("C:\\x\n", "C:\\") && !here("C:\\a\\x\n", "C:\\b")
+    assert how("", "C:\\a", 0, ALL) == NOTHING && how("C:\\a\\x\n", "", 0, ALL) == NOTHING
+}
+test "the Recycle Bin only takes what may be moved" {
+    assert how("C:\\a\\x\n", smooth.files.BIN, 0, ALL) == MOVE && how("C:\\a\\x\n", smooth.files.BIN, 0, COPY) == NOTHING
+}

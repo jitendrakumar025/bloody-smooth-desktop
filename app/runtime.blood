@@ -1,0 +1,70 @@
+/// The newer part of Windows, whose objects are found by name and take their time: radios, players and notifications.
+namespace smooth.runtime
+
+pub extern service Runtime {
+    /// Lets objects stay when the thread that made them is over.
+    fn stays(mut cookie: u64) -> i32 = "CoIncrementMTAUsage";
+    fn begin(how: u32) -> i32 = "RoInitialize";
+    fn factory(name: u64, @ptr id: [u8], mut out: u64) -> i32 = "RoGetActivationFactory";
+    fn text_make(@ptr s: [u16], n: u32, mut out: u64) -> i32 = "WindowsCreateString";
+    fn text_free(s: u64) -> i32 = "WindowsDeleteString";
+    fn text_at(s: u64, mut n: u32) -> u64 = "WindowsGetStringRawBuffer";
+}
+
+/// A text as these objects take it. `Runtime.text_free` has to follow.
+pub fn text_of(s: str) -> u64 needs { Runtime } { let u = smooth.os.wide(s); let h: u64 = 0; let _ = Runtime.text_make(u, (u.len() - 1).to_u32(), mut h); h }
+/// What makes the objects of a kind, or 0.
+pub fn factory(name: str, id: str) -> u64 needs { Runtime } {
+    let s = text_of(name)
+    let f: u64 = 0
+    let hr = Runtime.factory(s, smooth.os.guid(id), mut f)
+    let _ = Runtime.text_free(s)
+    if hr < 0 { 0 } else { f }
+}
+
+/// The number that an object tells of itself, or 0.
+pub fn number(it: u64, n: u64) -> u32 needs { smooth.os.Os, smooth.os.Com } { (wide_number(it, n) & 0xFFFFFFFF).to_u32() }
+pub fn wide_number(it: u64, n: u64) -> u64 needs { smooth.os.Os, smooth.os.Com } {
+    if it == 0 { return 0 }
+    let b = Vec.filled<u8>(8, 0u8)
+    if smooth.os.com1(it, n, smooth.os.at(mut b)) < 0 { 0 } else { std.bytes.load_u64_le(b, 0) }
+}
+/// The text that an object tells of itself. Only the first 600 letters count, without the marks for the direction of
+/// writing, which have no picture and would show as a box.
+pub fn text(it: u64, n: u64) -> str needs { smooth.os.Os, smooth.os.Com, Runtime } {
+    let h = smooth.picture.made(it, n, [])
+    if h == 0 { return "" }
+    let k: u32 = 0
+    let at = Runtime.text_at(h, mut k)
+    let b = smooth.os.bytes_at(at, std.num.min(k, 600).to_u64() * 2)
+    let u: Vec<u16> = []
+    for i in 0..b.len() / 2 {
+        let c = std.bytes.load_u16_le(b, i * 2)
+        if (c >= 0x2066 && c <= 0x2069) || (c >= 0x202A && c <= 0x202E) || c == 0x200E || c == 0x200F || c == 0xFEFF { continue }
+        u.push(if c < 32 { 32 } else { c })
+    }
+    let _ = Runtime.text_free(h)
+    std.utf16.utf16_to_utf8_lossy(u.view_of())
+}
+
+/// Waits for something that Windows does in its own time, at most two seconds, and lets go of it. Returns what comes of
+/// it, or 0. Only threads that nobody waits for come here.
+pub fn result(operation: u64) -> u64 needs { smooth.os.Os, smooth.os.Com } {
+    let out = if is_done(operation) { smooth.picture.made(operation, 8, []) } else { 0 }
+    smooth.os.release(operation)
+    out
+}
+pub fn wait(operation: u64) needs { smooth.os.Os, smooth.os.Com } { let _ = is_done(operation); smooth.os.release(operation) }
+fn is_done(operation: u64) -> bool needs { smooth.os.Os, smooth.os.Com } {
+    if operation == 0 { return false }
+    let info = smooth.os.face(operation, "00000036-0000-0000-c000-000000000046")
+    if info == 0 { return false }
+    let state: u32 = 0
+    for i in 0..200 {
+        state = number(info, 7)
+        if state != 0 { break }
+        smooth.os.Os.sleep(if i < 20 { 2 } else { 10 })
+    }
+    smooth.os.release(info)
+    state == 1
+}

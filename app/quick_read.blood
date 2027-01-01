@@ -1,0 +1,372 @@
+/// What the quick settings show and change: Wi-Fi, Bluetooth, sound, brightness, power mode and theme. Everything that can
+/// be slow is done on a thread that starts when the panel asks for something, and ends after that. Parts of Windows that are only needed here
+/// are loaded when the panel first opens, so that a bar at rest stays small.
+namespace smooth.quick_read
+
+pub extern service Quick {
+    @c_symbol("smooth_quick")
+    fn server() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("smooth_screens")
+    fn collector() -> std.ffi.CFn<fn(u64, u64, u64, i64) -> i32>;
+    fn screens(dc: u64, part: u64, f: std.ffi.CFn<fn(u64, u64, u64, i64) -> i32>, p: i64) -> i32 = "EnumDisplayMonitors";
+    fn control(h: u64, what: u32, @ptr from: [u8], n: u32, @ptr mut out: [u8], room: u32, mut got: u32, at: u64) -> i32 = "DeviceIoControl";
+    fn power(@ptr mut out: [u8]) -> i32 = "GetSystemPowerStatus";
+    fn tell_all(h: u64, what: u32, a: u64, b: u64) -> i32 = "SendNotifyMessageW";
+}
+
+/// `WM_APP` + 7: news for the panel.
+const NEWS: u32 = 0x8007
+
+/// What can be asked for.
+const LOOK: u32 = 0
+const FLIP_WIFI: u32 = 1
+const FLIP_BLUETOOTH: u32 = 2
+const JOIN: u32 = 3
+const SCAN: u32 = 4
+const OUTPUT: u32 = 5
+const LATER: u32 = 6
+
+struct Asked {
+    /// Whether the thread runs.
+    runs: bool = false
+    what: Vec<u32>, with: Vec<str>
+    /// The brightness, and the process and the volume for it, that are wanted last, or -1.
+    light: i32 = -1, pid: u32 = 0, loud: i32 = -1
+}
+fn nothing() -> Asked { Asked { what: [], with: [] } }
+impl smooth.os.Kept for Asked {
+    fn store(x: Asked, mut to: smooth.os.Out) {
+        to.num(if x.runs { 1 } else { 0 }); to.num(x.what.len())
+        for i in 0..x.what.len() { to.num(x.what[i].to_u64()); to.text(x.with[i]) }
+        to.num(x.light.to_u64()); to.num(x.pid.to_u64()); to.num(x.loud.to_u64())
+    }
+    fn fetch(mut from: smooth.os.In) -> Asked {
+        let a = Asked { runs: from.num() != 0, what: [], with: [] }
+        for _ in 0..from.num() { a.what.push(from.num().to_u32()); a.with.push(from.text()) }
+        a.light = from.num().to_i32()
+        a.pid = from.num().to_u32()
+        a.loud = from.num().to_i32()
+        a
+    }
+}
+fn asked<R>(f: (mut Asked) -> R from { f }) -> R needs { smooth.os.Os } { smooth.os.with<Asked, R>(smooth.os.QUICK, nothing, f) }
+
+// ---- Wi-Fi and Bluetooth ----
+
+const WIFI: u32 = 1
+const BLUETOOTH: u32 = 3
+
+/// Whether there is a radio of a kind: 0 for none, 1 when it is off, 2 when it is on. `flip` turns it over.
+fn radio(kind: u32, flip: bool) -> u32 needs { smooth.os.Os, smooth.os.Com, smooth.runtime.Runtime } {
+    let all = smooth.runtime.factory("Windows.Devices.Radios.Radio", "5fb6a12e-67cb-46ae-aae9-65919f86eff4")
+    if all == 0 { return 0 }
+    if flip { smooth.runtime.wait(smooth.picture.made(all, 9, [])) }
+    let list = smooth.runtime.result(smooth.picture.made(all, 6, []))
+    let found: u32 = 0
+    for i in 0..smooth.runtime.number(list, 7) {
+        let r = smooth.picture.made(list, 6, [i.to_u64()])
+        if r == 0 { continue }
+        if smooth.runtime.number(r, 11) == kind {
+            if flip { smooth.runtime.wait(smooth.picture.made(r, 6, [if smooth.runtime.number(r, 9) == 1 { 2 } else { 1 }])) }
+            found = if smooth.runtime.number(r, 9) == 1 { 2 } else { 1 }
+        }
+        smooth.os.release(r)
+        if found != 0 { break }
+    }
+    smooth.os.release(list)
+    smooth.os.release(all)
+    found
+}
+
+/// Without letters that would break the lines of a list.
+fn clean(s: str) -> str {
+    let b = Vec.new<u8>()
+    for i in 0..s.len() { b.push(if s.byte(i) < 32 { 32 } else { s.byte(i) }) }
+    std.text.from_utf8_lossy(b)
+}
+
+/// One network as the card hears it. A network is listed once for each profile and once more without.
+struct Net { name: str, raw: Vec<u8>, signal: u32, locked: bool, on: bool, profile: Option<str> }
+const NET: u64 = 628
+fn net_at(at: u64) -> Net needs { smooth.os.Os } {
+    let b = smooth.os.bytes_at(at, NET)
+    let n = std.num.min(std.bytes.load_u32_le(b, 512), 32).to_u64()
+    let raw = b[516..516 + n].to_vec()
+    let flags = std.bytes.load_u32_le(b, 620)
+    Net {
+        name: clean(std.text.from_utf8_lossy(raw)), raw: raw, signal: std.bytes.load_u32_le(b, 604), locked: std.bytes.load_u32_le(b, 608) != 0, on: flags & 1 != 0
+        profile: if flags & 2 != 0 { .Some(smooth.os.text_in(b, 0, 256)) } else { .None }
+    }
+}
+/// The lines of one network become one.
+fn as_lines(nets: Vec<Net>) -> str {
+    let out = ""
+    for i in 0..nets.len() {
+        let first = true
+        let on = false
+        let profile = ""
+        for k in 0..nets.len() {
+            if nets[k].raw != nets[i].raw { continue }
+            if k < i { first = false }
+            if nets[k].profile is .Some { value: p } { profile = clean(p) }
+            on = on || nets[k].on
+        }
+        if first && !nets[i].name.is_empty() { out.push("n\t${nets[i].signal}\t${if nets[i].locked { 1u32 } else { 0u32 }}\t${if on { 1u32 } else { 0u32 }}\t${nets[i].name}\t${profile}\n") }
+    }
+    out
+}
+
+/// The state of Wi-Fi and the networks around, the strongest first as Windows gives them. With `join`, connects to a
+/// network that Windows knows; with `scan`, asks the card to look around, which takes it some seconds.
+fn wifi(join: str, scan: bool) -> str needs { smooth.os.Os, smooth.os.Com, smooth.runtime.Runtime } {
+    let state = radio(WIFI, false)
+    let nets: Vec<Net> = []
+    let open = if state == 0 { 0 } else { smooth.os.function("wlanapi.dll", "WlanOpenHandle") }
+    let slot = Vec.filled<u8>(16, 0u8)
+    let to = smooth.os.at(mut slot)
+    if open != 0 && smooth.os.Com.call3(open, 2, 0, to + 8, to) == 0 {
+        let h = std.bytes.load_u64_le(slot, 0)
+        let free = smooth.os.function("wlanapi.dll", "WlanFreeMemory")
+        if smooth.os.Com.call2(smooth.os.function("wlanapi.dll", "WlanEnumInterfaces"), h, 0, to) == 0 {
+            let cards = std.bytes.load_u64_le(slot, 0)
+            if smooth.os.half_at(cards) != 0 {
+                let card = cards + 8
+                if !join.is_empty() { connect(h, card, join) }
+                if scan { let _ = smooth.os.Com.call4(smooth.os.function("wlanapi.dll", "WlanScan"), h, card, 0, 0, 0) }
+                if state == 2 && smooth.os.Com.call4(smooth.os.function("wlanapi.dll", "WlanGetAvailableNetworkList"), h, card, 0, 0, to) == 0 {
+                    let all = std.bytes.load_u64_le(slot, 0)
+                    for i in 0..smooth.os.half_at(all) { nets.push(net_at(all + 8 + i.to_u64() * NET)) }
+                    let _ = smooth.os.Com.call0(free, all)
+                }
+            }
+            let _ = smooth.os.Com.call0(free, cards)
+        }
+        let _ = smooth.os.Com.call1(smooth.os.function("wlanapi.dll", "WlanCloseHandle"), h, 0)
+    }
+    smooth.os.keep(slot)
+    let now = ""
+    for n in nets { if n.on { now = n.name.clone() } }
+    "w\t${state}\t${now}\n${as_lines(nets)}"
+}
+/// Connects, and waits up to six seconds until it is.
+fn connect(h: u64, card: u64, profile: str) needs { smooth.os.Os, smooth.os.Com } {
+    let name = smooth.os.wide(profile)
+    let p = Vec.filled<u8>(40, 0u8)
+    p.put_u64_le(8, smooth.os.at_wide(mut name))
+    p.put_u32_le(32, 3)
+    let started = smooth.os.Com.call3(smooth.os.function("wlanapi.dll", "WlanConnect"), h, card, smooth.os.at(mut p), 0) == 0
+    smooth.os.keep(name)
+    smooth.os.keep(p)
+    if !started { return }
+    let ask = smooth.os.function("wlanapi.dll", "WlanQueryInterface")
+    let free = smooth.os.function("wlanapi.dll", "WlanFreeMemory")
+    let slot = Vec.filled<u8>(16, 0u8)
+    let to = smooth.os.at(mut slot)
+    for _ in 0..40 {
+        smooth.os.Os.sleep(150)
+        slot.put_u64_le(0, 0)
+        let ok = smooth.os.Com.call6(ask, h, card, 7, 0, to + 8, to, 0) == 0
+        let a = std.bytes.load_u64_le(slot, 0)
+        if a == 0 { continue }
+        let on = ok && smooth.os.half_at(a) == 1 && smooth.os.text_at(a + 8) == profile
+        let _ = smooth.os.Com.call0(free, a)
+        if on { break }
+    }
+    smooth.os.keep(slot)
+}
+
+fn bluetooth() -> str needs { smooth.os.Os, smooth.os.Com, smooth.runtime.Runtime } {
+    let state = radio(BLUETOOTH, false)
+    let out = "b\t${state}\n"
+    let first = if state == 2 { smooth.os.function("bluetoothapis.dll", "BluetoothFindFirstDevice") } else { 0 }
+    if first == 0 { return out }
+    // All that Windows knows: paired, seen before or connected.
+    let p = Vec.filled<u8>(40, 0u8)
+    p.put_u32_le(0, 40)
+    for i in [4u64, 8, 16] { p.put_u32_le(i, 1) }
+    let d = Vec.filled<u8>(560, 0u8)
+    d.put_u32_le(0, 560)
+    let f = smooth.os.Com.call_handle(first, smooth.os.at(mut p), smooth.os.at(mut d))
+    if f == 0 { return out }
+    loop {
+        out.push("d\t${if std.bytes.load_u32_le(d, 20) != 0 { 1u32 } else { 0u32 }}\t${clean(smooth.os.text_in(d, 64, 248))}\n")
+        if smooth.os.Com.call1(smooth.os.function("bluetoothapis.dll", "BluetoothFindNextDevice"), f, smooth.os.at(mut d)) == 0 { break }
+    }
+    let _ = smooth.os.Com.call0(smooth.os.function("bluetoothapis.dll", "BluetoothFindDeviceClose"), f)
+    smooth.os.keep(p)
+    out
+}
+
+// ---- Brightness ----
+
+/// Collects screens: how many, and then each.
+@c_fn("smooth_screens")
+pub fn collector(h: u64, _dc: u64, _r: u64, p: i64) -> i32 {
+    provide { smooth.os.Os } {
+        let n = smooth.os.number_at(p.to_u64()) + 1
+        if n < 32 { smooth.os.put_number(p.to_u64() + n * 8, h); smooth.os.put_number(p.to_u64(), n) }
+    }
+    1
+}
+fn screens() -> Vec<u64> needs { smooth.os.Os, Quick } {
+    let all = smooth.os.Os.local(0x40, 256)
+    let out: Vec<u64> = []
+    if all == 0 { return out }
+    let _ = Quick.screens(0, 0, Quick.collector(), all.to_i64())
+    for i in 0..smooth.os.number_at(all) { out.push(smooth.os.number_at(all + 8 + i * 8)) }
+    let _ = smooth.os.Os.local_free(all)
+    out
+}
+
+/// Sets the brightness of monitors that listen, or reads the first one's with -1. Returns -1 when there is none.
+fn monitors(set: i32) -> i32 needs { smooth.os.Os, smooth.os.Com, Quick } {
+    let seen: i32 = -1
+    let count = smooth.os.function("dxva2.dll", "GetNumberOfPhysicalMonitorsFromHMONITOR")
+    if count == 0 { return seen }
+    let b = Vec.filled<u8>(16, 0u8)
+    let to = smooth.os.at(mut b)
+    // A monitor is a handle and a name of 256 bytes.
+    let m = Vec.filled<u8>(264 * 4, 0u8)
+    let list = smooth.os.at(mut m)
+    for h in screens() {
+        b.put_u32_le(0, 0)
+        if smooth.os.Com.call1(count, h, to) == 0 { continue }
+        let n = std.bytes.load_u32_le(b, 0).to_u64()
+        if n == 0 || n > 4 || smooth.os.Com.call2(smooth.os.function("dxva2.dll", "GetPhysicalMonitorsFromHMONITOR"), h, n, list) == 0 { continue }
+        for i in 0..n {
+            let one = std.bytes.load_u64_le(m, i * 264)
+            if smooth.os.Com.call3(smooth.os.function("dxva2.dll", "GetMonitorBrightness"), one, to, to + 4, to + 8) == 0 { continue }
+            let low = std.bytes.load_u32_le(b, 0)
+            let now = std.bytes.load_u32_le(b, 4)
+            let high = std.bytes.load_u32_le(b, 8)
+            if high <= low { continue }
+            if set >= 0 { let _ = smooth.os.Com.call1(smooth.os.function("dxva2.dll", "SetMonitorBrightness"), one, (low + (high - low) * set.to_u32() / 100).to_u64()) }
+            else if seen < 0 && now >= low { seen = ((now - low) * 100 / (high - low)).to_i32() }
+        }
+        let _ = smooth.os.Com.call1(smooth.os.function("dxva2.dll", "DestroyPhysicalMonitors"), n, list)
+    }
+    smooth.os.keep(b)
+    smooth.os.keep(m)
+    seen
+}
+/// Sets the brightness of the laptop's own screen and of monitors that listen, or reads it with -1. Returns -1 when no
+/// screen can do it.
+fn brightness(set: i32) -> i32 needs { smooth.os.Os, smooth.os.Com, smooth.window.Win, Quick } {
+    let seen: i32 = -1
+    let h = smooth.os.Os.file(smooth.os.wide("\\\\.\\LCD"), 0xC0000000, 3, 0, 3, 0, 0)
+    if h != smooth.os.NONE {
+        // For which kind of power it counts, and then the two brightnesses: plugged in and on battery.
+        let d = Vec.filled<u8>(3, 0u8)
+        let none: Vec<u8> = []
+        let got: u32 = 0
+        if Quick.control(h, 0x230498, none, 0, mut d.slice_mut(0, 3), 3, mut got, 0) != 0 {
+            let s = Vec.filled<u8>(12, 0u8)
+            let _ = Quick.power(mut s.slice_mut(0, 12))
+            seen = (if s[0] == 1 { d[1] } else { d[2] }).to_i32()
+            if set >= 0 { let _ = Quick.control(h, 0x23049C, [3u8, set.to_u8(), set.to_u8()], 3, mut none.slice_mut(0, 0), 0, mut got, 0) }
+        }
+        let _ = smooth.os.Os.close(h)
+    }
+    // The laptop's own screen never answers on the other way, so only look for others when there are some.
+    if seen < 0 || smooth.window.Win.measure(80) > 1 { let other = monitors(set); if seen < 0 { seen = other } }
+    seen
+}
+
+// ---- The thread ----
+
+@c_fn("smooth_quick")
+pub fn server(_x: u64) -> u32 {
+    provide { smooth.os.Os, smooth.runtime.Runtime, smooth.sound.Sound, smooth.window.Win, Quick, std.Unsafe } { provide { smooth.os.Com } {
+        let _ = smooth.runtime.Runtime.begin(1)
+        loop {
+            let (light, pid, loud, more) = asked({ mut a =>
+                let all = (a.light, a.pid, a.loud, a.light >= 0 || a.loud >= 0 || !a.what.is_empty())
+                a.light = -1
+                a.loud = -1
+                if !all.3 { a.runs = false }
+                all
+            })
+            if !more { break }
+            if light >= 0 { let _ = brightness(light) }
+            if loud >= 0 { smooth.sound.set_app(pid, loud) }
+            loop {
+                let next = asked({ mut a => if a.what.is_empty() { Option.None } else { Option.Some((a.what.remove(0) ?? LOOK, a.with.remove(0) ?? "")) } })
+                if next is .Some { value: one } { serve(one.0, one.1) } else { break }
+            }
+        }
+        smooth.os.Os.com_end()
+    } }
+    0
+}
+fn tell(s: str) needs { smooth.os.Os } { smooth.os.put_line(smooth.os.QUICK_NEWS, s); let _ = smooth.os.Os.post(smooth.os.Os.window(), NEWS, 0, 0) }
+fn serve(what: u32, with: str) needs { smooth.os.Os, smooth.os.Com, smooth.runtime.Runtime, smooth.sound.Sound, smooth.window.Win, Quick } {
+    if what == LATER { smooth.os.Os.sleep(120); tell(""); return }
+    if what == FLIP_WIFI { let _ = radio(WIFI, true) }
+    if what == FLIP_BLUETOOTH { let _ = radio(BLUETOOTH, true) }
+    if what == OUTPUT { smooth.sound.choose(with) }
+    // What is known soon comes first, because the radios can take a while.
+    let s = "${smooth.sound.list()}l\t${brightness(-1)}\n"
+    tell(s)
+    tell("${s}${wifi(if what == JOIN { with } else { "" }, what == SCAN)}${bluetooth()}")
+}
+
+/// Starts the thread after something was written down for it, unless it runs.
+fn wake() needs { smooth.os.Os, Quick } {
+    let runs = asked({ mut a => std.mem.replace(mut a.runs, true) })
+    if !runs && !smooth.os.start(Quick.server(), 0) { asked({ mut a => { a.runs = false } }) }
+}
+
+/// 0 looks at everything, 1 and 2 turn Wi-Fi and Bluetooth over, 3 joins the network with this profile, 4 looks for
+/// networks, 5 chooses the sound output with this id, 6 only sends empty news a moment later. News comes as an event.
+@export("sb_quick_ask")
+pub fn ask(what: u32, with: [u8]) needs { smooth.os.Os, Quick } {
+    let s = std.text.from_utf8_lossy(with)
+    asked({ mut a => { if a.what.len() < 8 && s.len() < 290 && !(what == LOOK && !a.what.is_empty()) { a.what.push(what); a.with.push(s.clone()) } } })
+    wake()
+}
+/// Lines: w state name | n signal secured connected name profile | b state | d connected name | o chosen id name |
+/// a process percent path name | l brightness. The state is 0 for none, 1 for off, 2 for on.
+@export("sb_quick_news")
+pub fn news(mut out: [u8]) -> u64 needs { smooth.os.Os } { smooth.os.take_line(smooth.os.QUICK_NEWS, mut out) }
+
+fn percent(n: i32) -> i32 { std.num.max(0, std.num.min(100, n)) }
+@export("sb_bright_set")
+pub fn bright_set(n: i32) needs { smooth.os.Os, Quick } { asked({ mut a => { a.light = percent(n) } }); wake() }
+@export("sb_app_volume")
+pub fn app_volume(pid: u32, n: i32) needs { smooth.os.Os, Quick } { asked({ mut a => { a.pid = pid; a.loud = percent(n) } }); wake() }
+
+// ---- Power mode and theme ----
+
+fn mode_id(i: u32) -> Vec<u8> { smooth.os.guid(if i == 0 { "961cc777-2547-4f9d-8174-7d86181b8a7a" } else if i == 1 { "00000000-0000-0000-0000-000000000000" } else { "ded574b5-45a0-4f42-8737-46345c09c238" }) }
+/// 0 saves power, 1 is balanced, 2 is for speed, 3 is something else.
+@export("sb_power_mode")
+pub fn power_mode() -> u32 {
+    provide { smooth.os.Os, std.Unsafe } { provide { smooth.os.Com } {
+        let get = smooth.os.function("powrprof.dll", "PowerGetEffectiveOverlayScheme")
+        let g = Vec.filled<u8>(16, 0u8)
+        let out: u32 = 3
+        if get != 0 && smooth.os.Com.call0(get, smooth.os.at(mut g)) == 0 { for i in 0u32..3 { if g == mode_id(i) { out = i } } }
+        out
+    } }
+}
+@export("sb_power_mode_set")
+pub fn power_mode_set(mode: u32) {
+    provide { smooth.os.Os, std.Unsafe } { provide { smooth.os.Com } {
+        let set = smooth.os.function("powrprof.dll", "PowerSetActiveOverlayScheme")
+        let g = mode_id(mode)
+        if set != 0 && mode < 3 { let _ = smooth.os.Com.call0(set, smooth.os.at(mut g)) }
+        smooth.os.keep(g)
+    } }
+}
+
+const THEMES: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
+@export("sb_dark")
+pub fn dark() -> u32 needs { smooth.os.Os } { if (smooth.os.reg_number(smooth.os.USER, THEMES, "AppsUseLightTheme") ?? 1) == 0 { 1 } else { 0 } }
+@export("sb_dark_set")
+pub fn dark_set(on: u32) needs { smooth.os.Os, Quick } {
+    let light: u8 = if on != 0 { 0 } else { 1 }
+    for name in ["AppsUseLightTheme", "SystemUsesLightTheme"] { let _ = smooth.os.Os.reg_set(smooth.os.USER, smooth.os.wide(THEMES), .Some(smooth.os.wide(name)), 4, [light, 0, 0, 0], 4) }
+    // All programs hear of it, each in its own time, so the word is never freed.
+    let what = smooth.os.wide_bytes("ImmersiveColorSet")
+    let _ = Quick.tell_all(0xFFFF, 0x1A, 0, smooth.picture.held_bytes(what))
+}

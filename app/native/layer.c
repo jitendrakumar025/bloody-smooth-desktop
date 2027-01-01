@@ -50,7 +50,6 @@ uint32_t turn_letter(WPARAM key, LPARAM scan);
 void drop_open(HWND h);
 void drop_close(HWND h);
 void drop_run(void);
-extern bool drop_due;
 const uint32_t *bar_icon(const uint8_t *app, size_t n, bool wait);
 const uint32_t *wall_picture(const uint8_t *s, size_t n, int w, int h);
 const uint32_t *clip_picture(const uint8_t *s, size_t n, int w, int h, bool fill, int32_t *size, size_t two);
@@ -530,7 +529,7 @@ static void CALLBACK loop(void *unused) {
             if (GetTickCount64() - last > 250) { last = GetTickCount64(); SetTimer(first, TIMER_CHANGED, 250, NULL); }
             if (!FindNextChangeNotification(w)) { FindCloseChangeNotification(w); watch = INVALID_HANDLE_VALUE; }
         }
-        while (m.message != WM_QUIT && PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) if (m.message != WM_QUIT) { TranslateMessage(&m); DispatchMessageW(&m); if (drop_due) drop_run(); }
+        while (m.message != WM_QUIT && PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) if (m.message != WM_QUIT) { TranslateMessage(&m); DispatchMessageW(&m); drop_run(); }
     }
     for (;;) emit(EV_QUIT, 0, 0);
 }
@@ -1480,7 +1479,7 @@ void sb_wave(uint32_t on) {
 // The next step of a long title, again and again after so many milliseconds. 0 ends that.
 void sb_roll(uint32_t ms) { if (ms) SetTimer(first, TIMER_ROLL, ms, NULL); else KillTimer(first, TIMER_ROLL); }
 
-// For drop.c: files are over the bar (1), were dropped (2) or left again (0).
+// For drag.blood: files are over the bar (1), were dropped (2) or left again (0).
 bool layer_drag(int screen_x, int screen_y, int how) {
     static int over_side;
     POINT p = { screen_x, screen_y };

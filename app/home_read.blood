@@ -1,0 +1,316 @@
+/// What the home panel shows of other programs: the music that plays with its cover, and notifications. Both are read on a
+/// thread that starts when something is asked or a player tells of a change, and ends after that. One that waits would keep
+/// a megabyte for itself.
+namespace smooth.home_read
+
+pub extern service Home {
+    @c_symbol("smooth_home")
+    fn follower() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("smooth_home_ask")
+    fn on_ask() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_home_count")
+    fn on_count() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_home_told")
+    fn on_told() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>;
+    fn address(f: std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> i32>, from: u64, n: u64) -> u64 = "memmove";
+    fn stream(from: u64, @ptr id: [u8], mut out: u64) -> i32 = "CreateStreamOverRandomAccessStream";
+    fn local_time(@ptr mut out: [u8]) = "GetLocalTime";
+    fn beep(kind: u32) -> i32 = "MessageBeep";
+}
+
+/// `WM_APP` + 6: news for the panel.
+const NEWS: u32 = 0x8006
+/// How many points the cover has on each side.
+const ART: u32 = 64
+
+// What is kept: whether the thread runs and whether it has to look again, what is wanted, a key for the player, whether all notifications go, the covers, and
+// when Windows wrote to its list.
+const RUNS: u64 = 0
+const MUSIC: u64 = 1
+const NOTES: u64 = 2
+const COMMAND: u64 = 3
+const DROP_ALL: u64 = 4
+/// The cover that is there by now, and the one that the window paints. Only the window's thread frees that one.
+const ART_NEW: u64 = 5
+const ART_SHOWN: u64 = 6
+const ART_CHANGED: u64 = 7
+const WRITTEN: u64 = 8
+const AGAIN: u64 = 9
+/// What the thread holds on to, see `Follow`.
+const HELD: u64 = 40
+/// The notifications to take away.
+const DROPS: u64 = 16
+const MOST_DROPS: u64 = 16
+
+fn get(i: u64) -> u64 needs { smooth.os.Os } { smooth.os.note(smooth.os.HOME, i) }
+fn put(i: u64, v: u64) -> u64 needs { smooth.os.Os } { smooth.os.put_note(smooth.os.HOME, i, v) }
+fn wake() needs { smooth.os.Os, Home } { let _ = put(AGAIN, 1); if put(RUNS, 1) == 0 && !smooth.os.start(Home.follower(), 0) { let _ = put(RUNS, 0) } }
+
+// ---- Being told by players ----
+
+/// One object listens to all three kinds of news: another title, played or paused, another player.
+@c_fn("smooth_home_ask")
+pub fn on_ask(me: u64, id: u64, out: u64, _a: u64, _b: u64, _c: u64, _d: u64) -> i32 {
+    let hr: i32 = -2147467262
+    provide { smooth.os.Os } {
+        let want = smooth.os.bytes_at(id, 16)
+        let ok = false
+        for s in ["00000000-0000-0000-c000-000000000046", "94ea2b94-e9cc-49e0-c0ff-ee64ca8f5b90", "0f2ce2b7-afa7-5ed0-8cb6-8c40cf9b3a5f", "2bdf1426-d41f-5896-897f-efc0b0fa7392", "228bd0ed-1fa2-5e9b-a6ec-42566173103b"] {
+            if want == smooth.os.guid(s) { ok = true }
+        }
+        smooth.os.put_number(out, if ok { me } else { 0 })
+        if ok { hr = 0 }
+    }
+    hr
+}
+@c_fn("smooth_home_count")
+pub fn on_count(_me: u64, _a: u64, _b: u64, _c: u64, _d: u64, _e: u64, _f: u64) -> i32 { 1 }
+@c_fn("smooth_home_told")
+pub fn on_told(_me: u64, _a: u64, _b: u64, _c: u64, _d: u64, _e: u64, _f: u64) -> i32 { provide { smooth.os.Os, Home } { let _ = put(MUSIC, 1); wake() }; 0 }
+
+/// What is held on to from one thread to the next: the object that is told, objects of Windows, and which cover is there.
+struct Follow { told: u64, players: u64, player: u64, title: u64, play: u64, listener: u64, art: u64 }
+fn held() -> Follow needs { smooth.os.Os } { Follow { told: get(HELD), players: get(HELD + 1), player: get(HELD + 2), title: get(HELD + 3), play: get(HELD + 4), listener: get(HELD + 5), art: get(HELD + 6) } }
+fn hold(f: Follow) needs { smooth.os.Os } {
+    let all = [f.told, f.players, f.player, f.title, f.play, f.listener, f.art]
+    for i in 0..all.len { let _ = put(HELD + i, all[i]) }
+}
+
+fn listener_object() -> u64 needs { smooth.os.Os, Home } {
+    let it = smooth.os.Os.local(0x40, 40)
+    smooth.os.put_number(it, it + 8)
+    smooth.os.put_number(it + 8, Home.address(Home.on_ask(), 0, 0))
+    smooth.os.put_number(it + 16, Home.address(Home.on_count(), 0, 0))
+    smooth.os.put_number(it + 24, Home.address(Home.on_count(), 0, 0))
+    smooth.os.put_number(it + 32, Home.address(Home.on_told(), 0, 0))
+    it
+}
+
+// ---- Music ----
+
+fn find_player(mut f: Follow) needs { smooth.os.Os, smooth.os.Com, smooth.runtime.Runtime } {
+    if f.players == 0 {
+        let all = smooth.runtime.factory("Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager", "2050c4ee-11a0-57de-aed7-c97c70338245")
+        if all == 0 { return }
+        f.players = smooth.runtime.result(smooth.picture.made(all, 6, []))
+        smooth.os.release(all)
+        if f.players == 0 { return }
+        let _ = smooth.picture.made(f.players, 8, [f.told])
+    }
+    let now = smooth.picture.made(f.players, 6, [])
+    if now == f.player { smooth.os.release(now); return }
+    if f.player != 0 {
+        let _ = smooth.os.com1(f.player, 30, f.title)
+        let _ = smooth.os.com1(f.player, 28, f.play)
+        smooth.os.release(f.player)
+    }
+    f.player = now
+    if now != 0 {
+        f.title = smooth.picture.made(now, 29, [f.told])
+        f.play = smooth.picture.made(now, 27, [f.told])
+    }
+}
+
+fn load_art(from: u64) -> u64 needs { smooth.os.Os, smooth.os.Com, Home } {
+    let all = smooth.runtime.result(smooth.picture.made(from, 6, []))
+    let stream: u64 = 0
+    let px: u64 = 0
+    if all != 0 && Home.stream(all, smooth.os.guid("0000000c-0000-0000-c000-000000000046"), mut stream) >= 0 { px = smooth.picture.square(stream, ART) }
+    smooth.os.release(stream)
+    smooth.os.release(all)
+    px
+}
+
+fn music(mut f: Follow) -> str needs { smooth.os.Os, smooth.os.Com, smooth.runtime.Runtime, Home } {
+    find_player(mut f)
+    let out = ""
+    let key: u64 = 0
+    let px: u64 = 0
+    if f.player != 0 {
+        let info = smooth.picture.made(f.player, 9, [])
+        let plays = smooth.runtime.number(info, 7) == 4
+        smooth.os.release(info)
+        let about = smooth.runtime.result(smooth.picture.made(f.player, 7, []))
+        let title = smooth.runtime.text(about, 6)
+        if !title.is_empty() {
+            let both = "${title}\t${smooth.runtime.text(about, 9)}"
+            out = "m\t${if plays { 1u32 } else { 0u32 }}\t${both}\n"
+            key = std.hash.fnv1a(std.bytes.of_str(both))
+            if key != f.art {
+                let from = smooth.picture.made(about, 15, [])
+                if from != 0 { px = load_art(from); smooth.os.release(from) }
+                // Browsers give the picture a little after the title, with news of its own.
+                if px == 0 { key = 0 }
+            }
+        }
+        smooth.os.release(about)
+    }
+    if key != f.art || px != 0 {
+        let at = smooth.os.open_notes(smooth.os.HOME)
+        let old = smooth.os.number_at(at + ART_NEW * 8)
+        // The one that is shown is freed when the next takes its place.
+        let goes = old != smooth.os.number_at(at + ART_SHOWN * 8)
+        smooth.os.put_number(at + ART_NEW * 8, px)
+        smooth.os.put_number(at + ART_CHANGED * 8, 1)
+        smooth.os.Os.cell_close(smooth.os.HOME, at)
+        if goes && old != 0 { let _ = smooth.os.Os.local_free(old) }
+        f.art = key
+    }
+    out
+}
+
+// ---- Notifications ----
+
+fn notes(mut f: Follow) -> str needs { smooth.os.Os, smooth.os.Com, smooth.runtime.Runtime } {
+    let out = ""
+    if f.listener == 0 {
+        let all = smooth.runtime.factory("Windows.UI.Notifications.Management.UserNotificationListener", "ff6123cf-4386-4aa3-b73d-b804e5b63b23")
+        f.listener = smooth.picture.made(all, 6, [])
+        smooth.os.release(all)
+    }
+    // Only when Windows allows it, and only those that popped up.
+    if f.listener == 0 || smooth.runtime.number(f.listener, 7) != 1 { return out }
+    let all = smooth.runtime.result(smooth.picture.made(f.listener, 10, [1]))
+    let now = smooth.system.now()
+    let kind = smooth.runtime.text_of("ToastGeneric")
+    for i in 0..std.num.min(smooth.runtime.number(all, 7), 60) {
+        let one = smooth.picture.made(all, 6, [i.to_u64()])
+        if one == 0 { continue }
+        let app = smooth.picture.made(one, 7, [])
+        let shown = smooth.picture.made(app, 8, [])
+        let made = smooth.runtime.wide_number(one, 9)
+        let age = if now > made { (now - made) / 600000000 } else { 0 }
+        out.push("n\t${smooth.runtime.number(one, 8)}\t${age}\t${smooth.runtime.text(shown, 6)}\t${smooth.runtime.text(app, 7)}")
+        let body = smooth.picture.made(one, 6, [])
+        let visual = smooth.picture.made(body, 8, [])
+        let binding = smooth.picture.made(visual, 9, [kind])
+        let lines = smooth.picture.made(binding, 11, [])
+        let count = smooth.runtime.number(lines, 7)
+        for k in 0u32..3 {
+            out.push(if k < 2 { "\t" } else { " " })
+            if k >= count { continue }
+            let l = smooth.picture.made(lines, 6, [k.to_u64()])
+            out.push(smooth.runtime.text(l, 6))
+            smooth.os.release(l)
+        }
+        out.push("\n")
+        for it in [lines, binding, visual, body, shown, app, one] { smooth.os.release(it) }
+    }
+    let _ = smooth.runtime.Runtime.text_free(kind)
+    smooth.os.release(all)
+    out
+}
+
+// ---- The thread ----
+
+@c_fn("smooth_home")
+pub fn follower(_x: u64) -> u32 {
+    provide { smooth.os.Os, smooth.runtime.Runtime, Home, std.Unsafe } { provide { smooth.os.Com } {
+        let _ = smooth.runtime.Runtime.begin(1)
+        let f = held()
+        if f.told == 0 { let cookie: u64 = 0; let _ = smooth.runtime.Runtime.stays(mut cookie); f.told = listener_object() }
+        // The music is the first line, if there is some.
+        let last = smooth.os.line(smooth.os.HOME_LAST)
+        let end = if last.starts_with("m\t") { (last.find("\n") ?? 0) + 1 } else { 0 }
+        let played = last[0..end].clone()
+        let noted = last[end..last.len()].clone()
+        loop {
+            if put(AGAIN, 0) == 0 {
+                hold(f)
+                let _ = put(RUNS, 0)
+                // Somebody may have asked just now, and seen that this thread runs.
+                if get(AGAIN) == 0 || put(RUNS, 1) != 0 { break }
+                continue
+            }
+            let c = put(COMMAND, 0)
+            if c != 0 && f.player != 0 { smooth.runtime.wait(smooth.picture.made(f.player, if c == 1 { 20 } else if c == 2 { 16 } else { 17 }, [])) }
+            if f.listener != 0 {
+                if put(DROP_ALL, 0) != 0 { let _ = smooth.os.com0(f.listener, 12); let _ = put(NOTES, 1) }
+                for i in 0..MOST_DROPS { let id = put(DROPS + i, 0); if id != 0 { let _ = smooth.os.com1(f.listener, 13, id); let _ = put(NOTES, 1) } }
+            }
+            if put(MUSIC, 0) != 0 { played = music(mut f) }
+            if put(NOTES, 0) != 0 { noted = notes(mut f) }
+            let all = "${played}${noted}"
+            if all == last && get(ART_CHANGED) == 0 { continue }
+            last = all.clone()
+            smooth.os.put_line(smooth.os.HOME_LAST, last)
+            smooth.os.put_line(smooth.os.HOME_NEWS, all)
+            let _ = put(ART_CHANGED, 0)
+            let _ = smooth.os.Os.post(smooth.os.Os.window(), NEWS, 0, 0)
+        }
+        smooth.os.Os.com_end()
+    } }
+    0
+}
+
+/// Looks for notifications, and the first time for music too. News comes as an event.
+@export("sb_home_look")
+pub fn look() needs { smooth.os.Os, Home } {
+    let _ = put(NOTES, 1)
+    if get(HELD) == 0 { let _ = put(MUSIC, 1) }
+    wake()
+}
+
+/// Whether Windows wrote to its list of notifications since the last call. Windows tells only packaged apps of new ones,
+/// and reading the list every few seconds would cost more than the rest of the bar, but the time of this file is free.
+@export("sb_notes_changed")
+pub fn notes_changed() -> u32 needs { smooth.os.Os } {
+    let path = "${smooth.os.env("LOCALAPPDATA")}\\Microsoft\\Windows\\Notifications\\wpndatabase.db-wal"
+    let now: u64 = 0
+    // The list of the folder only gets the time when the file is closed, so the file itself is asked.
+    let h = smooth.os.Os.file(smooth.os.wide(path), 0x80, 7, 0, 3, 0, 0)
+    if h != smooth.os.NONE { let _ = smooth.os.Os.file_time(h, 0, 0, mut now); let _ = smooth.os.Os.close(h) }
+    if put(WRITTEN, now) != now { 1 } else { 0 }
+}
+
+/// Lines of music (m, playing, title, artist) and notifications (n, number, minutes ago, app, its id, title, text).
+@export("sb_home_news")
+pub fn news(mut out: [u8]) -> u64 needs { smooth.os.Os } {
+    let n = smooth.os.take_line(smooth.os.HOME_NEWS, mut out)
+    let at = smooth.os.open_notes(smooth.os.HOME)
+    let old = smooth.os.number_at(at + ART_SHOWN * 8)
+    let new = smooth.os.number_at(at + ART_NEW * 8)
+    smooth.os.put_number(at + ART_SHOWN * 8, new)
+    smooth.os.Os.cell_close(smooth.os.HOME, at)
+    if old != new && old != 0 { let _ = smooth.os.Os.local_free(old) }
+    n
+}
+
+/// The cover of what plays, or 0. For the window's thread.
+pub fn cover() -> u64 needs { smooth.os.Os } { get(ART_SHOWN) }
+@export("sb_home_art")
+pub fn has_cover() -> u32 needs { smooth.os.Os } { if cover() != 0 { 1 } else { 0 } }
+
+/// 1 plays or pauses, 2 goes on to the next piece, 3 back to the one before.
+@export("sb_media")
+pub fn media(what: u32) needs { smooth.os.Os, Home } { if get(HELD) != 0 { let _ = put(COMMAND, what.to_u64()); wake() } }
+
+/// Takes a notification away, or all of them for 0.
+@export("sb_note_drop")
+pub fn note_drop(id: u32) needs { smooth.os.Os, Home } {
+    if get(HELD) == 0 { return }
+    if id == 0 { let _ = put(DROP_ALL, 1) } else {
+        let at = smooth.os.open_notes(smooth.os.HOME)
+        for i in DROPS..DROPS + MOST_DROPS { if smooth.os.number_at(at + i * 8) == 0 { smooth.os.put_number(at + i * 8, id.to_u64()); break } }
+        smooth.os.Os.cell_close(smooth.os.HOME, at)
+    }
+    wake()
+}
+
+/// Year, month, day, seconds since midnight, and seconds since Windows started.
+@export("sb_now")
+pub fn now(mut out: [i32]) needs { smooth.os.Os, Home } {
+    if out.len < 5 { return }
+    let t = Vec.filled<u8>(16, 0u8)
+    Home.local_time(mut t.slice_mut(0, 16))
+    // Year, month, day of the week, day, hour, minute and second.
+    let all: Vec<i32> = []
+    for i in 0u64..7 { all.push(std.bytes.load_u16_le(t, i * 2).to_i32()) }
+    out[0] = all[0]
+    out[1] = all[1]
+    out[2] = all[3]
+    out[3] = all[4] * 3600 + all[5] * 60 + all[6]
+    out[4] = (smooth.os.Os.ticks() / 1000).to_i32()
+}
+@export("sb_chime")
+pub fn chime() needs { Home } { let _ = Home.beep(0x40) }

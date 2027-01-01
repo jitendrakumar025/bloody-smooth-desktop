@@ -127,14 +127,6 @@ fn own_name(path: str) -> str needs { smooth.os.Os } {
     let file = smooth.disk.last_part(path)
     file[0..file.rfind(".") ?? file.len()].clone()
 }
-/// For `native/quick.c`.
-@export("program_name")
-pub fn name_to(path: u64, out: u64, room: i32) needs { smooth.os.Os } {
-    let u = smooth.os.wide(name(smooth.os.text_at(path)))
-    let n = u.len()
-    if n > room.to_u64() { n = room.to_u64(); u[n - 1] = 0 }
-    smooth.os.Os.copy_to(out, u, n * 2)
-}
 
 /// Now in UTC, in 100 nanoseconds since 1601.
 pub fn now() -> u64 needs { smooth.os.Os } { let t: u64 = 0; smooth.os.Os.now(mut t); t }

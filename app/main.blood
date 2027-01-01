@@ -12,7 +12,7 @@ extern service Win {
     fn days(mut out: [i32]) = "sb_days";
 }
 
-/// What the bar needs from Windows, in `apps.blood`, `system.blood`, `native/bar.c` and others. Windows are known by their number, apps by their program file.
+/// What the bar needs from Windows, in `apps.blood`, `system.blood`, `icons.blood` and others. Windows are known by their number, apps by their program file.
 extern service Shell {
     /// Whether a window reaches into the place of the bar, and whether to tell when one is moved.
     fn in_way() -> u32 = "sb_in_way";
