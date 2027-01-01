@@ -2,3 +2,5 @@
 *.ps1 text eol=crlf
 *.png binary
 *.ico binary
+# GitHub does not know Blood yet and would show the test scripts as the languages of the program. So it counts nothing.
+* linguist-detectable=false
