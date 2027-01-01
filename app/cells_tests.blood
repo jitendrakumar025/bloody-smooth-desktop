@@ -1,0 +1,18 @@
+namespace smooth.cells
+
+// The last places are used by nothing else.
+test "a place keeps its number, and has one of its own" {
+    provide { Cells } {
+        let _ = open(62)
+        close(62, 0xFFFFFFFFFFFFFFFF)
+        let _ = open(63)
+        close(63, 7)
+        let a = open(62)
+        let b = open(63)
+        close(63, 0)
+        close(62, 0)
+        assert a == 0xFFFFFFFFFFFFFFFF && b == 7
+    }
+}
+
+test "a handle is not taken for the places" { assert !ours(0) && !ours(0x1A4) && !ours(0xFFFFFFFFFFFFFFFF) && ours(0x1F234567890) }

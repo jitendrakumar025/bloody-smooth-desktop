@@ -183,7 +183,7 @@ fn arrange_one(mut s: State) needs { smooth.Layer } {
     if smooth.prefs.get(p, smooth.prefs.HIDE) > 0 || s.gone > 0 { smooth.Layer.rest(500) }
 }
 
-/// Added to the number of an island that the pointer holds, as `glide.h` has it.
+/// Added to the number of an island that the pointer holds, as `glide.blood` has it.
 const HELD: i32 = 100
 
 /// How long islands and panels take to their new places, in milliseconds. The live pictures of the window switcher are put

@@ -1,0 +1,752 @@
+/// What a screen reader is told about our windows, through UI Automation.
+///
+/// Everything is painted by ourselves, so Windows cannot know what is in a window. When a screen reader asks, `main.blood`
+/// is asked in turn and lists all there is with `say`: what it is, its name, its place and its state. The list is kept
+/// until something happens. Without anybody who asks nothing of this runs.
+///
+/// Everything happens on the thread of the window, because Windows brings the questions there.
+namespace smooth.reader
+
+pub extern service Reader {
+    fn text(@ptr s: [u16]) -> u64 = "SysAllocString";
+    fn text_from(s: u64) -> u64 = "SysAllocString";
+    fn text_free(s: u64) = "SysFreeString";
+    fn list(kind: u32, from: i32, n: u32) -> u64 = "SafeArrayCreateVector";
+    fn list_put(list: u64, mut at: i32, mut what: i32) -> i32 = "SafeArrayPutElement";
+    fn to_window(h: u64, @ptr mut p: [i32]) -> i32 = "ScreenToClient";
+    fn about_system(what: u32, n: u32, mut out: i32, how: u32) -> i32 = "SystemParametersInfoW";
+
+    // ---- The window ----
+    /// Has all that is in the window told with `say`. Returns whether that could be done now.
+    fn read(h: u64) -> bool = "layer_read";
+    fn read_soon() = "layer_read_soon";
+    fn tap(h: u64, x: i32, y: i32, twice: bool) = "layer_tap";
+    fn see(h: u64, id: i32) = "layer_see";
+    fn write(h: u64, erase: i32, s: u64) = "layer_type";
+    fn is_typing() -> bool = "layer_typing";
+    fn is_bar() -> bool = "layer_bar";
+    fn across(x: i32) -> i32 = "layer_across";
+    fn down(y: i32) -> i32 = "layer_down";
+
+    // ---- What Windows calls ----
+    fn address(f: std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>, from: u64, n: u64) -> u64 = "memmove";
+    fn address_place(f: std.ffi.CFn<fn(u64, f64, f64, u64) -> i32>, from: u64, n: u64) -> u64 = "memmove";
+    fn address_number(f: std.ffi.CFn<fn(u64, f64) -> i32>, from: u64, n: u64) -> u64 = "memmove";
+    @c_symbol("smooth_read_ask") fn on_ask() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_add") fn on_add() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_drop") fn on_drop() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_options") fn on_options() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_pattern") fn on_pattern() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_property") fn on_property() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_host") fn on_host() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_way") fn on_way() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_id") fn on_id() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_bounds") fn on_bounds() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_none") fn on_none() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_nothing") fn on_nothing() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_root") fn on_root() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_point") fn on_point() -> std.ffi.CFn<fn(u64, f64, f64, u64) -> i32>;
+    @c_symbol("smooth_read_focus") fn on_focus() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_invoke") fn on_invoke() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_toggle") fn on_toggle() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_is_on") fn on_is_on() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_select") fn on_select() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_unselect") fn on_unselect() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_list") fn on_list() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_unfold") fn on_unfold() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_fold") fn on_fold() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_is_open") fn on_is_open() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_write") fn on_write() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_value") fn on_value() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_is_locked") fn on_is_locked() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_slide") fn on_slide() -> std.ffi.CFn<fn(u64, f64) -> i32>;
+    @c_symbol("smooth_read_amount") fn on_amount() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_is_fixed") fn on_is_fixed() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_most") fn on_most() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_least") fn on_least() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_leap") fn on_leap() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_step") fn on_step() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_read_scroll") fn on_scroll() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+}
+/// The one function of UI Automation that returns more than 4 bytes.
+pub extern service Answer { @indirect fn answer(f: u64, h: u64, w: u64, l: u64, it: u64) -> i64; }
+
+// The same numbers are in `main.blood`: what a thing is, its state, and what can be done to it.
+const BUTTON: u64 = 0
+const CHECK: u64 = 1
+const TAB: u64 = 2
+const ITEM: u64 = 3
+const EDIT: u64 = 4
+const SLIDER: u64 = 5
+const LIST: u64 = 7
+const TABS: u64 = 8
+const GROUP: u64 = 9
+const HEADER: u64 = 10
+const RADIO: u64 = 11
+const ON: u64 = 1
+const HERE: u64 = 2
+const OFF: u64 = 4
+const OPEN: u64 = 8
+const SHUT: u64 = 16
+const INSIDE: u64 = 32
+const LIVE: u64 = 64
+const TWICE: u64 = 128
+const AWAY: u64 = 256
+const TAP: u64 = 0
+const TAP_TWICE: u64 = 1
+const TAP_LEFT: u64 = 2
+const SEE: u64 = 3
+const SLIDE: u64 = 4
+const WRITE: u64 = 5
+/// What tells our window to press something: `WM_APP` + 14.
+const PRESS: u32 = 0x800E
+
+const GONE: i32 = -2147220991
+const NOT_NOW: i32 = -2147220992
+const NO_SUCH: i32 = -2146233079
+const NO_FACE: i32 = -2147467262
+const WRONG: i32 = -2147024809
+const NO_ROOM: i32 = -2147024882
+
+// ---- What is kept ----
+
+// The list, how long it is and may get; the names and values in it, one after the other, in letters; and the window that
+// it is about, unless it is old.
+const THINGS: u64 = 0
+const COUNT: u64 = 1
+const ROOM: u64 = 2
+const WORDS: u64 = 3
+const USED: u64 = 4
+const WORDS_ROOM: u64 = 5
+const WHOSE: u64 = 6
+const FRESH: u64 = 7
+// Whether somebody has asked yet, whether the list is being told, and whether news are on their way.
+const ASKED: u64 = 8
+const FILLING: u64 = 9
+const AWAITED: u64 = 10
+/// What goes into a field.
+const TYPED: u64 = 11
+const TABLES: u64 = 12
+// The functions of UI Automation, which is only loaded when somebody asks. 1 in the first when that was tried in vain.
+const LOADED: u64 = 13
+const ANSWER: u64 = 14
+const HOST: u64 = 15
+const LISTENING: u64 = 16
+const EVENT: u64 = 17
+const PROPERTY: u64 = 18
+const STRUCTURE: u64 = 19
+const NOTICE: u64 = 20
+// What was told last: the list with five numbers for each thing, its window, what had the keyboard (one more than its
+// number, and its key), and what was announced.
+const WAS: u64 = 21
+const WAS_COUNT: u64 = 22
+const WAS_OF: u64 = 23
+const FOCUS: u64 = 24
+const FOCUS_KEY: u64 = 25
+const SAID: u64 = 26
+/// The name of the text field of Windows, until it was said.
+const FIELD: u64 = 27
+const ALL: u64 = 28
+
+// A thing in the list, 8 bytes for each of these.
+const ID: u64 = 0
+const ROLE: u64 = 1
+const STATE: u64 = 2
+/// One more than the place of what it is inside of.
+const UP: u64 = 3
+const X: u64 = 4
+const Y: u64 = 5
+const W: u64 = 6
+const H: u64 = 7
+const AT: u64 = 8
+const OF: u64 = 9
+const KEY: u64 = 10
+const NAME: u64 = 11
+const VALUE: u64 = 12
+const CORNER: u64 = 13
+const END: u64 = 14
+const THING: u64 = 15 * 8
+
+fn get(i: u64) -> u64 needs { smooth.os.Os } { smooth.os.number_at(smooth.os.numbers(smooth.os.READER, ALL) + i * 8) }
+fn put(i: u64, v: u64) needs { smooth.os.Os } { smooth.os.put_number(smooth.os.numbers(smooth.os.READER, ALL) + i * 8, v) }
+fn of(t: u64, i: u64) -> u64 needs { smooth.os.Os } { smooth.os.number_at(t + i * 8) }
+fn int(t: u64, i: u64) -> i32 needs { smooth.os.Os } { of(t, i).to_u32().to_i32() }
+fn state(t: u64, what: u64) -> bool needs { smooth.os.Os } { of(t, STATE) & what != 0 }
+fn packed(i: i32) -> u64 { i.to_u32().to_u64() }
+fn free(at: u64) needs { smooth.os.Os } { if at != 0 { let _ = smooth.os.Os.local_free(at) } }
+/// Memory that is at least so large, with what was in the old one.
+fn larger(at: u64, had: u64, n: u64) -> u64 needs { smooth.os.Os } {
+    let made = smooth.os.Os.local(0, n)
+    if made != 0 && at != 0 { smooth.os.move_bytes(made, at, had) }
+    if made != 0 { free(at) }
+    made
+}
+fn copy_of(text: u64) -> u64 needs { smooth.os.Os } { let n = (smooth.os.Os.length(text).to_u64() + 1) * 2; let to = smooth.os.Os.local(0, n); if to != 0 { smooth.os.move_bytes(to, text, n) }; to }
+
+fn load() -> bool needs { smooth.os.Os } {
+    if get(LOADED) != 0 { return get(LOADED) != 1 }
+    put(LOADED, 1)
+    let h = smooth.os.Os.library(smooth.os.wide("uiautomationcore.dll"), 0, 0x800)
+    if h == 0 { return false }
+    // The last is there since Windows 10 1709, and can be missing.
+    let names = ["UiaReturnRawElementProvider", "UiaHostProviderFromHwnd", "UiaClientsAreListening", "UiaRaiseAutomationEvent", "UiaRaiseAutomationPropertyChangedEvent", "UiaRaiseStructureChangedEvent", "UiaRaiseNotificationEvent"]
+    for i in 0..names.len { let f = smooth.os.of_library(h, names[i]); put(ANSWER + i, f); if f == 0 && ANSWER + i != NOTICE { return false } }
+    put(LOADED, h)
+    true
+}
+
+// ---- The list ----
+
+/// Puts a text behind the others and returns where it begins.
+fn kept(s: [u8]) -> u64 needs { smooth.os.Os } {
+    let u = smooth.os.wide(smooth.language.said_in(s))
+    let used = get(USED)
+    let n = std.num.min(u.len(), 8001)
+    if used + n > get(WORDS_ROOM) {
+        let more = (used + n) * 2 + 4096
+        let made = larger(get(WORDS), used * 2, more * 2)
+        if made == 0 { return 0 }
+        put(WORDS, made)
+        put(WORDS_ROOM, more)
+    }
+    smooth.os.Os.copy_to(get(WORDS) + used * 2, u, n * 2)
+    put(USED, used + n)
+    used
+}
+fn words_at(at: u64) -> u64 needs { smooth.os.Os } { get(WORDS) + at * 2 }
+fn is_blank(text: u64) -> bool needs { smooth.os.Os } { smooth.os.Os.length(text) == 0 }
+
+/// Tells lines of a list apart that take each other's place.
+@overflow(wrap)
+pub fn key_of(s: [u8]) -> u32 { if s.len == 0 { return 0 }; let k: u32 = 2166136261; for b in s { k = (k ^ b.to_u32()) * 16777619 }; k }
+
+/// Tells of one thing in the window at hand, in points. `at` and `of_all` are the place in a list from 1 and its length, or
+/// where a slider is from 0 to 100.
+@export("sb_say")
+pub fn say(id: i32, role: u32, how: u32, x: i32, y: i32, w: i32, h: i32, name: [u8], key: [u8], value: [u8], at: i32, of_all: i32) needs { smooth.os.Os, Reader } {
+    if get(FILLING) == 0 { return }
+    let n = get(COUNT)
+    if n == get(ROOM) {
+        let made = larger(get(THINGS), n * THING, (n * 2 + 64) * THING)
+        if made == 0 { return }
+        put(THINGS, made)
+        put(ROOM, n * 2 + 64)
+    }
+    if n == 0 { put(USED, 0); let _ = kept([]) }
+    let all = get(THINGS)
+    let up: u64 = 0
+    if how.to_u64() & INSIDE != 0 { let i = n; while i > 0 && up == 0 { if !state(all + (i - 1) * THING, INSIDE) { up = i }; i -= 1 } }
+    let corner = smooth.window.point(Reader.across(x), Reader.down(y))
+    let end = smooth.window.point(Reader.across(x + w), Reader.down(y + h))
+    let about = [packed(id), role.to_u64(), how.to_u64(), up, packed(x), packed(y), packed(w), packed(h), packed(at), packed(of_all), key_of(key).to_u64(), kept(name), kept(value), corner, end]
+    for i in 0..about.len { smooth.os.put_number(all + n * THING + i * 8, about[i]) }
+    put(COUNT, n + 1)
+}
+
+/// Brings the list up to date. While the program is busy, in a menu for example, the old one has to do.
+fn look(h: u64) -> bool needs { smooth.os.Os, Reader } {
+    if h != get(WHOSE) || get(FRESH) == 0 {
+        let had = get(COUNT)
+        put(COUNT, 0)
+        put(FILLING, 1)
+        let done = Reader.read(h)
+        put(FILLING, 0)
+        if done { put(WHOSE, h); put(FRESH, 1) } else { put(COUNT, had) }
+    }
+    get(WHOSE) == h
+}
+/// The thing with this number and key, or 0 when it is gone.
+fn find(h: u64, id: i32, key: u64) -> u64 needs { smooth.os.Os, Reader } {
+    if !look(h) { return 0 }
+    let all = get(THINGS)
+    for i in 0..get(COUNT) { let t = all + i * THING; if of(t, ID) == packed(id) && of(t, KEY) == key { return t } }
+    0
+}
+/// What has the keyboard, or 0.
+fn here() -> u64 needs { smooth.os.Os } { let all = get(THINGS); for i in 0..get(COUNT) { if state(all + i * THING, HERE) { return all + i * THING } }; 0 }
+
+// ---- The things as Windows wants them ----
+
+// An object of ours is a pair for each of its faces, with the functions of that and where the object begins. Behind them are
+// how many use it, its window, its number (-1 is the window itself) and its key.
+const FACES: u64 = 10
+const SIMPLE: u64 = 0
+const PART: u64 = 1
+const ROOT: u64 = 2
+const USES: u64 = FACES * 2
+const WINDOW: u64 = USES + 1
+const SELF: u64 = USES + 2
+const SELF_KEY: u64 = USES + 3
+const NAMES: [str; 10] = ["d6dd68d1-86fd-4332-8666-9abedea2d24c", "f7063da8-8359-439c-9297-bbc5299a7d87", "620ce2a5-ab8f-40a9-86cb-de3c75599b58", "54fcb24b-e18e-47a2-b4d3-eccbe77599a2", "56d00bd0-c4f4-433c-a836-1a52a57e0892",
+    "2acad808-b2d4-452d-a407-91ff1ad167b2", "d847d3a5-cab0-4a98-8c32-ecb45c59ad24", "c7935180-6fb3-4201-b174-7df73adbf64a", "36dc7aef-33e6-4691-afe1-2be7274b3d33", "2360c714-4bf1-4b26-ba65-9b21316127eb"]
+/// How things can be used has these numbers, in the order of the faces from the fourth on.
+const PATTERNS: [u64; 7] = [10000, 10015, 10010, 10005, 10002, 10003, 10017]
+/// How many functions of its own each face has at most.
+const WIDTH: u64 = 10
+
+fn tables() -> u64 needs { smooth.os.Os, Reader } {
+    if get(TABLES) != 0 { return get(TABLES) }
+    let at = smooth.os.Os.local(0x40, FACES * WIDTH * 8)
+    for i in 0..FACES { for f in [(0u64, Reader.on_ask()), (1, Reader.on_add()), (2, Reader.on_drop())] { let (k, g) = f; smooth.os.put_number(at + (i * WIDTH + k) * 8, Reader.address(g, 0, 0)) } }
+    let own = [
+        (0u64, [Reader.on_options(), Reader.on_pattern(), Reader.on_property(), Reader.on_host()].to_vec()),
+        (1, [Reader.on_way(), Reader.on_id(), Reader.on_bounds(), Reader.on_none(), Reader.on_nothing(), Reader.on_root()].to_vec()),
+        (2, [Reader.on_focus(), Reader.on_focus()].to_vec()),
+        (3, [Reader.on_invoke()].to_vec()),
+        (4, [Reader.on_toggle(), Reader.on_is_on()].to_vec()),
+        (5, [Reader.on_select(), Reader.on_select(), Reader.on_unselect(), Reader.on_is_on(), Reader.on_list()].to_vec()),
+        (6, [Reader.on_unfold(), Reader.on_fold(), Reader.on_is_open()].to_vec()),
+        (7, [Reader.on_write(), Reader.on_value(), Reader.on_is_locked()].to_vec()),
+        (8, [Reader.on_amount(), Reader.on_amount(), Reader.on_is_fixed(), Reader.on_most(), Reader.on_least(), Reader.on_leap(), Reader.on_step()].to_vec()),
+        (9, [Reader.on_scroll()].to_vec()),
+    ]
+    for one in own { let (i, all) = one; for k in 0..all.len() { smooth.os.put_number(at + (i * WIDTH + 3 + k) * 8, Reader.address(all[k], 0, 0)) } }
+    // Two of them take numbers with a fraction.
+    smooth.os.put_number(at + (ROOT * WIDTH + 3) * 8, Reader.address_place(Reader.on_point(), 0, 0))
+    smooth.os.put_number(at + (8 * WIDTH + 3) * 8, Reader.address_number(Reader.on_slide(), 0, 0))
+    put(TABLES, at)
+    at
+}
+/// A new object, used once. -1 is the window itself.
+fn node(h: u64, id: i32, key: u64) -> u64 needs { smooth.os.Os, Reader } {
+    let all = tables()
+    let it = smooth.os.Os.local(0x40, (SELF_KEY + 1) * 8)
+    if it == 0 { return 0 }
+    for i in 0..FACES { smooth.os.put_number(it + i * 16, all + i * WIDTH * 8); smooth.os.put_number(it + i * 16 + 8, it) }
+    for p in [(USES, 1u64), (WINDOW, h), (SELF, packed(id)), (SELF_KEY, key)] { let (i, v) = p; smooth.os.put_number(it + i * 8, v) }
+    it
+}
+fn node_of(h: u64, t: u64) -> u64 needs { smooth.os.Os, Reader } { if t == 0 { 0 } else { node(h, int(t, ID), of(t, KEY)) } }
+fn whole(face: u64) -> u64 needs { smooth.os.Os } { smooth.os.number_at(face + 8) }
+/// One more or less who uses it. One thread at a time gets at the number.
+fn count(it: u64, by: i32) -> u32 needs { smooth.os.Os } {
+    let held = smooth.os.Os.cell(smooth.os.READER)
+    let n = int(it, USES) + by
+    smooth.os.put_number(it + USES * 8, packed(n))
+    smooth.os.Os.cell_close(smooth.os.READER, held)
+    if n == 0 { free(it) }
+    n.to_u32()
+}
+fn drop(it: u64) needs { smooth.os.Os } { if it != 0 { let _ = count(it, -1) } }
+fn is_window(it: u64) -> bool needs { smooth.os.Os } { int(it, SELF) == -1 }
+/// The thing that an object is about, or 0 when it is gone.
+fn thing(it: u64) -> u64 needs { smooth.os.Os, Reader } { if is_window(it) { 0 } else { find(of(it, WINDOW), int(it, SELF), of(it, SELF_KEY)) } }
+fn give(out: u64, it: u64, face: u64) needs { smooth.os.Os } { smooth.os.put_number(out, if it == 0 { 0 } else { it + face * 16 }) }
+
+@c_fn("smooth_read_ask")
+pub fn ask(me: u64, id: u64, out: u64, _a: u64) -> i32 {
+    provide { smooth.os.Os } {
+        if out == 0 { return -2147467261 }
+        smooth.os.put_number(out, 0)
+        let it = whole(me)
+        let want = smooth.os.bytes_at(id, 16)
+        let face = FACES
+        if want == smooth.os.guid("00000000-0000-0000-c000-000000000046") { face = SIMPLE }
+        for i in 0..FACES { if face == FACES && want == smooth.os.guid(NAMES[i]) { face = i } }
+        if face == FACES || (face == ROOT && !is_window(it)) { return NO_FACE }
+        let _ = count(it, 1)
+        give(out, it, face)
+    }
+    0
+}
+@c_fn("smooth_read_add")
+pub fn add(me: u64, _a: u64, _b: u64, _c: u64) -> i32 { provide { smooth.os.Os } { count(whole(me), 1).to_i32() } }
+@c_fn("smooth_read_drop")
+pub fn let_go(me: u64, _a: u64, _b: u64, _c: u64) -> i32 { provide { smooth.os.Os } { count(whole(me), -1).to_i32() } }
+
+/// What is done is posted, because it can open a menu, and whoever asks for it must not wait for its end.
+fn press(it: u64, how: u64, more: u64) -> i32 needs { smooth.os.Os, Reader } {
+    let t = thing(it)
+    if t == 0 { return GONE }
+    if state(t, OFF) && how != SEE { return NOT_NOW }
+    let _ = smooth.os.Os.post(of(it, WINDOW), PRESS, of(it, SELF) | how << 32 | more << 40, of(it, SELF_KEY).to_i64())
+    0
+}
+/// What was posted there.
+pub fn pressed(h: u64, w: u64, l: u64) needs { smooth.os.Os, Reader } {
+    let id = (w & 0xFFFFFFFF).to_u32().to_i32()
+    let how = w >> 32 & 255
+    let more = (w >> 40 & 255).to_i32()
+    let t = find(h, id, l)
+    if t != 0 && (how == SEE || state(t, AWAY)) { Reader.see(h, id); put(FRESH, 0); t = find(h, id, l) }
+    if t == 0 || how == SEE || state(t, AWAY) { return }
+    let middle = int(t, Y) + int(t, H) / 2
+    let x = int(t, X)
+    let wide = int(t, W)
+    if how == WRITE {
+        let typed = get(TYPED)
+        if typed == 0 { return }
+        if !state(t, HERE) { Reader.tap(h, x + wide / 2, middle, false); put(FRESH, 0); t = find(h, id, l); if t == 0 { return } }
+        put(TYPED, 0)
+        Reader.write(h, smooth.os.Os.length(words_at(of(t, VALUE))), typed)
+        free(typed)
+        return
+    }
+    // What unfolds has its sign for that at the left.
+    let at = if how == SLIDE { std.num.min(wide * more / 100 + (if wide * more % 100 != 0 { 1 } else { 0 }), wide - 1) } else if how == TAP_LEFT { std.num.min(20, wide / 2) } else { wide / 2 }
+    Reader.tap(h, x + at, middle, how == TAP_TWICE)
+}
+
+/// The system brings questions to the thread of the window: `ServerSideProvider` and `UseComThreading`.
+@c_fn("smooth_read_options")
+pub fn options(_me: u64, out: u64, _a: u64, _b: u64) -> i32 { provide { smooth.os.Os } { smooth.os.put_half(out, 0x22) }; 0 }
+
+/// Whether something like this can be used so, by the place in `PATTERNS`.
+pub fn has(role: u64, how: u64, valued: bool, pattern: u64) -> bool {
+    if pattern == 0 { role == BUTTON || role == ITEM || role == HEADER }
+    else if pattern == 1 { role == CHECK }
+    else if pattern == 2 { role == TAB || role == RADIO || (role == ITEM && how & (TWICE | ON) != 0) }
+    else if pattern == 3 { how & (OPEN | SHUT) != 0 }
+    else if pattern == 4 { role == EDIT || role == SLIDER || valued }
+    else if pattern == 5 { role == SLIDER }
+    else { role != LIST && role != TABS && role != GROUP }
+}
+@c_fn("smooth_read_pattern")
+pub fn pattern(me: u64, p: u64, out: u64, _a: u64) -> i32 {
+    provide { smooth.os.Os, Reader } {
+        let it = whole(me)
+        smooth.os.put_number(out, 0)
+        let t = thing(it)
+        if t == 0 { return if is_window(it) { 0 } else { GONE } }
+        for i in 0..PATTERNS.len {
+            if PATTERNS[i] != p & 0xFFFFFFFF || !has(of(t, ROLE), of(t, STATE), !is_blank(words_at(of(t, VALUE))), i) { continue }
+            let _ = count(it, 1)
+            give(out, it, 3 + i)
+        }
+    }
+    0
+}
+
+// Values with their kind, as Windows hands them around.
+fn give_number(v: u64, kind: u64, n: u64) needs { smooth.os.Os } { smooth.os.put_number(v, kind); smooth.os.put_number(v + 8, n) }
+fn give_truth(v: u64, is_so: bool) needs { smooth.os.Os } { give_number(v, 11, if is_so { 0xFFFF } else { 0 }) }
+
+@c_fn("smooth_read_property")
+pub fn property(me: u64, which: u64, v: u64, _a: u64) -> i32 {
+    provide { smooth.os.Os, Reader } {
+        let it = whole(me)
+        give_number(v, 0, 0)
+        // What the window has for itself, Windows knows.
+        if is_window(it) { return 0 }
+        let t = thing(it)
+        if t == 0 { return GONE }
+        let p = which & 0xFFFFFFFF
+        let role = of(t, ROLE)
+        if p == 30003 { let kinds = [50000u64, 50002, 50019, 50007, 50004, 50015, 50020, 50008, 50018, 50026, 50035, 50013]; give_number(v, 3, kinds[std.num.min(role, RADIO)]) }
+        else if p == 30005 { give_number(v, 8, Reader.text_from(words_at(of(t, NAME)))) }
+        else if p == 30011 { give_number(v, 8, Reader.text(smooth.os.wide("${int(t, ID)}"))) }
+        else if p == 30024 { give_number(v, 8, Reader.text(smooth.os.wide("BloodySmooth"))) }
+        else if p == 30010 { give_truth(v, !state(t, OFF)) }
+        else if p == 30008 { give_truth(v, state(t, HERE) && !Reader.is_typing()) }
+        else if p == 30009 { give_truth(v, state(t, HERE) || role == ITEM || role == EDIT) }
+        else if p == 30016 || p == 30017 { give_truth(v, true) }
+        else if p == 30022 { give_truth(v, state(t, AWAY)) }
+        else if p == 30019 { give_truth(v, false) }
+        else if (p == 30152 || p == 30153) && role != SLIDER && int(t, AT) > 0 { give_number(v, 3, of(t, if p == 30152 { AT } else { OF })) }
+    }
+    0
+}
+@c_fn("smooth_read_host")
+pub fn host(me: u64, out: u64, _a: u64, _b: u64) -> i32 {
+    provide { smooth.os.Os, std.Unsafe } { provide { smooth.os.Com } {
+        let it = whole(me)
+        smooth.os.put_number(out, 0)
+        if is_window(it) { smooth.os.Com.call1(get(HOST), of(it, WINDOW), out) } else { 0 }
+    } }
+}
+
+/// The parent (0), the next (1), the one before (2), and the first (3) and the last (4) inside.
+@c_fn("smooth_read_way")
+pub fn way(me: u64, to: u64, out: u64, _a: u64) -> i32 {
+    provide { smooth.os.Os, Reader } {
+        let it = whole(me)
+        let h = of(it, WINDOW)
+        smooth.os.put_number(out, 0)
+        let all = get(THINGS)
+        let i: u64 = 0
+        if is_window(it) { if !look(h) { return 0 }; all = get(THINGS) } else { let t = thing(it); if t == 0 { return GONE }; all = get(THINGS); i = (t - all) / THING + 1 }
+        let up = if i > 0 { of(all + (i - 1) * THING, UP) } else { 0 }
+        let w = to & 0xFFFFFFFF
+        if w == 0 {
+            if i > 0 { give(out, if up > 0 { node_of(h, all + (up - 1) * THING) } else { node(h, -1, 0) }, PART) }
+            return 0
+        }
+        // One more than a place in the list, and 0 is none.
+        let found: u64 = 0
+        for k in 1..get(COUNT) + 1 {
+            let above = of(all + (k - 1) * THING, UP)
+            if above == i && (w == 4 || (w == 3 && found == 0)) { found = k }
+            if i > 0 && above == up && ((w == 2 && k < i) || (w == 1 && k > i && found == 0)) { found = k }
+        }
+        if found > 0 { give(out, node_of(h, all + (found - 1) * THING), PART) }
+    }
+    0
+}
+@c_fn("smooth_read_id")
+pub fn id_of(me: u64, out: u64, _a: u64, _b: u64) -> i32 {
+    provide { smooth.os.Os, Reader } {
+        let it = whole(me)
+        smooth.os.put_number(out, 0)
+        if is_window(it) { return 0 }
+        let list = Reader.list(3, 0, 3)
+        if list == 0 { return NO_ROOM }
+        // The first says that the one of the window comes before.
+        let all: [i32; 3] = [3, int(it, SELF), int(it, SELF_KEY)]
+        for i in 0..all.len { let at = i.to_i32(); let what = all[i]; let _ = Reader.list_put(list, mut at, mut what) }
+        smooth.os.put_number(out, list)
+    }
+    0
+}
+@c_fn("smooth_read_bounds")
+pub fn bounds(me: u64, out: u64, _a: u64, _b: u64) -> i32 {
+    provide { smooth.os.Os, smooth.window.Win, Reader } {
+        let it = whole(me)
+        for i in [0u64, 1, 2, 3] { smooth.os.put_number(out + i * 8, 0) }
+        if is_window(it) { return 0 }
+        let t = thing(it)
+        if t == 0 { return GONE }
+        if state(t, AWAY) { return 0 }
+        let a = of(t, CORNER)
+        let b = of(t, END)
+        let p: [i32; 2] = [smooth.window.across(a), smooth.window.along(a)]
+        let _ = smooth.window.Win.to_screen(of(it, WINDOW), mut p)
+        let all: [i32; 4] = [p[0], p[1], smooth.window.across(b) - smooth.window.across(a), smooth.window.along(b) - smooth.window.along(a)]
+        for i in 0..all.len { smooth.os.put_number(out + i * 8, f64.to_bits(all[i].to_f64())) }
+    }
+    0
+}
+@c_fn("smooth_read_none")
+pub fn none(_me: u64, out: u64, _a: u64, _b: u64) -> i32 { provide { smooth.os.Os } { smooth.os.put_number(out, 0) }; 0 }
+@c_fn("smooth_read_nothing")
+pub fn nothing(_me: u64, _a: u64, _b: u64, _c: u64) -> i32 { 0 }
+@c_fn("smooth_read_root")
+pub fn root(me: u64, out: u64, _a: u64, _b: u64) -> i32 {
+    provide { smooth.os.Os, Reader } { let it = node(of(whole(me), WINDOW), -1, 0); give(out, it, ROOT); if it == 0 { NO_ROOM } else { 0 } }
+}
+
+@c_fn("smooth_read_point")
+pub fn at_point(me: u64, x: f64, y: f64, out: u64) -> i32 {
+    provide { smooth.os.Os, smooth.window.Win, Reader } {
+        let h = of(whole(me), WINDOW)
+        smooth.os.put_number(out, 0)
+        let p: [i32; 2] = [x.to_i32(), y.to_i32()]
+        let _ = Reader.to_window(h, mut p)
+        if !look(h) { return 0 }
+        // What lies on top comes first in the list, but what holds others comes before those.
+        let hit: u64 = 0
+        let all = get(THINGS)
+        for i in 0..get(COUNT) {
+            let t = all + i * THING
+            let a = of(t, CORNER)
+            let b = of(t, END)
+            if state(t, AWAY) || p[0] < smooth.window.across(a) || p[1] < smooth.window.along(a) || p[0] >= smooth.window.across(b) || p[1] >= smooth.window.along(b) { continue }
+            hit = t
+            let role = of(t, ROLE)
+            if role != LIST && role != TABS && role != GROUP { break }
+        }
+        give(out, node_of(h, hit), PART)
+    }
+    0
+}
+@c_fn("smooth_read_focus")
+pub fn focus(me: u64, out: u64, _a: u64, _b: u64) -> i32 {
+    provide { smooth.os.Os, Reader } {
+        let h = of(whole(me), WINDOW)
+        smooth.os.put_number(out, 0)
+        if look(h) && !Reader.is_typing() { give(out, node_of(h, here()), PART) }
+    }
+    0
+}
+
+@c_fn("smooth_read_invoke")
+pub fn invoke(me: u64, _a: u64, _b: u64, _c: u64) -> i32 { provide { smooth.os.Os, Reader } { let it = whole(me); let t = thing(it); press(it, if t != 0 && state(t, TWICE) { TAP_TWICE } else { TAP }, 0) } }
+@c_fn("smooth_read_toggle")
+pub fn toggle(me: u64, _a: u64, _b: u64, _c: u64) -> i32 { provide { smooth.os.Os, Reader } { press(whole(me), TAP, 0) } }
+fn tell_if(me: u64, out: u64, what: u64) -> i32 needs { smooth.os.Os, Reader } { let t = thing(whole(me)); smooth.os.put_half(out, if t != 0 && state(t, what) { 1 } else { 0 }); 0 }
+@c_fn("smooth_read_is_on")
+pub fn is_on(me: u64, out: u64, _a: u64, _b: u64) -> i32 { provide { smooth.os.Os, Reader } { tell_if(me, out, ON) } }
+/// A click on what is chosen already could turn it off again.
+@c_fn("smooth_read_select")
+pub fn select(me: u64, _a: u64, _b: u64, _c: u64) -> i32 { provide { smooth.os.Os, Reader } { let it = whole(me); let t = thing(it); if t != 0 && state(t, ON) { 0 } else { press(it, TAP, 0) } } }
+@c_fn("smooth_read_unselect")
+pub fn unselect(_me: u64, _a: u64, _b: u64, _c: u64) -> i32 { NO_SUCH }
+@c_fn("smooth_read_list")
+pub fn list_of(me: u64, out: u64, _a: u64, _b: u64) -> i32 {
+    provide { smooth.os.Os, Reader } {
+        let it = whole(me)
+        smooth.os.put_number(out, 0)
+        let t = thing(it)
+        if t != 0 && of(t, UP) > 0 { give(out, node_of(of(it, WINDOW), get(THINGS) + (of(t, UP) - 1) * THING), SIMPLE) }
+    }
+    0
+}
+fn fold(me: u64, from: u64) -> i32 needs { smooth.os.Os, Reader } { let it = whole(me); let t = thing(it); if t != 0 && !state(t, from) { 0 } else { press(it, TAP_LEFT, 0) } }
+@c_fn("smooth_read_unfold")
+pub fn unfold(me: u64, _a: u64, _b: u64, _c: u64) -> i32 { provide { smooth.os.Os, Reader } { fold(me, SHUT) } }
+@c_fn("smooth_read_fold")
+pub fn fold_up(me: u64, _a: u64, _b: u64, _c: u64) -> i32 { provide { smooth.os.Os, Reader } { fold(me, OPEN) } }
+@c_fn("smooth_read_is_open")
+pub fn is_open(me: u64, out: u64, _a: u64, _b: u64) -> i32 { provide { smooth.os.Os, Reader } { tell_if(me, out, OPEN) } }
+
+@c_fn("smooth_read_value")
+pub fn value(me: u64, out: u64, _a: u64, _b: u64) -> i32 { provide { smooth.os.Os, Reader } { let t = thing(whole(me)); smooth.os.put_number(out, if t == 0 { Reader.text([0]) } else { Reader.text_from(words_at(of(t, VALUE))) }); 0 } }
+@c_fn("smooth_read_is_locked")
+pub fn is_locked(me: u64, out: u64, _a: u64, _b: u64) -> i32 { provide { smooth.os.Os, Reader } { let t = thing(whole(me)); smooth.os.put_half(out, if t == 0 || of(t, ROLE) != EDIT { 1 } else { 0 }); 0 } }
+@c_fn("smooth_read_write")
+pub fn write(me: u64, text: u64, _a: u64, _b: u64) -> i32 {
+    provide { smooth.os.Os, Reader } {
+        let it = whole(me)
+        let t = thing(it)
+        if t == 0 { return GONE }
+        if of(t, ROLE) != EDIT || text == 0 || smooth.os.Os.length(text) > 500 { return NO_SUCH }
+        free(get(TYPED))
+        put(TYPED, copy_of(text))
+        press(it, WRITE, 0)
+    }
+}
+@c_fn("smooth_read_slide")
+pub fn slide(me: u64, to: f64) -> i32 { provide { smooth.os.Os, Reader } { if to >= 0.0 && to <= 100.0 { press(whole(me), SLIDE, (to + 0.5).to_u64()) } else { WRONG } } }
+fn give_amount(out: u64, n: f64) -> i32 needs { smooth.os.Os } { smooth.os.put_number(out, f64.to_bits(n)); 0 }
+@c_fn("smooth_read_amount")
+pub fn amount(me: u64, out: u64, _a: u64, _b: u64) -> i32 { provide { smooth.os.Os, Reader } { let t = thing(whole(me)); give_amount(out, if t == 0 { 0.0 } else { int(t, AT).to_f64() }) } }
+@c_fn("smooth_read_is_fixed")
+pub fn is_fixed(me: u64, out: u64, _a: u64, _b: u64) -> i32 { provide { smooth.os.Os, Reader } { let t = thing(whole(me)); smooth.os.put_half(out, if t == 0 || state(t, OFF) { 1 } else { 0 }); 0 } }
+@c_fn("smooth_read_most")
+pub fn most(_me: u64, out: u64, _a: u64, _b: u64) -> i32 { provide { smooth.os.Os } { give_amount(out, 100.0) } }
+@c_fn("smooth_read_least")
+pub fn least(_me: u64, out: u64, _a: u64, _b: u64) -> i32 { provide { smooth.os.Os } { give_amount(out, 0.0) } }
+@c_fn("smooth_read_leap")
+pub fn leap(_me: u64, out: u64, _a: u64, _b: u64) -> i32 { provide { smooth.os.Os } { give_amount(out, 10.0) } }
+@c_fn("smooth_read_step")
+pub fn step(_me: u64, out: u64, _a: u64, _b: u64) -> i32 { provide { smooth.os.Os } { give_amount(out, 1.0) } }
+@c_fn("smooth_read_scroll")
+pub fn scroll(me: u64, _a: u64, _b: u64, _c: u64) -> i32 { provide { smooth.os.Os, Reader } { press(whole(me), SEE, 0) } }
+
+// ---- The text field of Windows ----
+
+/// It speaks for itself, only its name has to come from us. It is said when somebody asks for the first time.
+@export("sb_edit_name")
+pub fn field_name(s: [u8]) needs { smooth.os.Os } {
+    let u = smooth.os.wide(smooth.language.said_in(s))
+    free(get(FIELD))
+    let at = smooth.os.Os.local(0x40, u.len() * 2)
+    if at != 0 { smooth.os.Os.copy_to(at, u, u.len() * 2) }
+    put(FIELD, at)
+}
+pub fn field(h: u64) needs { smooth.os.Os, smooth.os.Com } {
+    let name = get(FIELD)
+    if name == 0 { return }
+    put(FIELD, 0)
+    let names: u64 = 0
+    if smooth.os.Os.com_make(smooth.os.guid("b5f8350b-0548-48b1-a6ee-88bd00b4a5e7"), 0, 1, smooth.os.guid("6e26e776-04f0-495d-80e4-3330352e3169"), mut names) >= 0 {
+        // `SetHwndPropStr` for the inside of the window, as a whole. What kind of text it is goes by its address.
+        let what = smooth.os.guid("608d3df8-8128-4aa7-a428-f55e49267291")
+        let _ = smooth.os.com6(names, 7, h, 0xFFFFFFFC, 0, smooth.os.at(mut what), name, 0)
+        smooth.os.keep(what)
+        smooth.os.release(names)
+    }
+    free(name)
+}
+
+// ---- Answers and news ----
+
+/// Windows asks for the window itself.
+pub fn asked(h: u64, w: u64, l: u64) -> i64 needs { smooth.os.Os, Reader, Answer } {
+    if !load() { return 0 }
+    put(ASKED, 1)
+    let it = node(h, -1, 0)
+    if it == 0 { return 0 }
+    let r = Answer.answer(get(ANSWER), h, w, l, it)
+    drop(it)
+    r
+}
+pub fn gone(h: u64) needs { smooth.os.Os, Answer } { if get(LOADED) > 1 && get(ASKED) != 0 { let _ = Answer.answer(get(ANSWER), h, 0, 0, 0) } }
+
+/// An event is done with. When it `counts`, there may be news for a screen reader in a moment.
+pub fn after(counts: bool) needs { smooth.os.Os, Reader } {
+    put(FRESH, 0)
+    if !counts { return }
+    // Screen readers tell Windows that they are there, so what is announced before they ask is not missed.
+    let runs: i32 = 0
+    if get(ASKED) == 0 && Reader.about_system(0x46, 0, mut runs, 0) != 0 && runs != 0 && load() { put(ASKED, 1) }
+    if get(ASKED) != 0 && get(AWAITED) == 0 { put(AWAITED, 1); Reader.read_soon() }
+}
+
+const WAS_SIZE: u64 = 5 * 8
+fn mark(t: u64) -> [u64; 5] needs { smooth.os.Os } { [of(t, ID), of(t, KEY), of(t, ROLE), of(t, STATE) & ON, of(t, AT)] }
+
+/// Compares with the last time, and tells screen readers what changed.
+pub fn tell(h: u64) needs { smooth.os.Os, smooth.os.Com, Reader } {
+    put(AWAITED, 0)
+    if get(LOADED) <= 1 || smooth.os.Com.call0(get(LISTENING), 0) == 0 { put(WAS_COUNT, 0); put(FOCUS, 0); return }
+    if !look(h) { return }
+    let was = get(WAS)
+    let n = get(COUNT)
+    let other = get(WAS_OF) != h || get(WAS_COUNT) != n
+    for i in 0..n { if !other { let m = mark(get(THINGS) + i * THING); other = of(was + i * WAS_SIZE, 0) != m[0] || of(was + i * WAS_SIZE, 1) != m[1] } }
+    if other {
+        let it = node(h, -1, 0)
+        let ids = Vec.new<u8>()
+        ids.push_u32_le(3)
+        ids.push_u32_le(0xFFFFFFFF)
+        if it != 0 { let _ = smooth.os.Com.call3(get(STRUCTURE), it, 2, smooth.os.at(mut ids), 2); drop(it) }
+        smooth.os.keep(ids)
+    } else {
+        for i in 0..n {
+            if i >= get(COUNT) { break }
+            let t = get(THINGS) + i * THING
+            let m = mark(t)
+            let on = of(was + i * WAS_SIZE, 3)
+            let at = of(was + i * WAS_SIZE, 4)
+            let checked = m[2] == CHECK && on != m[3]
+            if !checked && !(m[2] == SLIDER && at != m[4]) { continue }
+            let a = Vec.filled<u8>(24, 0u8)
+            let b = Vec.filled<u8>(24, 0u8)
+            for p in [(smooth.os.at(mut a), on, at), (smooth.os.at(mut b), m[3], m[4])] {
+                let (to, o, v) = p
+                if checked { give_number(to, 3, o) } else { give_number(to, 5, f64.to_bits(v.to_u32().to_i32().to_f64())) }
+            }
+            let it = node_of(h, t)
+            if it != 0 { let _ = smooth.os.Com.call3(get(PROPERTY), it, if checked { 30086 } else { 30047 }, smooth.os.at(mut a), smooth.os.at(mut b)); drop(it) }
+            smooth.os.keep(a)
+            smooth.os.keep(b)
+        }
+    }
+    // Asking for an object can bring the next question, and with it a new list. So what is needed is taken before.
+    n = get(COUNT)
+    let made = smooth.os.Os.local(0, (n + 1) * WAS_SIZE)
+    if made == 0 { return }
+    free(was)
+    put(WAS, made)
+    put(WAS_COUNT, n)
+    put(WAS_OF, h)
+    let news: u64 = 0
+    let from: u64 = 0
+    for i in 0..n {
+        let t = get(THINGS) + i * THING
+        let m = mark(t)
+        for k in 0..m.len { smooth.os.put_number(made + i * WAS_SIZE + k * 8, m[k]) }
+        if news == 0 && state(t, LIVE) && !is_blank(words_at(of(t, NAME))) { news = copy_of(words_at(of(t, NAME))); from = node_of(h, t) }
+    }
+    let now = here()
+    // A bar in the front is not needed: Alt+Tab has the keys without that.
+    let ours = !Reader.is_typing() && (Reader.is_bar() || smooth.os.Os.front() == h)
+    if now == 0 || !ours { put(FOCUS, 0) } else if of(now, ID) + 1 != get(FOCUS) || of(now, KEY) != get(FOCUS_KEY) {
+        put(FOCUS, of(now, ID) + 1)
+        put(FOCUS_KEY, of(now, KEY))
+        let it = node_of(h, now)
+        if it != 0 { let _ = smooth.os.Com.call1(get(EVENT), it, 20005); drop(it) }
+    }
+    let said = get(SAID)
+    if from != 0 && get(NOTICE) != 0 && (said == 0 || smooth.os.text_at(said) != smooth.os.text_at(news)) {
+        let what = Reader.text_from(news)
+        let kind = Reader.text(smooth.os.wide("BloodySmooth"))
+        // Something else, and only the most recent one counts.
+        let _ = smooth.os.Com.call4(get(NOTICE), from, 4, 3, what, kind)
+        Reader.text_free(what)
+        Reader.text_free(kind)
+    }
+    drop(from)
+    free(said)
+    put(SAID, news)
+}

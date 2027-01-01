@@ -137,16 +137,15 @@ pub fn desk(on: u32) needs { smooth.os.Os, Mouse } {
 /// Where was clicked, two numbers of four bytes in one, and the window there.
 pub fn place_clicked() -> u64 needs { smooth.os.Os } { get(PLACE) }
 pub fn window_clicked() -> u64 needs { smooth.os.Os } { get(UNDER) }
-/// The same for `native/layer.c`.
+/// The same for `layer.blood`.
 @export("desk_at")
 pub fn at() -> u64 needs { smooth.os.Os } { get(PLACE) }
 @export("desk_under")
 pub fn under() -> u64 needs { smooth.os.Os } { get(UNDER) }
 
-/// For `native/keys.c`: whether Ctrl+V means the desktop now, and there are files to paste. Anything else is left to
+/// Whether Ctrl+V means the desktop now, and there are files to paste. Anything else is left to
 /// Explorer, and so is a name that is being typed.
-@export("desk_takes_paste")
-pub fn takes_paste() -> bool needs { smooth.os.Os, Mouse } {
+pub fn pastes() -> bool needs { smooth.os.Os, Mouse } {
     let h = smooth.os.Os.front()
     if h == 0 || smooth.os.Os.clip_has(15) == 0 { return false }
     let test_window = test_name()

@@ -1,0 +1,54 @@
+/// Memory that belongs to the whole program. Blood has no variables that outlive a call, so one address has to be kept
+/// somewhere else: Windows keeps it, as the number for the standard input, which a program without a console has no use for.
+/// What is there are places of two numbers each, a lock of Windows and what is kept.
+namespace smooth.cells
+
+pub extern service Cells {
+    fn kept(which: u32) -> u64 = "GetStdHandle";
+    fn keep(which: u32, v: u64) -> i32 = "SetStdHandle";
+    fn heap() -> u64 = "GetProcessHeap";
+    fn heap_lock(h: u64) -> i32 = "HeapLock";
+    fn heap_unlock(h: u64) -> i32 = "HeapUnlock";
+    fn room(how: u32, n: u64) -> u64 = "LocalAlloc";
+    fn enter(at: u64) = "AcquireSRWLockExclusive";
+    fn leave(at: u64) = "ReleaseSRWLockExclusive";
+    fn read(@ptr mut to: [u64], from: u64, n: u64) -> u64 = "memmove";
+    fn write(to: u64, @ptr from: [u64], n: u64) -> u64 = "memmove";
+}
+
+const INPUT: u32 = 0xFFFFFFF6
+const PLACES: u64 = 64
+
+/// Makes the places. `main` does this before all else: a program that one of ours has started may find the number of that one.
+pub fn begin() needs { Cells } { let _ = Cells.keep(INPUT, Cells.room(0x40, PLACES * 16)) }
+
+/// A real handle is a small number, and memory always lies above 4 GB.
+fn ours(v: u64) -> bool { v > 0xFFFFFFFF && v < 0x800000000000 }
+fn places() -> u64 needs { Cells } {
+    let at = Cells.kept(INPUT)
+    if ours(at) { return at }
+    // Only tests come here, which have a `main` of their own.
+    let heap = Cells.heap()
+    let _ = Cells.heap_lock(heap)
+    at = Cells.kept(INPUT)
+    if !ours(at) { begin(); at = Cells.kept(INPUT) }
+    let _ = Cells.heap_unlock(heap)
+    at
+}
+
+/// Waits until nobody else is at a place, and tells what is kept there.
+@export("sb_cell_open")
+pub fn open(place: u32) -> u64 needs { Cells } {
+    let at = places() + (place.to_u64() & (PLACES - 1)) * 16
+    Cells.enter(at)
+    let v: [u64; 1] = [0]
+    let _ = Cells.read(mut v, at + 8, 8)
+    v[0]
+}
+@export("sb_cell_close")
+pub fn close(place: u32, kept: u64) needs { Cells } {
+    let at = places() + (place.to_u64() & (PLACES - 1)) * 16
+    let v: [u64; 1] = [kept]
+    let _ = Cells.write(at + 8, v, 8)
+    Cells.leave(at)
+}

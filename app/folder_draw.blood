@@ -2,7 +2,7 @@
 /// Measures and colours follow Windows' own folder window.
 namespace smooth.folder
 
-/// The tabs are in the title bar, which is as high as HEAD in `native/layer.c`; CAPTION is how wide its buttons are.
+/// The tabs are in the title bar, which is as high as HEAD in `layer.blood`; CAPTION is how wide its buttons are.
 const HEAD: i32 = 40
 const CAPTION: i32 = 46
 const TABS: i32 = 8

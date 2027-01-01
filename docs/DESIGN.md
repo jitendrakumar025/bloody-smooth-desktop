@@ -3,22 +3,21 @@
 One program does everything. Without options it is the bar with its panels. `--files FOLDER` is a folder window and `--tasks` the task
 manager, each in a process of its own, so that one that fails takes nothing with it.
 
-## Two halves
+## The code
 
-- **`app/*.blood`** decides: what is open, what is drawn where, what a click does. This is where new behaviour belongs, with tests beside it in
-  `*_tests.blood`.
-- **`app/native/*.c`** draws, listens to the keyboard, and tells screen readers what is on the screen. Each file covers one subject and says so
-  in its first lines. It used to do much more: the program is being moved to Blood step by step.
+The program is written in Blood: `app/*.blood`, with tests beside the code in `*_tests.blood`. Each file covers one subject and says so in
+its first lines. There is no C in it. Blood has no variables that outlive a call, so `cells.blood` keeps the address of such memory in a
+number that Windows holds for each program, the one for the standard input, which a program without a console has no use for.
 
-`app/main.blood` lists what the windows and panels may ask for, as services that a function has to name with `needs`. Behind most of them
-stands a function with `@export` in another `.blood` file, behind the others one in C.
+`app/main.blood` lists what the windows and panels may ask for, as services that a function has to name with `needs`. Behind each of them
+stands a function with `@export` in another `.blood` file.
 
 ## Windows, called from Blood
 
 `os.blood` lists the functions of Windows that several files use, with what goes with them: texts for Windows, the registry, threads, and
 objects of COM. A file that needs more of them lists its own. New ones have to stand in `package.blood`, too.
 
-- **What is kept between two calls** lies in one of the places of `native/cells.c`, reached with `smooth.os.with`. Only one thread is at a
+- **What is kept between two calls** lies in one of the places of `cells.blood`, reached with `smooth.os.with`. Only one thread is at a
   place at a time, so what is done there has to be short. The value is written down as bytes and read again each time, as its `impl` of
   `smooth.os.Kept` says, so what grows large gets a place of its own. The `std.hot` boxes of Blood 0.0.25 would do without that, but the
   first one sets 4 MB aside in each program.
@@ -51,11 +50,22 @@ An archive or a page from the internet may hold anything, so what comes from the
 
 ## Drawing
 
-`native/layer.c` is the whole drawing layer: windows painted in software, shown by the compositor of Windows, with `glass.c` for the blurred
-background. It was written for this program because it starts faster and needs less memory than a general toolkit.
+Windows are painted in software and shown by the compositor of Windows. This was written for this program because it starts faster and needs
+less memory than a general toolkit.
 
-`native/glide.c` keeps the picture that a bar shows. Blood always paints the whole bar as it will be in the end, and tells which shape is which.
-The steps from the old picture to the new one are made there, and size, place and picture reach Windows together.
+- `layer.blood` has the windows: events, the title bar of the folder window, the text field, menus and timers. Windows runs loops of its own
+  while a window is moved, and calls the function of the window from there. So the loop for messages has a fiber of its own, and an event can
+  be handed to the rest of the program from anywhere.
+- `bars.blood` has the places of the bars on the screens, hiding them, and the space that is kept for them.
+- `ink.blood` paints shapes, text, icons and pictures, in strips of 96 rows. The loops over pixels are functions of their own that are called
+  by the address of the pixels. Blood makes a list of that memory, and the loops are as fast as they were in C.
+- `glass.blood` is the blurred background of the bar.
+- `glide.blood` keeps the picture that a bar shows. The whole bar is always painted as it will be in the end, with word of which shape is
+  which. The steps from the old picture to the new one are made there, and size, place and picture reach Windows together.
+- `keys.blood` listens to the keyboard, and `reader.blood` tells screen readers what is on the screen.
+
+All these run on the thread of the windows, and may be called again in the middle of a call. So they keep single numbers in memory from
+`smooth.os.numbers`, each of which is read or written at once.
 
 ## Rules
 

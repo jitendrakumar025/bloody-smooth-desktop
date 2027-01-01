@@ -1,0 +1,85 @@
+namespace smooth.layer
+
+/// What a box of so many pixels looks like after something was painted in it, one letter for each pixel.
+fn seen(px: [u32], w: u64) -> str { let out = ""; for i in 0..px.len { if i > 0 && i % w == 0 { out.push("/") }; let a = px[i] >> 24; out.push(if a == 0 { "." } else if a == 255 { "#" } else { "+" }) }; out }
+
+test "a pixel under a colour" {
+    assert blend(0xFF000000, 0xFFFFFFFF, 255) == 0xFFFFFFFF
+    assert blend(0xFF102030, 0x00FFFFFF, 255) == 0xFF102030
+    assert blend(0xFF102030, 0xFFFFFFFF, 0) == 0xFF102030
+    // Half of white over nothing stays multiplied by its alpha.
+    assert blend(0, 0x80FFFFFF, 255) == 0x80808080
+    assert blend(0, 0xFFFF0000, 51) == 0x33330000
+}
+
+test "round corners" {
+    // The very corner is outside, and far inside all is covered.
+    assert corner(0, 0, 8) == 0
+    assert corner(7, 7, 8) == 255
+    assert corner(0, 7, 8) > 200
+    assert corner(1, 2, 8) == corner(2, 1, 8)
+}
+
+test "the light theme" {
+    assert tone(0xFF202020, false) == 0xFF202020
+    // White text becomes dark, dark paper light, and a colour stays.
+    assert tone(0xFFFFFFFF, true) == 0xFF161616
+    assert tone(0xFF202020, true) == 0xFFEBEBEB
+    assert tone(0xFF4CC2FF, true) == 0xFF4CC2FF
+    assert tone(0xFF000000, true) == 0xFF000000
+    assert tone(0xFF191919, true) == 0xFFFFFFFF
+    // A veil of white becomes a thinner one of black.
+    assert tone(0x40FFFFFF, true) == 0x28000000
+}
+
+test "only what is in the strip and has to be painted is touched" {
+    let px: [u32; 32] = [0; 32]
+    // The strip is 8 wide and has the rows 10 to 13. The box reaches over it on all sides but one.
+    fill_in(mut px, 8, 10, 4, 1, 7, [3, 11, 20, 90], 0, 0xFF112233)
+    assert seen(px, 8) == "......../...####./...####./...####."
+    let all: [u32; 32] = [0; 32]
+    fill_in(mut all, 8, 0, 4, 0, 8, [1, 0, 7, 4], 2, 0xFF112233)
+    assert seen(all, 8) == ".++##++./.+####+./.+####+./.++##++."
+}
+
+test "a line around a shape" {
+    let px: [u32; 40] = [0; 40]
+    rim_in(mut px, 8, 0, 5, 0, 8, [1, 0, 7, 5], 0, 0xFF112233)
+    assert seen(px, 8) == ".######./.#....#./.#....#./.#....#./.######."
+}
+
+test "a picture is made smaller to fit" {
+    let px: [u32; 16] = [0; 16]
+    let from: [u32; 16] = [0xFF000001, 0xFF000002, 0xFF000003, 0xFF000004, 0xFF000005, 0xFF000006, 0xFF000007, 0xFF000008, 0xFF000009, 0xFF00000A, 0xFF00000B, 0xFF00000C, 0xFF00000D, 0xFF00000E, 0xFF00000F, 0xFF000010]
+    picture_in(mut px, 4, 0, 4, 0, 4, [1, 1, 2, 2], from, 4, 4, 0)
+    assert seen(px, 4) == "..../.##./.##./...."
+    assert px[5] == 0xFF000001 && px[6] == 0xFF000003 && px[9] == 0xFF000009 && px[10] == 0xFF00000B
+}
+
+test "a long title runs round and fades" {
+    let px: [u32; 8] = [0; 8]
+    let line: [u8; 10] = [255; 10]
+    // At its place only the right end fades.
+    roll_in(mut px, 8, 0, 1, 0, 8, 0, 0, 8, line, 10, 1, 0, 14, -2, 0xFFFFFFFF)
+    assert seen(px, 8) == "######++"
+    let next: [u32; 8] = [0; 8]
+    roll_in(mut next, 8, 0, 1, 0, 8, 0, 0, 8, line, 10, 1, 8, 14, 2, 0xFFFFFFFF)
+    // Two letters are left, then the gap of four, and then it begins again.
+    assert seen(next, 8) == "++....++"
+}
+
+test "sizes" {
+    assert scaled(10, 144, 96) == 15
+    assert scaled(1, 144, 96) == 2
+    assert scaled(-1, 144, 96) == -2
+    assert sized(96, 1032, 100) == 96
+    assert sized(96, 1032, 150) == 144
+    // The panels need their height, so a size that leaves too little is cut.
+    assert sized(144, 1000, 150) == 171
+    assert sized(144, 700, 150) == 144
+    assert sized(96, 1032, 90) == 86
+    assert logo_size(100) == 64
+    assert logo_size(5) == 16
+    assert numbers_in("1200 800 1") == [1200, 800, 1]
+    assert numbers_in("0  x 5") == [0, 5]
+}

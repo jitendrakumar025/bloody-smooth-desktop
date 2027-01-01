@@ -1,0 +1,32 @@
+namespace smooth.keys
+
+const ALL: u32 = 255
+fn with_win(c: u8) -> u64 { meaning(c.to_u32(), ALL, true, false, false, false) }
+
+test "the Windows key with a letter or a digit" {
+    assert with_win('A') == QUICK && with_win('N') == HOME && with_win('B') == TRAY && with_win('S') == SEARCH && with_win('E') == FILES
+    assert with_win('1') == 101 && with_win('9') == 109 && with_win('0') == 0
+    assert meaning('3', ALL, true, false, true, false) == 123
+    // All others are for Windows, and so are ours together with one more key.
+    assert with_win('D') == 0 && with_win('V') == 0
+    assert meaning('A', ALL, true, false, true, false) == 0
+    assert meaning('A', ALL, true, false, false, true) == 0
+    assert meaning('1', ALL, true, true, false, false) == 0
+    assert meaning('E', ALL, true, false, true, false) == 0
+}
+test "without the Windows key letters are letters" {
+    for i in 0u32..26 { assert meaning('A' + i, ALL, false, false, false, false) == 0 }
+    assert meaning(ESCAPE, ALL, false, true, false, false) == START
+    assert meaning(ESCAPE, ALL, false, true, true, false) == 0
+    assert meaning('V', ALL, false, true, false, false) == PASTE
+    assert meaning('V', ALL, true, true, false, false) == SOUND
+}
+test "only what is switched on is taken" {
+    assert meaning(0xAD, VOLUME, false, false, false, false) == MUTE && meaning(0xAF, VOLUME, false, false, false, false) == LOUDER
+    assert meaning(0xAE, ALL & ~VOLUME, false, false, false, false) == 0
+    assert meaning('E', ALL & ~WIN_E, true, false, false, false) == 0
+    assert meaning('E', WIN_E, true, false, false, false) == FILES
+    assert meaning('A', ALL & ~WIN_ALL, true, false, false, false) == 0
+    assert meaning('V', ALL & ~DESK_V, false, true, false, false) == 0
+    assert meaning(0xAE, VOLUME, true, false, false, true) == 16
+}

@@ -7,7 +7,7 @@ extern service Peek {
     fn proc() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> i64>;
     @c_symbol("smooth_label")
     fn label_proc() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> i64>;
-    /// Tells the keyboard hook in `native/hook.c` that a window is dragged (1) or no longer (0), or only asks with -1.
+    /// Tells the keyboard hook in `keys.blood` that a window is dragged (1) or no longer (0), or only asks with -1.
     /// 2 comes back once Escape was pressed.
     fn dragging(to: i32) -> i32 = "preview_dragging";
 }

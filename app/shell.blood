@@ -38,11 +38,11 @@ pub fn files(pc: u32) needs { smooth.os.Os } {
     window_on(if pc != 0 { "" } else if home.is_empty() { "C:\\" } else { home })
 }
 
-/// On keys that this program presses, so that its own watching leaves them alone: `native/keys.c`.
+/// On keys that this program presses, so that its own watching leaves them alone: `keys.blood`.
 pub const OURS: u64 = 0xB100D
 const WINDOWS_KEY: u32 = 0x5B
-/// Presses these keys and lets them go, a negative one is let go.
-pub fn press(keys: Vec<i32>) needs { Keyboard } {
+/// What `SendInput` takes for these keys, 40 bytes for each. A negative one is let go.
+pub fn pressed(keys: Vec<i32>) -> Vec<u8> {
     let b = Vec.filled<u8>(keys.len() * 40, 0u8)
     for i in 0..keys.len() {
         b.put_u32_le(i * 40, 1)
@@ -50,8 +50,9 @@ pub fn press(keys: Vec<i32>) needs { Keyboard } {
         b.put_u32_le(i * 40 + 12, if keys[i] < 0 { 2 } else { 0 })
         b.put_u64_le(i * 40 + 24, OURS)
     }
-    let _ = Keyboard.send(keys.len().to_u32(), b, 40)
+    b
 }
+pub fn press(keys: Vec<i32>) needs { Keyboard } { let n = keys.len(); let _ = Keyboard.send(n.to_u32(), pressed(keys), 40) }
 /// Presses the Windows key, together with a letter if there is one.
 @export("sb_win_key")
 pub fn win_key(letter: u32) needs { Keyboard } {

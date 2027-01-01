@@ -40,10 +40,9 @@ fn put(i: u64, v: u64) -> u64 needs { smooth.os.Os } { smooth.os.put_note(smooth
 fn held(key: u32) -> bool needs { smooth.window.Win } { smooth.window.is_held(key.to_i32()) }
 fn tell(what: u64) needs { smooth.os.Os } { let _ = smooth.os.Os.post(smooth.os.Os.window(), HOT, what, 0) }
 
-/// Looks at one key for the hook in `native/hook.c`. Returns whether nobody else shall see it. Keys other than Alt+Tab and
+/// Looks at one key for the hook in `keys.blood`. Returns whether nobody else shall see it. Keys other than Alt+Tab and
 /// Ctrl+Shift+Escape are only taken while the switcher is on the screen, and nothing about them is stored. `ours` says which
 /// shortcuts are: 2 is Alt+Tab, 4 Ctrl+Shift+Escape.
-@export("turn_key")
 pub fn key(c: u32, scan: u32, down: bool, ours: i32) -> bool needs { smooth.os.Os, smooth.window.Win, smooth.window.Bar, smooth.shell.Keyboard } {
     if c == NOTHING { return false }
     let turning = get(TURNING)
@@ -82,7 +81,7 @@ pub fn key(c: u32, scan: u32, down: bool, ours: i32) -> bool needs { smooth.os.O
 @export("sb_turn_end")
 pub fn end() needs { smooth.os.Os } { let _ = put(TURNING, 0) }
 
-/// For `native/layer.c`: the letter that a key stands for, without the Alt that is held.
+/// For `layer.blood`: the letter that a key stands for, without the Alt that is held.
 @export("turn_letter")
 pub fn letter(key: u64, scan: i64) -> u32 needs { smooth.window.Win, Turn } {
     let all = Vec.filled<u8>(256, 0u8)

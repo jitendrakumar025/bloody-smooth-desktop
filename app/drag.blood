@@ -241,7 +241,7 @@ pub fn on_drop(_me: u64, data: u64, keys: u64, p: u64, e: u64, _a: u64, _b: u64)
     0
 }
 
-/// For `native/layer.c`: a window takes files, and no longer does.
+/// For `layer.blood`: a window takes files, and no longer does.
 @export("drop_open")
 pub fn open(h: u64) needs { smooth.os.Os, Drag } {
     let it = get(TARGET)
@@ -309,7 +309,7 @@ pub fn drag_files(files: [u8]) needs { smooth.os.Os } {
     paths({ mut x => { x.due = s.clone() } })
     let _ = put(DUE, 1)
 }
-/// For `native/layer.c`, after each message.
+/// For `layer.blood`, after each message.
 @export("drop_run")
 pub fn run() {
     provide { smooth.os.Os, smooth.window.Bar, Drag, std.Unsafe } { provide { smooth.os.Com } {

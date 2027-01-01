@@ -1,0 +1,1150 @@
+/// The windows of this program: one bar on each screen, or one ordinary window. What is in them is painted by `ink.blood`,
+/// where bars go is in `bars.blood`.
+///
+/// Windows runs loops of its own while a window is moved or resized, and calls the function of the window from there. The
+/// loop for messages therefore has a fiber of its own: the function can hand an event to the rest of the program from
+/// anywhere, and goes on where it was when that asks for the next one.
+///
+/// All sizes that others give or get are in points; one point is one pixel at 100% scale.
+namespace smooth.layer
+
+pub extern service Own {
+    fn fiber_me(p: u64) -> u64 = "ConvertThreadToFiber";
+    fn fiber(stack: u64, f: std.ffi.CFn<fn(u64) -> u32>, p: u64) -> u64 = "CreateFiber";
+    fn fiber_go(f: u64) = "SwitchToFiber";
+    fn dpi_aware(how: u64) -> i32 = "SetProcessDpiAwarenessContext";
+    fn dpi_of(h: u64) -> u32 = "GetDpiForWindow";
+    fn dpi_usual() -> u32 = "GetDpiForSystem";
+    fn send(h: u64, m: u32, w: u64, l: u64) -> i64 = "SendMessageW";
+    fn painted(h: u64, part: u64) -> i32 = "ValidateRect";
+    fn waits(what: u32) -> u32 = "GetQueueStatus";
+    fn wait(n: u32, @ptr all: [u8], ms: u32, what: u32, how: u32) -> u32 = "MsgWaitForMultipleObjectsEx";
+    fn key(which: i32) -> i32 = "GetKeyState";
+    fn focus(h: u64) -> u64 = "SetFocus";
+    fn focus_now() -> u64 = "GetFocus";
+    fn title(h: u64, @ptr s: [u16]) -> i32 = "SetWindowTextW";
+    fn message(@ptr name: [u16]) -> u32 = "RegisterWindowMessageW";
+    fn mark(h: u64, @ptr name: [u16], v: u64) -> i32 = "SetPropW";
+    fn ole(zero: u64) -> i32 = "OleInitialize";
+    fn framed(@ptr mut r: [i32], style: u32, menu: i32, more: u32, dpi: u32) -> i32 = "AdjustWindowRectExForDpi";
+    fn setting(what: u32, n: u32, @ptr mut out: [i32], how: u32) -> i32 = "SystemParametersInfoW";
+    fn by_number(library: u64, n: u64) -> u64 = "GetProcAddress";
+    fn clip_news(h: u64) -> i32 = "AddClipboardFormatListener";
+    fn clip_by() -> u64 = "GetOpenClipboardWindow";
+    fn shell_news(h: u64) -> i32 = "RegisterShellHookWindow";
+    fn folder_again(h: u64) -> i32 = "FindNextChangeNotification";
+    fn folder_end(h: u64) -> i32 = "FindCloseChangeNotification";
+    fn paper(dc: u64, c: u32) -> u32 = "SetBkColor";
+    fn about(h: u64, which: i32, f: std.ffi.CFn<fn(u64, u32, u64, u64) -> i64>) -> u64 = "SetWindowLongPtrW";
+    fn pass_on(f: u64, h: u64, m: u32, w: u64, l: u64) -> i64 = "CallWindowProcW";
+    fn menu() -> u64 = "CreatePopupMenu";
+    fn menu_add(menu: u64, how: u32, id: u64, @ptr s: Option<[u16]>) -> i32 = "AppendMenuW";
+    fn menu_show(menu: u64, how: u32, x: i32, y: i32, h: u64, p: u64) -> u32 = "TrackPopupMenuEx";
+    fn menu_end(menu: u64) -> i32 = "DestroyMenu";
+    fn space(what: u32, @ptr mut about: [u8]) -> u64 = "SHAppBarMessage";
+    fn veil(h: u64, colour: u32, alpha: u8, how: u32) -> i32 = "SetLayeredWindowAttributes";
+    fn cut(h: u64, shape: u64, again: i32) -> i32 = "SetWindowRgn";
+    fn each_screen(dc: u64, part: u64, f: std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>, p: u64) -> i32 = "EnumDisplayMonitors";
+
+    // ---- What Windows calls ----
+    @c_symbol("smooth_layer_window") fn on_message() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> i64>;
+    @c_symbol("smooth_layer_edit") fn on_edit() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> i64>;
+    @c_symbol("smooth_layer_space") fn on_space() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> i64>;
+    @c_symbol("smooth_layer_edge") fn on_edge() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> i64>;
+    @c_symbol("smooth_layer_screen") fn on_screen() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> i32>;
+    @c_symbol("smooth_layer_loop") fn on_loop() -> std.ffi.CFn<fn(u64) -> u32>;
+
+    // ---- Other parts of this program ----
+    fn recall(which: u32, mut out: [u8]) -> u64 = "sb_recall";
+    fn remember(which: u32, s: [u8]) = "sb_remember";
+    fn folders(on: u32) -> u32 = "sb_folders";
+    fn watch_end() = "sb_watch_end";
+    fn taskbar(on: u32) = "sb_taskbar";
+    fn taskbar_as(h: u64, tasks: bool) = "taskbar_as";
+    fn peak() -> u32 = "bar_peak";
+    fn letter(key: u64, scan: i64) -> u32 = "turn_letter";
+    fn drop_open(h: u64) = "drop_open";
+    fn drop_close(h: u64) = "drop_close";
+    fn drop_run() = "drop_run";
+    fn desk_at() -> u64 = "desk_at";
+    fn desk_under() -> u64 = "desk_under";
+}
+
+// ---- Numbers that others know, too ----
+
+// The events, as `main.blood` has them.
+const QUIT: u32 = 0
+const PAINT: u32 = 1
+const CLICK: u32 = 2
+const MOVE: u32 = 3
+const LEAVE: u32 = 4
+const WHEEL: u32 = 5
+const KEY: u32 = 6
+const TICK: u32 = 7
+const SIZE: u32 = 8
+const UP: u32 = 9
+const TYPED: u32 = 10
+const CHANGED: u32 = 11
+const FRAME: u32 = 12
+const SHELL: u32 = 13
+const VOLUME: u32 = 14
+const GATHERED: u32 = 15
+const GONE: u32 = 16
+const CHAR: u32 = 17
+const COPIED: u32 = 18
+const NEWS: u32 = 19
+const WAVE: u32 = 20
+const DRAG: u32 = 21
+const QUICK: u32 = 22
+const HOT: u32 = 23
+const CLIP: u32 = 24
+const LOOK: u32 = 25
+const AT_EDGE: u32 = 26
+const TRAY: u32 = 27
+const PICKED: u32 = 28
+const FEED: u32 = 29
+const ROLL: u32 = 30
+const READ: u32 = 31
+const SEE: u32 = 32
+// How a click was made.
+const HOLD_CTRL: i32 = 1
+const HOLD_SHIFT: i32 = 2
+const HOLD_ALT: i32 = 4
+const BY_DOUBLE: i32 = 8
+const BY_RIGHT: i32 = 16
+const BY_DRAG: i32 = 32
+const BY_MIDDLE: i32 = 64
+
+// The messages from other threads and parts, from `WM_APP` + 1 on.
+const MSG_EDIT: u32 = 0x8001
+const MSG_JOB: u32 = 0x8002
+const MSG_VOLUME: u32 = 0x8003
+const MSG_GATHERED: u32 = 0x8004
+const MSG_ICON: u32 = 0x8005
+const MSG_NEWS: u32 = 0x8006
+const MSG_QUICK: u32 = 0x8007
+const MSG_HOT: u32 = 0x8008
+const MSG_CLIP: u32 = 0x8009
+const MSG_TURN: u32 = 0x800A
+const MSG_TRAY: u32 = 0x800B
+const MSG_PICKED: u32 = 0x800C
+const MSG_FEED: u32 = 0x800D
+const MSG_PRESS: u32 = 0x800E
+const MSG_GLIDE: u32 = 0x800F
+
+const TIMER_TICK: u64 = 1
+const TIMER_CHANGED: u64 = 2
+const TIMER_FRAME: u64 = 3
+const TIMER_SHELL: u64 = 4
+const TIMER_ICONS: u64 = 5
+const TIMER_WAVE: u64 = 6
+const TIMER_DRAG: u64 = 7
+const TIMER_TURN: u64 = 8
+const TIMER_LOOK: u64 = 9
+const TIMER_REST: u64 = 10
+const TIMER_TRAY: u64 = 11
+const TIMER_PICKED: u64 = 12
+const TIMER_FEED: u64 = 13
+const TIMER_ROLL: u64 = 14
+const TIMER_READ: u64 = 15
+const TIMER_GLIDE: u64 = 16
+const TIMER_COPIED: u64 = 17
+
+// ---- What is kept ----
+
+// Only the thread of the windows comes here.
+
+/// The window that stays and gets the news: the bar of the main screen, or the only window.
+const FIRST: u64 = 0
+/// The number of the screen at hand, and how many bars there are. Most below is about the window of that.
+const SIDE: u64 = 1
+const COUNT: u64 = 2
+/// Whether this is the bar, and not a window with a frame.
+const IS_BAR: u64 = 3
+const LIT: u64 = 4
+/// The bars are at the top of the screen, and panels open below them.
+const AT_TOP: u64 = 5
+/// There is no glass, so the painting has to be opaque, and there cannot be any.
+const SOLID: u64 = 6
+const NO_GLASS: u64 = 7
+/// The size from the settings, in percent, or 0 for the usual one.
+const PERCENT: u64 = 8
+/// File operations still running on threads of their own, and whether the program ends with the last.
+const JOBS: u64 = 9
+const CLOSING: u64 = 10
+/// A painting was missed. Somebody waits for the next event, so there is one to hand it to.
+const MISSED: u64 = 11
+const WAITS: u64 = 12
+const APP_FIBER: u64 = 13
+const LOOP_FIBER: u64 = 14
+/// The event with its three numbers.
+const EVENT: u64 = 15
+/// The one text field while something is typed, what it does by itself, whether Tab goes on to others, its font and brush.
+const EDIT: u64 = 19
+const EDIT_USUAL: u64 = 20
+const EDIT_TABS: u64 = 21
+const EDIT_FONT: u64 = 22
+const EDIT_BRUSH: u64 = 23
+/// The window that had the keyboard before this one took it.
+const BEFORE: u64 = 24
+/// What Windows calls the news about windows of all programs, its news of a new taskbar, and what another window of ours
+/// sends when settings changed.
+const SHELL_NEWS: u64 = 25
+const NEW_TASKBAR: u64 = 26
+const TOLD: u64 = 27
+/// What tells of changes in a folder, and when that was last passed on.
+const WATCH: u64 = 28
+const WATCH_LAST: u64 = 29
+/// The end of a drag that came while the program was busy, and the bar that files were over last.
+const LATE: u64 = 30
+const LATE_SIDE: u64 = 33
+const DRAG_SIDE: u64 = 34
+/// The first half of a letter that comes in two.
+const HALF: u64 = 35
+/// A window whose tabs are in its title bar: whether it is one, whether the pointer is there, how far the tabs reach, and
+/// the button that is held.
+const HEADED: u64 = 36
+const HEAD_OVER: u64 = 37
+const HEAD_END: u64 = 38
+const HEAD_PRESS: u64 = 39
+const OPEN_FULL: u64 = 40
+/// What Windows said last of the screens, and whether they are those of a test.
+const SCREENS: u64 = 41
+const PRETENDED: u64 = 42
+/// Whether space is kept for the bars, and whether something changed about it.
+const SPACE_WANTED: u64 = 43
+const SPACE_DUE: u64 = 44
+/// The theme that menus have, from 1 on.
+const MENU_LOOK: u64 = 45
+
+// Painting: the strip with its device, its pixels and where it is; what `view` shows a part of; the part of the window that
+// is painted; and white letters on black to take the coverage from.
+const STRIP_DC: u64 = 50
+const STRIP_BITMAP: u64 = 51
+const STRIP_W: u64 = 52
+const STRIP_PX: u64 = 53
+const STRIP_Y: u64 = 54
+const STRIP_H: u64 = 55
+const WHOLE: u64 = 56
+const DIRTY: u64 = 59
+const PAINT_END: u64 = 63
+const PAINT_DC: u64 = 64
+const INK_DC: u64 = 65
+const INK_BITMAP: u64 = 66
+const INK_PX: u64 = 67
+const INK_W: u64 = 68
+const INK_H: u64 = 69
+const LINE: u64 = 70
+const LINE_KEY: u64 = 71
+const LINE_W: u64 = 72
+const LINE_H: u64 = 73
+const CUTS: u64 = 74
+/// The typeface, up to 32 letters.
+const FACE: u64 = 76
+const FONT_COUNT: u64 = 84
+const FONTS: u64 = 85
+const FONT_MOST: u64 = 32
+const ICON_COUNT: u64 = FONTS + FONT_MOST * 4
+const ICONS: u64 = ICON_COUNT + 1
+const ICON_MOST: u64 = 96
+/// The screens, with the room on them and all of them.
+const SCREEN: u64 = ICONS + ICON_MOST * 2
+/// The bars.
+const BARS: u64 = SCREEN + smooth.glass.SIDES * 4
+
+// Of each bar: its window; a line at the edge that nobody sees, where the pointer brings the bar back; where windows can be
+// on that screen, and all of it.
+const WIN: u64 = 0
+const EDGE_WIN: u64 = 1
+const ROOM: u64 = 2
+const ALL: u64 = 4
+/// The scale of the screen with the size from the settings, as if it were the scale alone.
+const DPI: u64 = 6
+const OVER: u64 = 7
+/// How far down in the window 0 is, in pixels: a panel in the middle starts there, the bar above it.
+const ORIGIN: u64 = 8
+/// How far the bar has gone over the edge, in pixels.
+const SLID: u64 = 9
+/// The size of the bar with its panel, in pixels.
+const WIDE: u64 = 10
+const HIGH: u64 = 11
+/// It is gone, and only the edge waits for the pointer. Only a part of the window is there.
+const AWAY: u64 = 12
+const CUT: u64 = 13
+/// The room there was when the bar was put there last.
+const ROOM_WAS: u64 = 14
+/// The window that space is kept for, where that is, and at which edge.
+const SPACE_WIN: u64 = 16
+const SPACE_AT: u64 = 17
+const SPACE_TOP: u64 = 19
+const BAR_SIZE: u64 = 20
+const NUMBERS: u64 = BARS + smooth.glass.SIDES * BAR_SIZE
+
+fn base() -> u64 needs { smooth.os.Os } { smooth.os.numbers(smooth.os.LAYER, NUMBERS) }
+fn at(b: u64, i: u64) -> u64 needs { smooth.os.Os } { smooth.os.number_at(b + i * 8) }
+fn int_at(b: u64, i: u64) -> i32 needs { smooth.os.Os } { at(b, i).to_u32().to_i32() }
+fn set(b: u64, i: u64, v: u64) needs { smooth.os.Os } { smooth.os.put_number(b + i * 8, v) }
+fn set_int(b: u64, i: u64, v: i32) needs { smooth.os.Os } { set(b, i, v.to_u32().to_u64()) }
+fn rect_at(b: u64, i: u64) -> [i32; 4] needs { smooth.os.Os } { let p = at(b, i); let q = at(b, i + 1); [smooth.window.across(p), smooth.window.along(p), smooth.window.across(q), smooth.window.along(q)] }
+fn set_rect(b: u64, i: u64, r: [i32; 4]) needs { smooth.os.Os } { set(b, i, smooth.window.point(r[0], r[1])); set(b, i + 1, smooth.window.point(r[2], r[3])) }
+
+fn get(i: u64) -> u64 needs { smooth.os.Os } { at(base(), i) }
+fn int(i: u64) -> i32 needs { smooth.os.Os } { int_at(base(), i) }
+fn put(i: u64, v: u64) needs { smooth.os.Os } { set(base(), i, v) }
+fn put_int(i: u64, v: i32) needs { smooth.os.Os } { set_int(base(), i, v) }
+fn put_yes(i: u64, v: bool) needs { smooth.os.Os } { put(i, if v { 1 } else { 0 }) }
+
+/// The numbers of a bar, and of the one at hand.
+fn bar_at(i: u64) -> u64 needs { smooth.os.Os } { base() + (BARS + i * BAR_SIZE) * 8 }
+fn here() -> u64 needs { smooth.os.Os } { bar_at(get(SIDE)) }
+fn side_int(i: u64) -> i32 needs { smooth.os.Os } { int_at(here(), i) }
+fn win() -> u64 needs { smooth.os.Os } { at(here(), WIN) }
+fn is_bar() -> bool needs { smooth.os.Os } { get(IS_BAR) != 0 }
+fn dpi() -> i32 needs { smooth.os.Os } { let n = side_int(DPI); if n == 0 { 96 } else { n } }
+
+// ---- Sizes ----
+
+/// A number times another and through a third, rounded to the nearest.
+pub fn scaled(n: i32, by: i32, of: i32) -> i32 { let p = n.to_i64() * by.to_i64(); let half = (of / 2).to_i64(); ((if p < 0 { p - half } else { p + half }) / of.to_i64()).to_i32() }
+@export("layer_px")
+pub fn px(p: i32) -> i32 needs { smooth.os.Os } { scaled(p, dpi(), 96) }
+@export("layer_across")
+pub fn across(x: i32) -> i32 needs { smooth.os.Os } { scaled(x, dpi(), 96) }
+@export("layer_down")
+pub fn down(y: i32) -> i32 needs { smooth.os.Os } { px(y) + side_int(ORIGIN) }
+fn points(p: i32) -> i32 needs { smooth.os.Os } { scaled(p, 96, dpi()) }
+
+/// The height in points that the panels need at least.
+const NEEDED: i32 = 560
+/// The scale of a screen with the size from the settings. A size above the usual one leaves the panels the height they need.
+pub fn sized(real: i32, room: i32, percent: i32) -> i32 { std.num.min(scaled(real, percent, 100), std.num.max(real, scaled(room, 96, NEEDED))) }
+fn percent() -> i32 needs { smooth.os.Os } { let n = int(PERCENT); if n == 0 { 100 } else { n } }
+fn sized_for(h: u64) -> i32 needs { smooth.os.Os, smooth.window.Win, Own } {
+    let (all, _) = smooth.window.screen(smooth.window.Win.screen_of(h, 1))
+    let real = Own.dpi_of(h).to_i32()
+    sized(real, all[3] - all[1] - scaled(48, real, 96), percent())
+}
+/// The size of what is painted. A bar may be on its way to that.
+fn inside() -> [i32; 4] needs { smooth.os.Os, smooth.window.Win } {
+    let me = here()
+    let c: [i32; 4] = [0, 0, int_at(me, WIDE), int_at(me, HIGH)]
+    if !is_bar() { let _ = smooth.window.Win.inside(at(me, WIN), mut c) }
+    c
+}
+@export("sb_width")
+pub fn width() -> u32 needs { smooth.os.Os, smooth.window.Win } { points(inside()[2]).to_u32() }
+@export("sb_height")
+pub fn height() -> u32 needs { smooth.os.Os, smooth.window.Win } { points(inside()[3]).to_u32() }
+
+// ---- Events ----
+
+/// Some calls that the program makes, such as starting another one, let Windows call the function of the window right away.
+/// There is nobody to hand an event to then, so it is dropped, and a missed painting is made up for later.
+fn waits() -> bool needs { smooth.os.Os } { get(WAITS) != 0 }
+fn emit(kind: u32, a: i32, b: i32, c: i32) needs { smooth.os.Os, smooth.reader.Reader, Own } {
+    if !waits() { return }
+    let all = base()
+    set(all, EVENT, kind.to_u64())
+    set_int(all, EVENT + 1, a)
+    set_int(all, EVENT + 2, b)
+    set_int(all, EVENT + 3, c)
+    Own.fiber_go(at(all, APP_FIBER))
+    // What only moves or is painted is no news for a screen reader.
+    if kind != PAINT && kind != READ { smooth.reader.after(kind != MOVE && kind != LEAVE && kind != WAVE && kind != FRAME && kind != ROLL) }
+}
+fn tell(kind: u32) needs { smooth.os.Os, smooth.reader.Reader, Own } { emit(kind, 0, 0, 0) }
+
+/// Waits for the next event and writes its three numbers. The first call shows the window.
+@export("sb_next")
+pub fn next(mut out: [i32]) -> u32 needs { smooth.os.Os, smooth.window.Win, Own } {
+    if get(MISSED) != 0 { put(MISSED, 0); all_again() }
+    put(WAITS, 1)
+    Own.fiber_go(get(LOOP_FIBER))
+    put(WAITS, 0)
+    let all = base()
+    for i in 0..std.num.min(out.len, 3) { out[i] = int_at(all, EVENT + 1 + i) }
+    at(all, EVENT).to_u32()
+}
+
+@c_fn("smooth_layer_loop")
+pub fn loop_on(_x: u64) -> u32 {
+    provide { smooth.os.Os, smooth.window.Win, smooth.reader.Reader, Own } {
+        let m = Vec.filled<u8>(48, 0u8)
+        let _ = smooth.window.Win.show(win(), if is_bar() { 4 } else if get(OPEN_FULL) != 0 { 3 } else { 1 })
+        let on = true
+        while on {
+            let folder = get(WATCH)
+            let all = Vec.new<u8>()
+            all.push_u64_le(folder)
+            if Own.wait(if folder != 0 { 1 } else { 0 }, all, smooth.os.FOREVER, 0x4FF, 4) == 0 && folder != 0 {
+                // Many changes in a row, as in a download, are told of a few times a second.
+                let now = smooth.os.Os.ticks()
+                if now - get(WATCH_LAST) > 250 { put(WATCH_LAST, now); timer(TIMER_CHANGED, 250) }
+                if Own.folder_again(folder) == 0 { let _ = Own.folder_end(folder); put(WATCH, 0) }
+            }
+            while on && smooth.window.Win.peek_message(mut m.slice_mut(0, 48), 0, 0, 0, 1) != 0 {
+                if std.bytes.load_u32_le(m, 8) == 0x12 { on = false; continue }
+                let _ = smooth.window.Win.letters(m)
+                let _ = smooth.window.Win.hand_out(m)
+                Own.drop_run()
+            }
+        }
+        while true { tell(QUIT) }
+    }
+    0
+}
+
+/// A timer of the window that gets the news. 0 ends it.
+fn timer(which: u64, ms: u32) needs { smooth.os.Os, smooth.window.Win } { timer_of(get(FIRST), which, ms) }
+fn timer_of(h: u64, which: u64, ms: u32) needs { smooth.window.Win } { if ms != 0 { let _ = smooth.window.Win.timer(h, which, ms, 0) } else { let _ = smooth.window.Win.timer_end(h, which) } }
+
+/// Whether a key was down when the last event came. Windows answers with two bytes, and the rest of the number means nothing.
+fn is_down(key: i32) -> bool needs { Own } { Own.key(key) & 0x8000 != 0 }
+fn held() -> i32 needs { Own } { (if is_down(0x11) { HOLD_CTRL } else { 0 }) | (if is_down(0x10) { HOLD_SHIFT } else { 0 }) | (if is_down(0x12) { HOLD_ALT } else { 0 }) }
+// Two numbers of two bytes each in one, and with a sign.
+fn low(l: u64) -> i32 { let n = (l & 0xFFFF).to_i32(); if n >= 0x8000 { n - 0x10000 } else { n } }
+fn high(l: u64) -> i32 { low(l >> 16) }
+
+// ---- Which bar ----
+
+fn side_of(h: u64) -> Option<u64> needs { smooth.os.Os } { let out: Option<u64> = .None; for i in 0..get(COUNT) { if at(bar_at(i), WIN) == h { out = .Some(i); break } }; out }
+/// Takes the bar of another screen at hand.
+fn use_side(i: u64) needs { smooth.os.Os } { if i < get(COUNT) && i != get(SIDE) { put(SIDE, i); smooth.glass.use_side(i); smooth.glide.use_side(i) } }
+fn use_of(h: u64) needs { smooth.os.Os } { if side_of(h) is .Some { value: i } { use_side(i) } }
+/// For what is about the window `h` alone, until `glide_back`.
+fn glide_at(h: u64) needs { smooth.os.Os } { if side_of(h) is .Some { value: i } { smooth.glass.use_side(i); smooth.glide.use_side(i) } }
+fn glide_back() needs { smooth.os.Os } { let i = get(SIDE); smooth.glass.use_side(i); smooth.glide.use_side(i) }
+
+@export("layer_ours")
+pub fn is_ours(h: u64) -> bool needs { smooth.os.Os } { h != 0 && (h == win() || side_of(h) is .Some) }
+/// The window that news are sent to, and the bar that is at hand.
+@export("layer_window")
+pub fn first() -> u64 needs { smooth.os.Os } { get(FIRST) }
+@export("layer_here")
+pub fn window_here() -> u64 needs { smooth.os.Os } { win() }
+@export("layer_glass")
+pub fn is_the_bar() -> bool needs { smooth.os.Os } { is_bar() }
+@export("layer_bar")
+pub fn is_the_bar_too() -> bool needs { smooth.os.Os } { is_bar() }
+@export("layer_lit")
+pub fn is_lit() -> bool needs { smooth.os.Os } { get(LIT) != 0 }
+@export("layer_before")
+pub fn before() -> u64 needs { smooth.os.Os } { get(BEFORE) }
+@export("layer_windows_changed")
+pub fn windows_changed() needs { smooth.os.Os, smooth.window.Win } { timer(TIMER_SHELL, 40) }
+
+// ---- Painting again ----
+
+/// Has a part of the window at hand painted again, or all of it.
+fn soil(r: Option<[i32; 4]>) needs { smooth.os.Os, smooth.window.Win } {
+    if is_bar() { smooth.glide.soil(r); let _ = smooth.window.Win.again(win(), .None, 0); return }
+    if r is .Some { value: part } { let _ = smooth.window.Win.again(win(), .Some(part), 0) } else { let _ = smooth.window.Win.again(win(), .None, 0) }
+}
+fn all_again() needs { smooth.os.Os, smooth.window.Win } {
+    let was = get(SIDE)
+    soil(.None)
+    for i in 0..get(COUNT) { if i != was { use_side(i); soil(.None) } }
+    use_side(was)
+}
+@export("sb_repaint")
+pub fn repaint(y: i32, h: i32) needs { smooth.os.Os, smooth.window.Win } { soil(.Some([0, down(y), inside()[2], down(y + h) + 1])) }
+@export("sb_repaint_box")
+pub fn repaint_box(x: i32, y: i32, w: i32, h: i32) needs { smooth.os.Os, smooth.window.Win } { soil(.Some([px(x), down(y), px(x + w) + 1, down(y + h) + 1])) }
+@export("sb_repaint_at")
+pub fn repaint_at(x: i32, w: i32) needs { smooth.os.Os, smooth.window.Win } { soil(.Some([px(x), 0, px(x + w) + 1, inside()[3]])) }
+/// Another language: what was measured and drawn so far is of no use.
+@export("layer_words_changed")
+pub fn words_changed() needs { smooth.os.Os, smooth.window.Win } { line_end(base()); if win() != 0 { all_again() } }
+
+// ---- For screen readers ----
+
+/// Has the program list what is in a window, taps something in it, scrolls to it, and types.
+@export("layer_read")
+pub fn read(h: u64) -> bool needs { smooth.os.Os, smooth.reader.Reader, Own } {
+    if !waits() { return false }
+    let was = get(SIDE)
+    use_of(h)
+    tell(READ)
+    use_side(was)
+    true
+}
+@export("layer_read_soon")
+pub fn read_soon() needs { smooth.os.Os, smooth.window.Win } { timer(TIMER_READ, 80) }
+@export("layer_tap")
+pub fn tap(h: u64, x: i32, y: i32, twice: bool) needs { smooth.os.Os, smooth.reader.Reader, Own } {
+    use_of(h)
+    if !is_bar() { let _ = Own.focus(h) }
+    emit(MOVE, x, y, 0)
+    for how in [0i32, BY_DOUBLE] { if how == 0 || twice { emit(CLICK, x, y, how); emit(UP, x, y, 0) } }
+    tell(LEAVE)
+}
+@export("layer_see")
+pub fn see(_h: u64, id: i32) needs { smooth.os.Os, smooth.reader.Reader, Own } { emit(SEE, id, 0, 0) }
+@export("layer_type")
+pub fn type_in(_h: u64, erase: i32, s: u64) needs { smooth.os.Os, smooth.reader.Reader, Own } {
+    // The text is taken first, because what is typed can end it.
+    let all: Vec<std.text.Char> = []
+    for c in smooth.os.text_at(s).chars() { if c >= 32 { all.push(c) } }
+    for i in 0..erase { emit(KEY, 8, 0, 0) }
+    for n in all { emit(CHAR, n.to_i32(), 0, 0) }
+}
+@export("layer_typing")
+pub fn is_typing() -> bool needs { smooth.os.Os, Own } { let e = get(EDIT); e != 0 && Own.focus_now() == e }
+
+// ---- A window whose tabs are in its title bar ----
+
+const HEAD: i32 = 40
+const HEAD_BUTTON: i32 = 46
+// Parts of a window, as Windows counts them.
+const IN_TITLE: i64 = 2
+const IN_SMALLER: i64 = 8
+const IN_LARGER: i64 = 9
+const IN_CLOSE: i64 = 20
+
+/// How far the tabs reach; the window can be moved by what is right of them. Tells whether it fills the screen.
+@export("sb_head")
+pub fn head(end: i32) -> u32 needs { smooth.os.Os, smooth.window.Win } { put_int(HEAD_END, end); if smooth.window.Win.is_filling(win()) != 0 { 1 } else { 0 } }
+
+fn in_window(h: u64, l: u64) -> [i32; 2] needs { smooth.reader.Reader } { let p: [i32; 2] = [low(l), high(l)]; let _ = smooth.reader.Reader.to_window(h, mut p); p }
+/// What is at a point of the upper rim, which Windows would take for a part of the inside.
+fn head_part(h: u64, l: u64) -> i64 needs { smooth.os.Os, smooth.window.Win, smooth.reader.Reader } {
+    let p = in_window(h, l)
+    let r: [i32; 4] = [0, 0, 0, 0]
+    let _ = smooth.window.Win.inside(h, mut r)
+    if smooth.window.Win.is_filling(h) == 0 && p[1] < px(4) { return if p[0] < px(8) { 13 } else if p[0] >= r[2] - px(8) { 14 } else { 12 } }
+    if p[1] >= px(HEAD) { return 1 }
+    // Windows 11 shows its layouts when the pointer rests on the middle one.
+    let b = (r[2] - p[0] - 1) / px(HEAD_BUTTON)
+    if b < 3 { return if b == 0 { IN_CLOSE } else if b == 1 { IN_LARGER } else { IN_SMALLER } }
+    if p[0] >= px(int(HEAD_END)) { IN_TITLE } else { 1 }
+}
+fn is_head_button(w: u64) -> bool { let n = w.to_i64(); n == IN_CLOSE || n == IN_LARGER || n == IN_SMALLER }
+
+/// The messages of the title bar. Nothing leaves them to Windows.
+fn head_does(h: u64, m: u32, w: u64, l: u64) -> Option<i64> needs { smooth.os.Os, smooth.window.Win, smooth.reader.Reader, Ink, Own } {
+    if m == 0x83 {
+        // The frame stays at the other sides, with its shadow. A window that fills the screen reaches beyond it by the frame.
+        let top = smooth.os.half_at(l + 4)
+        let r = smooth.window.Win.usual(h, m, w, l)
+        let real = Own.dpi_of(h)
+        let frame = if smooth.window.Win.is_filling(h) != 0 { Ink.measure_at(33, real) + Ink.measure_at(92, real) } else { 0 }
+        smooth.os.put_half(l + 4, (top.to_i32() + frame).to_u32())
+        return .Some(r)
+    }
+    if m == 0x84 { let r = smooth.window.Win.usual(h, m, w, l); return .Some(if r == 1 { head_part(h, l) } else { r }) }
+    if m == 0xA0 {
+        let p = in_window(h, l)
+        if get(HEAD_OVER) == 0 { leave_told(h, 0x12); put(HEAD_OVER, 1) }
+        emit(MOVE, points(p[0]), points(p[1]), 0)
+        return if is_head_button(w) { .Some(0) } else { .None }
+    }
+    if m == 0x2A2 { put(HEAD_OVER, 0); put(HEAD_PRESS, 0); if side_int(OVER) == 0 { tell(LEAVE) }; return .None }
+    if m == 0xA1 || m == 0xA3 { put(HEAD_PRESS, if is_head_button(w) { w } else { 0 }); return if is_head_button(w) { .Some(0) } else { .None } }
+    if m == 0xA2 {
+        if get(HEAD_PRESS) != 0 && get(HEAD_PRESS) == w {
+            let what: u64 = if w.to_i64() == IN_CLOSE { 0xF060 } else if w.to_i64() == IN_SMALLER { 0xF020 } else if smooth.window.Win.is_filling(h) != 0 { 0xF120 } else { 0xF030 }
+            let _ = smooth.os.Os.post(h, 0x112, what, 0)
+        }
+        put(HEAD_PRESS, 0)
+        return if is_head_button(w) { .Some(0) } else { .None }
+    }
+    .None
+}
+/// Has Windows tell when the pointer leaves the window, or its frame.
+fn leave_told(h: u64, how: u32) needs { smooth.window.Win } {
+    let b = Vec.filled<u8>(24, 0u8)
+    b.put_u32_le(0, 24)
+    b.put_u32_le(4, how)
+    b.put_u64_le(8, h)
+    let _ = smooth.window.Win.track(mut b.slice_mut(0, 24))
+}
+
+/// The size of the window in points and whether it filled the screen, for the next one.
+fn head_keep(h: u64) needs { smooth.os.Os, smooth.window.Win, Own } {
+    let b = Vec.filled<u8>(44, 0u8)
+    b.put_u32_le(0, 44)
+    if smooth.window.Win.placement(h, smooth.os.at(mut b)) == 0 { return }
+    let n: Vec<i32> = []
+    for i in 0u64..11 { n.push(std.bytes.load_u32_le(b, i * 4).to_i32()) }
+    let full = n[2] == 3 || (n[2] == 2 && n[1] & 2 != 0)
+    Own.remember(8, std.bytes.of_str("${(n[9] - n[7]) * 96 / dpi()} ${(n[10] - n[8]) * 96 / dpi()} ${if full { 1u32 } else { 0 }}"))
+}
+/// The numbers in a text, with spaces between them.
+pub fn numbers_in(s: str) -> Vec<i32> { let out: Vec<i32> = []; for p in s.split(" ") { let n: Option<i32> = .Some(std.num.parse_i32(p.trim()) ?? -2147483648); if n is .Some { value: v } { if v != -2147483648 { out.push(v) } } }; out }
+
+// ---- What Windows tells ----
+
+@c_fn("smooth_layer_window")
+pub fn on_message(h: u64, m: u32, w: u64, l: u64) -> i64 {
+    provide { smooth.os.Os, smooth.window.Win, smooth.shell.Keyboard, smooth.reader.Reader, smooth.glass.Glass, smooth.glide.Glide, Ink, Own, std.Unsafe } { provide { smooth.os.Com, smooth.reader.Answer } {
+        if get(HEADED) != 0 { if head_does(h, m, w, l) is .Some { value: r } { return r } }
+        // A screen reader asks for the window.
+        if m == 0x3D && l & 0xFFFFFFFF == 0xFFFFFFE7 && (h == get(FIRST) || side_of(h) is .Some) { return smooth.reader.asked(h, w, l) }
+        if m == MSG_PRESS { if waits() { smooth.reader.pressed(h, w, l) }; return 0 }
+        if m == MSG_GLIDE { glide_on(h); return 0 }
+        if m == 0x113 && w == TIMER_GLIDE { timer_of(h, w, 0); glide_on(h); return 0 }
+        if m == 2 { smooth.reader.gone(h) }
+        let by_pointer = (m >= 0x200 && m <= 0x20E) || m == 0x2A3
+        // What happens on the bar of a screen is told with that one at hand. While the program is at work the choice is its own.
+        if h != win() && waits() && (by_pointer || m == 0xF || m == 5 || (m == 0x113 && (w == TIMER_FRAME || w == TIMER_REST))) { use_of(h) }
+        if by_pointer { if pointed(h, m, w, l) is .Some { value: r } { return r } } else if does(h, m, w, l) is .Some { value: r } { return r }
+        smooth.window.Win.usual(h, m, w, l)
+    } }
+}
+
+/// Shows the next step of a bar on its way. What the user does comes first.
+fn glide_on(h: u64) needs { smooth.os.Os, smooth.os.Com, smooth.window.Win, smooth.glass.Glass, smooth.glide.Glide, Own } {
+    if side_of(h) is .None { return }
+    glide_at(h)
+    if smooth.glide.step() { if Own.waits(0x407) >> 16 != 0 { timer_of(h, TIMER_GLIDE, 10) } else { let _ = smooth.os.Os.post(h, MSG_GLIDE, 0, 0) } }
+    glide_back()
+}
+
+fn aside(bar: bool) -> (i32, i32) needs { smooth.os.Os } { if bar { smooth.glide.drift() } else { let none: (i32, i32) = (0, 0); none } }
+
+/// The mouse. Nothing leaves it to Windows.
+fn pointed(h: u64, m: u32, w: u64, l: u64) -> Option<i64> needs { smooth.os.Os, smooth.window.Win, smooth.reader.Reader, Own } {
+    let me = here()
+    let bar = is_bar()
+    if m == 0x2A3 { set(me, OVER, 0); tell(LEAVE); return .Some(0) }
+    // On the way to another size the window begins elsewhere than it will.
+    let (off_x, off_y) = aside(bar)
+    if m == 0x20A { emit(WHEEL, high(w), points(in_window(h, l)[0] - off_x), 0); return .Some(0) }
+    // The buttons at the side of the mouse lead back and forward, as the keys for that do.
+    if m == 0x20C { if bar { return .None }; emit(KEY, if w >> 16 & 0xFFFF == 1 { 0xA6 } else { 0xA7 }, 0, 0); return .Some(1) }
+    let x = points(low(l) - off_x)
+    let y = points(high(l) - off_y - int_at(me, ORIGIN))
+    if m == 0x200 {
+        if int_at(me, OVER) == 0 { leave_told(h, 2); set(me, OVER, 1) }
+        emit(MOVE, x, y, if smooth.window.Win.capture_now() == h { BY_DRAG } else { 0 })
+    } else if m == 0x201 || m == 0x203 {
+        if !bar { let _ = Own.focus(h) }
+        let _ = smooth.window.Win.capture(h)
+        emit(CLICK, x, y, held() | (if m == 0x203 { BY_DOUBLE } else { 0 }))
+    } else if m == 0x202 {
+        if smooth.window.Win.capture_now() == h { let _ = smooth.window.Win.capture_end() }
+        emit(UP, x, y, 0)
+    } else if m == 0x208 { emit(CLICK, x, y, held() | BY_MIDDLE)
+    } else if m == 0x205 {
+        if !bar { let _ = Own.focus(h) }
+        emit(CLICK, x, y, held() | BY_RIGHT)
+    } else { return .None }
+    .Some(0)
+}
+
+/// A bar is painted as a picture first, and shown when all of it is right.
+fn paint_bar(h: u64) needs { smooth.os.Os, smooth.os.Com, smooth.window.Win, smooth.reader.Reader, smooth.glass.Glass, smooth.glide.Glide, Own } {
+    let _ = Own.painted(h, 0)
+    let part = smooth.glide.take()
+    paint_part(smooth.glide.dc(), part)
+    if get(PAINT_DC) == 0 || smooth.window.is_empty(part) { put(PAINT_DC, 0); return }
+    tell(PAINT)
+    // The program may have another bar at hand by now.
+    glide_at(h)
+    if smooth.glide.painted(part) { let _ = smooth.os.Os.post(h, MSG_GLIDE, 0, 0) }
+    glide_back()
+    put(PAINT_DC, 0)
+}
+fn paint_part(dc: u64, r: [i32; 4]) needs { smooth.os.Os } {
+    let b = base()
+    let origin = side_int(ORIGIN)
+    set(b, PAINT_DC, dc)
+    for i in 0u64..4 { set_int(b, DIRTY + i, r[i]) }
+    set(b, STRIP_H, 0)
+    set(b, WHOLE, 0)
+    set_int(b, STRIP_Y, r[1] - origin)
+    set_int(b, PAINT_END, r[3] - origin)
+}
+fn paint_window(h: u64) needs { smooth.os.Os, smooth.window.Win, smooth.reader.Reader, Own } {
+    let about = Vec.filled<u8>(72, 0u8)
+    let dc = smooth.window.Win.paint_begin(h, mut about.slice_mut(0, 72))
+    let r: [i32; 4] = [0, 0, 0, 0]
+    for i in 0u64..4 { r[i] = std.bytes.load_u32_le(about, 12 + i * 4).to_i32() }
+    paint_part(dc, r)
+    if !smooth.window.is_empty(r) { tell(PAINT) }
+    put(PAINT_DC, 0)
+    let _ = smooth.window.Win.paint_end(h, about)
+}
+
+fn timed(h: u64, w: u64) needs { smooth.os.Os, smooth.os.Com, smooth.window.Win, smooth.reader.Reader, Own } {
+    if w == TIMER_TICK { tell(TICK); return }
+    if w == TIMER_FRAME { tell(FRAME); return }
+    if w == TIMER_ROLL { tell(ROLL); return }
+    if w == TIMER_WAVE { emit(WAVE, Own.peak().to_i32(), 0, 0); return }
+    if w == TIMER_ICONS { timer_of(h, w, 0); all_again(); return }
+    // While the program is busy, in a menu for example, the timer goes on and the news waits.
+    if !waits() || (w == TIMER_COPIED && Own.clip_by() != 0) { return }
+    timer_of(h, w, 0)
+    if w == TIMER_TURN { emit(HOT, 6, 0, 0) }
+    else if w == TIMER_REST { tell(AT_EDGE) }
+    else if w == TIMER_TRAY { tell(TRAY) }
+    else if w == TIMER_PICKED { tell(PICKED) }
+    else if w == TIMER_FEED { tell(FEED) }
+    else if w == TIMER_LOOK { tell(LOOK) }
+    else if w == TIMER_DRAG { use_side(get(LATE_SIDE)); emit(DRAG, int(LATE), int(LATE + 1), int(LATE + 2)) }
+    else if w == TIMER_READ { smooth.reader.tell(win()) }
+    else if w == TIMER_COPIED { tell(COPIED) }
+    else if w == TIMER_SHELL { tell(SHELL) }
+    else if w == TIMER_CHANGED { tell(CHANGED) }
+}
+
+/// All but the mouse. Nothing leaves it to Windows.
+fn does(h: u64, m: u32, w: u64, l: u64) -> Option<i64> needs { smooth.os.Os, smooth.os.Com, smooth.window.Win, smooth.reader.Reader, smooth.glass.Glass, smooth.glide.Glide, Ink, Own } {
+    let bar = is_bar()
+    if bar && h != get(FIRST) {
+        // News for all windows come to the first one, too.
+        if m == 0x7E || m == 0x1A { return .None }
+        if m == 0x10 { let _ = smooth.os.Os.post(get(FIRST), m, w, l.to_i64()); return .Some(0) }
+        if m == 2 { Own.drop_close(h); return .Some(0) }
+    }
+    if m == 0xF {
+        if !waits() { put(MISSED, 1); let _ = Own.painted(h, 0) } else if bar { paint_bar(h) } else { paint_window(h) }
+        return .Some(0)
+    }
+    if m == 0x113 { timed(h, w); return .Some(0) }
+    if m >= 0x8000 && m < 0xC000 {
+        if m == MSG_EDIT { if get(EDIT) != 0 && l == get(EDIT) { emit(TYPED, (w & 0xFF).to_i32(), 0, 0) } }
+        else if m == MSG_JOB {
+            put_int(JOBS, int(JOBS) - 1)
+            if get(CLOSING) != 0 && get(JOBS) == 0 { let _ = smooth.window.Win.unmake(h) } else { timer_of(h, TIMER_CHANGED, 30) }
+        }
+        else if m == MSG_GATHERED { tell(GATHERED) }
+        else if m == MSG_ICON { timer_of(h, TIMER_ICONS, 25) }
+        else if m == MSG_HOT { emit(HOT, (w & 0x7FFFFFFF).to_i32(), 0, 0) }
+        else if m == MSG_TURN {
+            let c = Own.letter(w, l.to_i64())
+            emit(KEY, (w & 0xFFFF).to_i32(), held() & ~HOLD_ALT, 0)
+            if c != 0 { emit(CHAR, c.to_i32(), 0, 0) }
+        }
+        else if m == MSG_TRAY { timer_of(h, TIMER_TRAY, 60) }
+        else if m == MSG_PICKED { timer_of(h, TIMER_PICKED, 30) }
+        else if m == MSG_FEED { timer_of(h, TIMER_FEED, 10) }
+        else if m == MSG_CLIP { tell(CLIP) }
+        else if m == MSG_QUICK { tell(QUICK) }
+        else if m == MSG_NEWS { tell(NEWS) }
+        else if m == MSG_VOLUME { tell(VOLUME) }
+        else { return .None }
+        return .Some(0)
+    }
+    if m >= 0xC000 {
+        if m.to_u64() == get(TOLD) { if h == get(FIRST) { timer_of(h, TIMER_LOOK, 10) }; return .Some(0) }
+        if m.to_u64() != get(SHELL_NEWS) { return .None }
+        // Windows come and go in bursts, and one that went to another screen is 16. So the bar looks at them a moment later,
+        // once. A call for attention names its window.
+        if w == 0x8006 { emit(SHELL, (l & 0xFFFFFFFF).to_u32().to_i32(), 0, 0) } else if w == 1 || w == 2 || w == 4 || w == 0x8004 || w == 5 || w == 16 { timer_of(h, TIMER_SHELL, 40) }
+        return .Some(0)
+    }
+    if m == 0x100 { emit(KEY, (w & 0xFFFF).to_i32(), held(), 0); return .Some(0) }
+    if m == 0x102 {
+        if w < 32 || w == 127 { return .Some(0) }
+        if w & 0xFC00 == 0xD800 { put(HALF, w); return .Some(0) }
+        emit(CHAR, (if w & 0xFC00 == 0xDC00 { 0x10000 + ((get(HALF) & 0x3FF) << 10) + (w & 0x3FF) } else { w & 0xFFFF }).to_i32(), 0, 0)
+        return .Some(0)
+    }
+    // Alt alone would open the menu of the window, which the bar does not have.
+    if m == 0x105 { return if bar && w == 0x12 { .Some(0) } else { .None } }
+    if m == 0x104 {
+        if bar && w == 0x12 { return .Some(0) }
+        if w == 0x25 || w == 0x27 || w == 0x26 || w == 'D' || w == 13 { emit(KEY, w.to_i32(), held(), 0); return .Some(0) }
+        return .None
+    }
+    if m == 0x106 { return if w == 'd' || w == 'D' || w == 13 { .Some(0) } else { .None } }
+    if m == 0x14 { return .Some(1) }
+    if m == 5 { if !bar && w != 1 { let _ = smooth.window.Win.again(h, .None, 0); tell(SIZE) }; return .Some(0) }
+    if m == 0x2E0 {
+        set_int(if side_of(h) is .Some { value: i } { bar_at(i) } else { here() }, DPI, sized_for(h))
+        forget_fonts()
+        put(SPACE_DUE, 1)
+        if bar { timer(TIMER_SHELL, 40); return .Some(0) }
+        let r: Vec<i32> = []
+        for i in 0u64..4 { r.push(smooth.os.half_at(l + i * 4).to_i32()) }
+        let _ = smooth.window.Win.place(h, 0, r[0], r[1], r[2] - r[0], r[3] - r[1], 0x14)
+        return .Some(0)
+    }
+    if m == 0xAC || m == 0x319 {
+        // `WM_APPCOMMAND` has what to do in its second number, without the kind of device.
+        let what = if m == 0xAC { w >> 16 & 0xFFFF } else { l >> 16 & 0xFFF }
+        if bar || (what != 1 && what != 2) { return .None }
+        emit(KEY, if what == 1 { 0xA6 } else { 0xA7 }, 0, 0)
+        return .Some(1)
+    }
+    if m == 6 { if bar && h == win() && w & 0xFFFF == 0 { tell(GONE) }; return .None }
+    if m == 0x312 { emit(HOT, (w & 0x7FFFFFFF).to_i32(), 0, 0); return .Some(0) }
+    if m == 0x7E || m == 0x1A { if m == 0x1A { timer_of(h, TIMER_LOOK, 150) }; if bar { timer_of(h, TIMER_SHELL, 200) }; return .None }
+    if m == 0x31D {
+        // The program that copied often still needs the clipboard. Who opens it at once makes the copy of that program fail.
+        if bar { timer_of(h, TIMER_COPIED, 150) } else { let _ = smooth.window.Win.again(h, .None, 0) }
+        return .Some(0)
+    }
+    if m == 0x111 { if w >> 16 & 0xFFFF == 0x300 && get(EDIT) != 0 && l == get(EDIT) { emit(TYPED, 2, 0, 0) }; return .Some(0) }
+    if m == 0x133 { let _ = smooth.window.Win.colour(w, if get(LIT) != 0 { 0x1C1A1A } else { 0xF2F2F2 }); let _ = Own.paper(w, edit_paper()); return .Some(get(EDIT_BRUSH).to_i64()) }
+    if m == 0x24 {
+        if bar { return .None }
+        let tabs = get(HEADED) != 0
+        smooth.os.put_half(l + 24, px(if tabs { 400 } else { 660 }).to_u32())
+        smooth.os.put_half(l + 28, px(if tabs { 320 } else { 420 }).to_u32())
+        return .Some(0)
+    }
+    // A copy that is still running finishes first; the program only leaves the screen.
+    if m == 0x10 { if get(JOBS) == 0 { return .None }; put(CLOSING, 1); let _ = smooth.window.Win.show(h, 0); return .Some(0) }
+    if m == 0x21 { return if bar { .Some(3) } else { .None } }
+    // The end of the session ends this program without a further word, so folders go back to Explorer here.
+    if m == 0x16 { if w != 0 && bar { let _ = Own.folders(0); Own.watch_end(); Own.taskbar(0) }; return .Some(0) }
+    if m == 2 { if get(HEADED) != 0 { head_keep(h) }; Own.drop_close(h); smooth.window.Win.quit(0); return .Some(0) }
+    .None
+}
+
+// ---- Opening ----
+
+const KIND: str = "BloodySmooth"
+/// Opens the window: a bar on glass at the bottom of the work area, or an ordinary dark window.
+@export("sb_window")
+pub fn open(title: [u8], w: i32, h: i32, bar: u32) -> u32 {
+    provide { smooth.os.Os, smooth.window.Win, smooth.runtime.Runtime, smooth.glass.Glass, smooth.glide.Glide, Ink, Own, std.Unsafe } { provide { smooth.os.Com } { if opened(std.text.from_utf8_lossy(title), w, h, bar != 0) { 1 } else { 0 } } }
+}
+fn opened(title: str, w: i32, h: i32, bar: bool) -> bool needs { smooth.os.Os, smooth.os.Com, smooth.window.Win, smooth.runtime.Runtime, smooth.glass.Glass, smooth.glide.Glide, Ink, Own } {
+    let _ = Own.dpi_aware(0xFFFFFFFFFFFFFFFC)
+    put_yes(IS_BAR, bar)
+    let real = Own.dpi_usual()
+    let screen = smooth.window.Win.screen_at(0, 1)
+    // An ordinary window opens on the screen that the pointer is on.
+    let p: [i32; 2] = [0, 0]
+    if !bar && smooth.window.Win.pointer(mut p) != 0 {
+        let under = smooth.window.Win.screen_at(smooth.window.point(p[0], p[1]), 1)
+        let f = smooth.os.function("Shcore.dll", "GetDpiForMonitor")
+        let out = Vec.filled<u8>(8, 0u8)
+        if f != 0 && smooth.os.Com.call3(f, under, 0, smooth.os.at(mut out), smooth.os.at(mut out) + 4) >= 0 { screen = under; real = std.bytes.load_u32_le(out, 0) }
+    }
+    if !window_kind() { return false }
+    let app = Own.fiber_me(0)
+    let fiber = Own.fiber(256 * 1024, Own.on_loop(), 0)
+    if app == 0 || fiber == 0 { return false }
+    put(APP_FIBER, app)
+    put(LOOP_FIBER, fiber)
+    put(STRIP_DC, smooth.glide.Glide.dc_like(0))
+    put(INK_DC, smooth.glide.Glide.dc_like(0))
+
+    let (all, room) = smooth.window.screen(screen)
+    let scale = real.to_i32()
+    set_int(here(), DPI, sized(scale, all[3] - all[1] - scaled(48, scale, 96), percent()))
+    // Our own bar covers the bottom of the screen without Windows knowing of it, unless its space is kept.
+    let own = if bar { 0 } else { smooth.os.Os.window_named(smooth.os.wide(KIND), .Some(smooth.os.wide("Bloody Smooth bar"))) }
+    if own != 0 {
+        let at = smooth.window.rect_of(own)
+        if !smooth.window.is_empty(smooth.window.shared(at, room)) { if at[1] + at[3] < room[1] + room[3] { room[1] += px(56) } else { room[3] -= px(72) } }
+    }
+    let r: [i32; 4] = [0, 0, px(w), px(h)]
+    let style: u32 = 0x2CF0000
+    let tabs = !bar && title == "Files"
+    put_yes(HEADED, tabs)
+    if tabs {
+        // As large as the last one, and the first one fills the screen.
+        let b = Vec.filled<u8>(60, 0u8)
+        let got = Own.recall(8, mut b.slice_mut(0, 60))
+        let was = numbers_in(std.text.from_utf8_lossy(b.view_of()[0..std.num.min(got, 60)]))
+        let known = was.len() == 3 && was[0] >= 400 && was[1] >= 320 && was[0] < 10000 && was[1] < 10000
+        if known { r = [0, 0, std.num.min(px(was[0]), room[2] - room[0]), px(was[1])] }
+        put_yes(OPEN_FULL, !known || was[2] != 0)
+        put_int(HEAD_END, 12)
+    } else if !bar { let _ = Own.framed(mut r, style, 0, 0, real) }
+    let wide = r[2] - r[0]
+    let high = std.num.min(r[3] - r[1], room[3] - room[1] - (if bar { 0 } else { px(16) }))
+    let x = room[0] + (room[2] - room[0] - wide) / 2
+    let y = std.num.max(room[1], if bar { room[3] - high - px(EDGE) } else { room[1] + (room[3] - room[1] - high) / 2 })
+    let _ = Own.ole(0)
+    let made = if bar { open_bar(title, [x, y, wide, high]) } else { make_window(title, 0, style, [x, y, wide, high]) }
+    if made == 0 { return false }
+    set(here(), WIN, made)
+    put(FIRST, made)
+    put(TOLD, Own.message(smooth.os.wide("BloodySmoothSettings")).to_u64())
+    let _ = Own.clip_news(made)
+    if !bar {
+        let _ = smooth.window.Win.about_set(made, 33, [2, 0, 0, 0], 4)
+        for which in [0u64, 1] { let _ = Own.send(made, 0x80, which, theirs(!tabs, Ink.measure_at(if which == 0 { 49 } else { 11 }, real))) }
+        Own.taskbar_as(made, !tabs)
+        if title == "Task Manager" { let _ = Own.mark(made, smooth.os.wide("BloodySmoothTasks"), 1) } else { Own.drop_open(made) }
+        return true
+    }
+    if !smooth.os.env("BLOODY_SMOOTH_HOME").is_empty() { let _ = Own.mark(made, smooth.os.wide("BloodySmoothApart"), if smooth.os.env("BLOODY_SMOOTH_TEST_ALONE").is_empty() { 1 } else { 2 }) }
+    set_rect(here(), ROOM, room)
+    set_rect(here(), ALL, room)
+    put(COUNT, 1)
+    smooth.glide.open(made)
+    let glass = smooth.glass.open(made)
+    put_yes(NO_GLASS, !glass)
+    put_yes(SOLID, !glass)
+    put(SHELL_NEWS, Own.message(smooth.os.wide("SHELLHOOK")).to_u64())
+    let _ = Own.shell_news(made)
+    true
+}
+fn window_kind() -> bool needs { smooth.os.Os, smooth.window.Win, Own } {
+    let class = smooth.os.wide(KIND)
+    let about = Vec.filled<u8>(72, 0u8)
+    about.put_u32_le(0, 0xB)
+    about.put_u64_le(8, smooth.window.Win.address(Own.on_message(), 0, 0))
+    about.put_u64_le(24, smooth.window.Win.module(0))
+    about.put_u64_le(40, smooth.window.Win.cursor(0, 32512))
+    about.put_u64_le(64, smooth.os.at_wide(mut class))
+    let made = smooth.window.Win.class_make(about)
+    smooth.os.keep(class)
+    made != 0
+}
+fn make_window(title: str, more: u32, style: u32, r: [i32; 4]) -> u64 needs { smooth.os.Os, smooth.window.Win } {
+    let t = smooth.os.wide(title)
+    let h = smooth.window.Win.make(more, smooth.os.wide(KIND), smooth.os.at_wide(mut t), style, r[0], r[1], r[2], r[3], 0, 0, smooth.window.Win.module(0), 0)
+    smooth.os.keep(t)
+    h
+}
+fn open_bar(title: str, r: [i32; 4]) -> u64 needs { smooth.os.Os, smooth.window.Win, Own } {
+    let h = make_window(title, 0x80000 | smooth.window.FLOATS, 0x80000000, r)
+    if h != 0 { let _ = smooth.window.Win.about_set(h, 33, [1, 0, 0, 0], 4); Own.drop_open(h) }
+    h
+}
+
+// ---- Small things ----
+
+@export("sb_every")
+pub fn every(ms: u32) needs { smooth.os.Os, smooth.window.Win } { timer(TIMER_TICK, ms) }
+@export("sb_turn_soon")
+pub fn turn_soon(ms: u32) needs { smooth.os.Os, smooth.window.Win } { timer(TIMER_TURN, ms) }
+/// The next step of a long title, again and again after so many milliseconds. 0 ends that.
+@export("sb_roll")
+pub fn roll(ms: u32) needs { smooth.os.Os, smooth.window.Win } { timer(TIMER_ROLL, ms) }
+/// Asks for frames about sixty times a second, as long as something moves.
+@export("sb_frames")
+pub fn frames(on: u32) needs { smooth.os.Os, smooth.window.Win } { timer_of(win(), TIMER_FRAME, if on != 0 { 15 } else { 0 }) }
+/// Listens to the sound that plays, fifteen times a second, unless Windows is told to show no movement.
+@export("sb_wave")
+pub fn wave(on: u32) needs { smooth.os.Os, smooth.window.Win, Own } { timer(TIMER_WAVE, if on != 0 && moves() != 0 { 66 } else { 0 }) }
+/// Whether things may move, which Windows can be told not to do.
+@export("sb_moves")
+pub fn moves() -> u32 needs { Own } { let on: [i32; 1] = [1]; let _ = Own.setting(0x1042, 0, mut on, 0); if on[0] != 0 { 1 } else { 0 } }
+@export("sb_close")
+pub fn close() needs { smooth.os.Os } { let _ = smooth.os.Os.post(get(FIRST), 0x10, 0, 0) }
+@export("sb_title")
+pub fn title(s: [u8]) needs { smooth.os.Os, Own } { let _ = Own.title(win(), smooth.os.wide(smooth.language.said_in(s))) }
+/// Lets the other windows of ours know that settings are different.
+@export("sb_tell")
+pub fn tell_others() needs { smooth.os.Os } { for h in smooth.os.windows(0) { if !is_ours(h) && smooth.os.class_of(h) == KIND { let _ = smooth.os.Os.post(h, get(TOLD).to_u32(), 0, 0) } } }
+
+/// For `files.blood`: the window that a file operation belongs to, and the count of operations under way.
+@export("layer_job")
+pub fn job() -> u64 needs { smooth.os.Os } { put_int(JOBS, int(JOBS) + 1); get(FIRST) }
+@export("layer_job_done")
+pub fn job_done(h: u64) needs { smooth.os.Os } { let _ = smooth.os.Os.post(h, MSG_JOB, 0, 0) }
+/// Tells of changes in one folder from now on, or of none.
+@export("layer_watch")
+pub fn watch(h: u64) needs { smooth.os.Os, Own } { let was = get(WATCH); if was != 0 { let _ = Own.folder_end(was) }; put(WATCH, if h == smooth.os.NONE { 0 } else { h }) }
+
+/// Files are over a window (1), were dropped (2), left again (0), or a drag of our own ended (3). Returns whether the
+/// program could be told now.
+@export("layer_drag")
+pub fn drag(x: i32, y: i32, how: i32) -> bool needs { smooth.os.Os, smooth.window.Win, smooth.reader.Reader, Own } {
+    let p: [i32; 2] = [x, y]
+    if !is_bar() {
+        if !waits() { return false }
+        let _ = smooth.reader.Reader.to_window(win(), mut p)
+        emit(DRAG, points(p[0]), points(p[1]), how)
+        return true
+    }
+    // Files that leave are not over any bar, so they were over the one from before.
+    if how != 0 { for i in 0..get(COUNT) { let r = smooth.window.rect_of(at(bar_at(i), WIN)); if is_in(r, x, y) { put(DRAG_SIDE, i) } } }
+    if get(DRAG_SIDE) >= get(COUNT) { put(DRAG_SIDE, 0) }
+    let over = get(DRAG_SIDE)
+    if waits() { use_side(over) }
+    let _ = smooth.reader.Reader.to_window(at(bar_at(over), WIN), mut p)
+    p[1] -= int_at(bar_at(over), ORIGIN)
+    if waits() { emit(DRAG, points(p[0]), points(p[1]), how); return true }
+    // Without the end the panel would stay open.
+    if how != 1 { put_int(LATE, points(p[0])); put_int(LATE + 1, points(p[1])); put_int(LATE + 2, how); put(LATE_SIDE, over); timer(TIMER_DRAG, 20) }
+    false
+}
+fn is_in(r: [i32; 4], x: i32, y: i32) -> bool { x >= r[0] && x < r[2] && y >= r[1] && y < r[3] }
+
+// ---- The text field ----
+
+/// The paper of the text field, which is the raised one of the folder window.
+fn edit_paper() -> u32 needs { smooth.os.Os } { let c = tone(0xFF2B2B2B, get(LIT) != 0); (c & 255) << 16 | c & 0xFF00 | c >> 16 & 255 }
+
+/// Enter and Escape end the typing, and so does the focus going elsewhere. The news is posted, because the program destroys
+/// the field when it hears it, and a window must not go away in the middle of its own message.
+@c_fn("smooth_layer_edit")
+pub fn on_edit(h: u64, m: u32, w: u64, l: u64) -> i64 {
+    provide { smooth.os.Os, Own, std.Unsafe } { provide { smooth.os.Com } {
+        if m == 0x3D { smooth.reader.field(h) }
+        let what: u64 = if m == 8 { 3 } else if m != 0x100 { 9 } else if w == 13 { 1 } else if w == 27 { 0 } else if w == 9 && get(EDIT_TABS) != 0 { if is_down(0x10) { 5 } else { 4 } } else { 9 }
+        if what != 9 { let _ = smooth.os.Os.post(win(), MSG_EDIT, what, h.to_i64()); if m != 8 { return 0 } }
+        if m == 0x102 && (w == 13 || w == 27 || w == 9) { return 0 }
+        Own.pass_on(get(EDIT_USUAL), h, m, w, l)
+    } }
+}
+@export("sb_edit_end")
+pub fn edit_end() needs { smooth.os.Os, smooth.window.Win, Own } {
+    let e = get(EDIT)
+    put(EDIT, 0)
+    if e != 0 { let _ = smooth.window.Win.unmake(e); let _ = Own.focus(win()) }
+}
+/// Opens the text field. With `stem` 1, a name is selected up to its ending. With 2 there are more fields, and Tab is told
+/// as 4 or 5.
+@export("sb_edit")
+pub fn edit(x: i32, y: i32, w: i32, h: i32, s: [u8], stem: u32) needs { smooth.os.Os, smooth.window.Win, Own } {
+    let u = smooth.os.wide(smooth.language.said_in(s))
+    let n = u.len() - 1
+    let end = n
+    if stem == 1 { while end > 0 && u[end - 1] != '.' { end -= 1 }; end = if end > 1 { end - 1 } else { n } }
+    edit_end()
+    put_yes(EDIT_TABS, stem == 2)
+    if get(EDIT_FONT) != 0 { let _ = smooth.window.Win.forget(get(EDIT_FONT)) }
+    put(EDIT_FONT, smooth.window.Win.font(-px(13), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, smooth.os.wide(smooth.os.text_at(face()))))
+    if get(EDIT_BRUSH) == 0 { put(EDIT_BRUSH, smooth.window.Win.brush(edit_paper())) }
+    let e = smooth.window.Win.make(0, smooth.os.wide("EDIT"), smooth.os.at_wide(mut u), 0x50000080, px(x), px(y), px(w), px(h), win(), 0, 0, 0)
+    smooth.os.keep(u)
+    if e == 0 { return }
+    let _ = Own.send(e, 0x30, get(EDIT_FONT), 0)
+    let _ = Own.send(e, 0xB1, 0, end)
+    put(EDIT_USUAL, Own.about(e, -4, Own.on_edit()))
+    put(EDIT, e)
+    let _ = Own.focus(e)
+}
+@export("sb_edit_text")
+pub fn edit_text(mut out: [u8]) -> u64 needs { smooth.os.Os } {
+    if get(EDIT) == 0 { return 0 }
+    let b = smooth.os.room(1024)
+    let n = smooth.os.Os.title(get(EDIT), mut b.slice_mut(0, 1024), 1024)
+    let s = std.bytes.of_str(smooth.os.first(b, std.num.max(n, 0).to_u32()))
+    if s.len() > out.len { return 0 }
+    for i in 0..s.len() { out[i] = s[i] }
+    s.len()
+}
+
+// ---- Menus ----
+
+/// Dark menus have no documented call; these two are what Windows' own programs use, by number.
+fn menus_look() needs { smooth.os.Os, smooth.os.Com, Own } {
+    let look = get(LIT) + 1
+    if get(MENU_LOOK) == look { return }
+    put(MENU_LOOK, look)
+    let h = smooth.os.Os.library(smooth.os.wide("uxtheme.dll"), 0, 0x800)
+    let mode = Own.by_number(h, 135)
+    let flush = Own.by_number(h, 136)
+    if mode != 0 && flush != 0 { let _ = smooth.os.Com.call0(mode, if look == 2 { 3 } else { 2 }); let _ = smooth.os.Com.call0(flush, 0) }
+}
+/// Given for x, the menu opens where the desktop was clicked.
+const AT_POINTER: i32 = -32768
+/// Shows a menu and waits for the choice: the number of the line from 1, or 0. A line "-" separates, and "!" before a line
+/// greys it out, and a 2 ticks it. A line that begins with 3 opens a menu of its own with the lines up to one that is only
+/// a 4.
+@export("sb_menu")
+pub fn menu(lines: [u8], x: i32, y: i32) -> u32 {
+    provide { smooth.os.Os, smooth.window.Win, smooth.shell.Keyboard, Own, std.Unsafe } { provide { smooth.os.Com } { chosen(smooth.language.said_in(lines), x, y) } }
+}
+fn chosen(lines: str, x: i32, y: i32) -> u32 needs { smooth.os.Os, smooth.os.Com, smooth.window.Win, smooth.shell.Keyboard, Own } {
+    menus_look()
+    let whole = Own.menu()
+    let m = whole
+    let id: u64 = 0
+    // The last line may have an end, too.
+    let last = if lines.ends_with("\n") { lines.len() - 1 } else { lines.len() }
+    let all = lines[0..last].clone()
+    for line in all.split("\n") {
+        id += 1
+        let sign: u8 = if line.is_empty() { 0 } else { line.byte(0) }
+        let rest = smooth.os.wide(if sign == 3 || sign == 2 || sign == '!' { line[1..line.len()].clone() } else { line.clone() })
+        if sign == 3 { let inner = Own.menu(); let _ = Own.menu_add(whole, 0x10, inner, .Some(rest)); m = inner }
+        else if sign == 4 { m = whole }
+        else if line == "-" { let _ = Own.menu_add(m, 0x800, 0, .None) }
+        else { let _ = Own.menu_add(m, if sign == '!' { 1 } else if sign == 2 { 8 } else { 0 }, id, .Some(rest)) }
+    }
+    let bar = is_bar()
+    let on_desk = x == AT_POINTER
+    let below = bar && get(AT_TOP) != 0 && y < 0
+    let p: [i32; 2] = [0, 0]
+    if on_desk { let q = Own.desk_at(); p = [smooth.window.across(q), smooth.window.along(q)] } else {
+        let (off_x, off_y) = aside(bar)
+        p = [px(x) + off_x, (if below { px(BAR - y) } else { down(y) }) + off_y]
+        let _ = smooth.window.Win.to_screen(win(), mut p)
+    }
+    // A menu only goes away by a click elsewhere when its window is in front, which the bar never is by itself.
+    let front = smooth.os.Os.front()
+    if bar { if front != 0 && !is_ours(front) { put(BEFORE, front) }; to_front(win()) }
+    let got = Own.menu_show(whole, 0x102 | (if !bar || on_desk { 0 } else if below { 4 } else { 0x24 }), p[0], p[1], win(), 0)
+    // After a click on the desktop the keyboard belongs to the desktop, as it does with the menu of Windows.
+    if on_desk && smooth.os.Os.is_window(Own.desk_under()) != 0 { front = Own.desk_under() }
+    if bar && front != 0 { let _ = smooth.os.Os.window_front(front) }
+    let _ = Own.menu_end(whole)
+    got
+}
+
+// ---- The keyboard ----
+
+/// Brings a window to the front. Windows allows that to the program in front and to the one that sent the last key. So a key
+/// that means nothing is sent first. A real key may come in between, such as Ctrl that is let go after Ctrl+Alt+Tab, and then
+/// the other program has the last one again. Therefore each try sends its own.
+@export("layer_front")
+pub fn to_front(h: u64) needs { smooth.os.Os, smooth.shell.Keyboard } {
+    let _ = smooth.os.Os.window_front(h)
+    for k in 0u32..20 {
+        if smooth.os.Os.front() == h { break }
+        smooth.shell.press([0xE8, -0xE8])
+        // The first try is at once, the later ones give the key a moment to arrive.
+        if k > 0 { smooth.os.Os.sleep(5) }
+        let _ = smooth.os.Os.window_front(h)
+    }
+}
+
+// ---- Looks ----
+
+/// Takes the light or the dark theme for everything in this window.
+@export("sb_look")
+pub fn look(light: u32) needs { smooth.os.Os, smooth.window.Win } {
+    put(LIT, if light != 0 { 1 } else { 0 })
+    dark_frame(win())
+    for i in 0..get(COUNT) { dark_frame(at(bar_at(i), WIN)) }
+    if !is_bar() { let _ = smooth.window.Win.about_set(win(), 35, if light != 0 { [0xF1, 0xF1, 0xF1, 0] } else { [0x16, 0x16, 0x18, 0] }, 4) }
+    if get(EDIT_BRUSH) != 0 { let _ = smooth.window.Win.forget(get(EDIT_BRUSH)); put(EDIT_BRUSH, 0) }
+    if get(EDIT) != 0 { put(EDIT_BRUSH, smooth.window.Win.brush(edit_paper())); let _ = smooth.window.Win.again(get(EDIT), .None, 1) }
+    all_again()
+}
+fn dark_frame(h: u64) needs { smooth.os.Os, smooth.window.Win } { let _ = smooth.window.Win.about_set(h, 20, [if get(LIT) != 0 { 0 } else { 1 }, 0, 0, 0], 4) }
+
+/// Where the typeface lies that is written with.
+@export("layer_face")
+pub fn face() -> u64 needs { smooth.os.Os } { let b = base(); let p = b + FACE * 8; if at(b, FACE) == 0 { smooth.os.Os.copy_to(p, smooth.os.wide("Segoe UI"), 18) }; p }
+@c_fn("smooth_face_there")
+pub fn face_there(about: u64, _m: u64, _kind: u32, found: u64) -> i32 { provide { smooth.os.Os } { smooth.os.move_bytes(found, about + 28, 64) }; 0 }
+/// Writes with this typeface from now on, or with the usual one when there is none of that name. Returns whether there is.
+@export("sb_face")
+pub fn use_face(s: [u8]) -> u32 needs { smooth.os.Os, smooth.window.Win, Ink } {
+    let name = smooth.language.said_in(s)
+    let found = Vec.filled<u8>(64, 0u8)
+    let usual = Vec.filled<u8>(64, 0u8)
+    let u = smooth.os.wide_bytes(name)
+    if !name.is_empty() && u.len() <= 64 {
+        let about = Vec.filled<u8>(92, 0u8)
+        about[23] = 1
+        for i in 0..u.len() { about[28 + i] = u[i] }
+        let _ = Ink.faces(get(INK_DC), about, Ink.face_there(), smooth.os.at(mut found), 0)
+    }
+    let there = found[0] != 0 || found[1] != 0
+    Ink.usual_face(smooth.os.at(mut usual))
+    let to = if there { name } else { smooth.os.text_in(usual, 0, 32) }
+    if smooth.os.text_at(face()) != to {
+        let w = smooth.os.wide(to)
+        smooth.os.Os.copy_to(face(), w, w.len() * 2)
+        forget_fonts()
+        all_again()
+    }
+    if there { 1 } else { 0 }
+}
+/// The size of everything, in percent of what is usual on the screen.
+@export("sb_size")
+pub fn size(to: u32) needs { smooth.os.Os, smooth.window.Win, Ink, Own } {
+    if to.to_i32() == percent() { return }
+    put(PERCENT, to.to_u64())
+    if win() == 0 { return }
+    for i in 0..std.num.max(get(COUNT), 1) { set_int(bar_at(i), DPI, sized_for(at(bar_at(i), WIN))) }
+    forget_fonts()
+    put(SPACE_DUE, 1)
+    if is_bar() { if get(SCREENS) != 0 { keep_spaces() } } else { let _ = smooth.os.Os.post(win(), 5, 0, 0) }
+    all_again()
+}

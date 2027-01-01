@@ -1,0 +1,181 @@
+/// Glass behind the bar: shapes with round ends that show the blurred desktop, drawn by Windows' own compositor. They are in
+/// a window of their own, right behind the one that is painted, because Windows puts such shapes over whatever their own
+/// window paints. Nothing here uses the graphics card from this process.
+namespace smooth.glass
+
+pub extern service Glass {
+    fn activate(name: u64, mut out: u64) -> i32 = "RoActivateInstance";
+    fn about_set(h: u64, which: i32, v: i64) -> i64 = "SetWindowLongPtrW";
+    fn cut(h: u64, shape: u64, again: i32) -> i32 = "SetWindowRgn";
+}
+
+pub const SIDES: u64 = 6
+const SHAPES: u64 = 24
+
+// What is kept: what makes things, the brushes (`BRUSH` is the one in use), and the screen that all of this is about. Then
+// for each screen its window, what hangs in it, and of each shape the picture, the picture as something with a brush, and
+// the form.
+const MAKER: u64 = 0
+const MAKER_FORMS: u64 = 1
+const MAKER_CUTS: u64 = 2
+const MAKER_WINDOWS: u64 = 3
+const LIVE: u64 = 4
+const PAPER: u64 = 5
+const BRUSH: u64 = 6
+const SIDE: u64 = 7
+const FIRST: u64 = 8
+const SIZE: u64 = 4 + SHAPES * 3
+const WINDOW: u64 = 0
+const TARGET: u64 = 1
+const CHILDREN: u64 = 2
+const COUNT: u64 = 3
+const PICTURE: u64 = 4
+const BRUSHED: u64 = 5
+const FORM: u64 = 6
+
+/// What a picture in the tree of the compositor is called.
+const VISUAL: str = "117e202d-a859-4c89-873b-c2aa566788e3"
+const ON_TOP: u64 = 0xFFFFFFFFFFFFFFFF
+
+fn base() -> u64 needs { smooth.os.Os } { smooth.os.numbers(smooth.os.GLASS, FIRST + SIDES * SIZE) }
+fn get(i: u64) -> u64 needs { smooth.os.Os } { smooth.os.number_at(base() + i * 8) }
+fn put(i: u64, v: u64) needs { smooth.os.Os } { smooth.os.put_number(base() + i * 8, v) }
+/// The numbers of the screen at hand.
+fn here() -> u64 needs { smooth.os.Os } { let b = base(); b + (FIRST + smooth.os.number_at(b + SIDE * 8) * SIZE) * 8 }
+
+pub fn use_side(i: u64) needs { smooth.os.Os } { put(SIDE, i) }
+
+/// Makes what all windows share.
+fn begin() -> bool needs { smooth.os.Os, smooth.os.Com, smooth.runtime.Runtime, Glass } {
+    let f = smooth.os.function("CoreMessaging.dll", "CreateDispatcherQueueController")
+    if f == 0 { return false }
+    // For the current thread.
+    let how = Vec.new<u8>()
+    how.push_u32_le(12)
+    how.push_u32_le(2)
+    how.push_u32_le(0)
+    let queue = Vec.filled<u8>(8, 0u8)
+    let hr = smooth.os.Com.call1(f, smooth.os.at(mut how), smooth.os.at(mut queue))
+    smooth.os.keep(how)
+    smooth.os.keep(queue)
+    if hr < 0 { return false }
+    let name = smooth.runtime.text_of("Windows.UI.Composition.Compositor")
+    let it: u64 = 0
+    hr = Glass.activate(name, mut it)
+    let _ = smooth.runtime.Runtime.text_free(name)
+    if hr < 0 { return false }
+    put(MAKER, smooth.os.face(it, "b403ca50-7f8c-4e83-985f-cc45060036d8"))
+    put(MAKER_FORMS, smooth.os.face(it, "48ea31ad-7fcd-4076-a79c-90cc4b852c9b"))
+    put(MAKER_CUTS, smooth.os.face(it, "7a38b2bd-cec8-4eeb-830f-d8d07aedebc3"))
+    put(MAKER_WINDOWS, smooth.os.face(it, "29e691fa-4567-4dca-b319-d0f207eb6807"))
+    let brushes = smooth.os.face(it, "c9dd8ef0-6eb1-4e3c-a658-675d9c64d4ab")
+    let behind = smooth.picture.made(brushes, 6, [])
+    if behind == 0 || get(MAKER) == 0 || get(MAKER_FORMS) == 0 || get(MAKER_CUTS) == 0 || get(MAKER_WINDOWS) == 0 { return false }
+    put(LIVE, as_brush(behind))
+    put(BRUSH, get(LIVE))
+    get(LIVE) != 0
+}
+fn as_brush(it: u64) -> u64 needs { smooth.os.Os, smooth.os.Com } { smooth.os.face(it, "ab0d7608-30c0-40e9-b568-b60a6bd1fb46") }
+
+/// Makes the glass of the screen at hand, behind this window. Returns whether Windows can.
+pub fn open(above: u64) -> bool needs { smooth.os.Os, smooth.os.Com, smooth.runtime.Runtime, smooth.window.Win, Glass } {
+    // Without a picture of its own, on top, in no list of windows, never with the keyboard, and the pointer goes through.
+    let h = smooth.window.made_by("BloodySmoothGlass", smooth.window.usual(), 0, 0x200000 | smooth.window.FLOATS | 0x20, [0, 0, 1, 1], 0)
+    let me = here()
+    smooth.os.put_number(me + WINDOW * 8, h)
+    if h == 0 || (get(LIVE) == 0 && !begin()) || smooth.window.Win.about_set(h, 17, [1, 0, 0, 0], 4) < 0 { return false }
+    let target = smooth.picture.made(get(MAKER_WINDOWS), 3, [h, 0])
+    let inside = smooth.os.face(target, "a1bea8ba-d726-4663-8129-6b5e7927ffa6")
+    let root = smooth.picture.made(get(MAKER), 9, [])
+    let picture = smooth.os.face(root, VISUAL)
+    if inside == 0 || picture == 0 || smooth.os.com1(inside, 7, picture) < 0 { return false }
+    smooth.os.put_number(me + TARGET * 8, target)
+    smooth.os.put_number(me + CHILDREN * 8, smooth.picture.made(root, 6, []))
+    for it in [inside, picture, root] { smooth.os.release(it) }
+    // A window that is owned always stays in front of its owner.
+    let _ = Glass.about_set(above, -8, h.to_i64())
+    true
+}
+
+/// Ends the glass of a screen that is gone. The bar in front of it goes with it, because this window owns it.
+pub fn close() needs { smooth.os.Os, smooth.os.Com, smooth.window.Win } {
+    let me = here()
+    for i in 0..smooth.os.number_at(me + COUNT * 8) { for k in [FORM, BRUSHED, PICTURE] { smooth.os.release(smooth.os.number_at(me + (k + i * 3) * 8)) } }
+    smooth.os.release(smooth.os.number_at(me + CHILDREN * 8))
+    smooth.os.release(smooth.os.number_at(me + TARGET * 8))
+    let h = smooth.os.number_at(me + WINDOW * 8)
+    if h != 0 { let _ = smooth.window.Win.unmake(h) }
+    for i in 0..SIZE { smooth.os.put_number(me + i * 8, 0) }
+}
+
+/// One more shape in the window at hand.
+fn add(me: u64) -> bool needs { smooth.os.Os, smooth.os.Com } {
+    let n = smooth.os.number_at(me + COUNT * 8)
+    let brushed = smooth.picture.made(get(MAKER), 22, [])
+    let picture = smooth.os.face(brushed, VISUAL)
+    let form = smooth.picture.made(get(MAKER_FORMS), 20, [])
+    let edge = smooth.os.face(form, "e985217c-6a17-4207-abd8-5fd3dd612a9d")
+    let cut = if edge == 0 { 0 } else { smooth.picture.made(get(MAKER_CUTS), 7, [edge]) }
+    let clip = smooth.os.face(cut, "1ccd2a52-cfc7-4ace-9983-146bb8eb6a3c")
+    if picture == 0 || clip == 0 || smooth.os.com1(brushed, 7, get(BRUSH)) < 0 || smooth.os.com1(picture, 15, clip) < 0 || smooth.os.com1(smooth.os.number_at(me + CHILDREN * 8), 9, picture) < 0 { return false }
+    for it in [clip, cut, edge] { smooth.os.release(it) }
+    let all = [picture, brushed, form]
+    for k in 0..all.len { smooth.os.put_number(me + (PICTURE + n * 3 + k) * 8, all[k]) }
+    smooth.os.put_number(me + COUNT * 8, n + 1)
+    true
+}
+
+/// Shows what is behind (0) or the wallpaper (1), both blurred by Windows. Returns whether Windows can.
+pub fn kind(paper: bool) -> bool needs { smooth.os.Os, smooth.os.Com } {
+    if get(LIVE) == 0 { return false }
+    if paper && get(PAPER) == 0 {
+        let maker = smooth.os.face(get(MAKER), "0d8fb190-f122-5b8d-9fdd-543b0d8eb7f3")
+        let it = smooth.picture.made(maker, 6, [])
+        smooth.os.release(maker)
+        if it == 0 { return false }
+        put(PAPER, as_brush(it))
+        smooth.os.release(it)
+        if get(PAPER) == 0 { return false }
+    }
+    put(BRUSH, get(if paper { PAPER } else { LIVE }))
+    for side in 0..SIDES {
+        let me = base() + (FIRST + side * SIZE) * 8
+        for i in 0..smooth.os.number_at(me + COUNT * 8) { let _ = smooth.os.com1(smooth.os.number_at(me + (BRUSHED + i * 3) * 8), 7, get(BRUSH)) }
+    }
+    true
+}
+
+fn window() -> u64 needs { smooth.os.Os } { smooth.os.number_at(here() + WINDOW * 8) }
+pub fn place(r: [i32; 4]) needs { smooth.os.Os, smooth.window.Win } { let _ = smooth.window.Win.place(window(), ON_TOP, r[0], r[1], r[2] - r[0], r[3] - r[1], 0x50) }
+/// The bar comes along, because this window owns it.
+pub fn raise() needs { smooth.os.Os, smooth.window.Win } { let _ = smooth.window.Win.place(window(), ON_TOP, 0, 0, 0, 0, 0x13) }
+pub fn hide() needs { smooth.os.Os, smooth.window.Win } { let h = window(); if h != 0 { let _ = smooth.window.Win.show(h, 0) } }
+/// Takes over the region of Windows.
+pub fn cut(shape: u64) needs { smooth.os.Os, Glass } { let _ = Glass.cut(window(), shape, 0) }
+
+/// Two numbers of four bytes in one, as Windows takes a size.
+fn pair(a: i32, b: i32) -> u64 { f32.to_bits(a.to_f32()).to_u64() | f32.to_bits(b.to_f32()).to_u64() << 32 }
+
+/// Puts the shapes at these places, as round and as strong as they are.
+pub fn shapes(all: [smooth.glide.Shape]) needs { smooth.os.Os, smooth.os.Com } {
+    if get(BRUSH) == 0 { return }
+    let me = here()
+    let n = std.num.min(all.len, SHAPES)
+    while smooth.os.number_at(me + COUNT * 8) < n { if !add(me) { return } }
+    let place = Vec.filled<u8>(16, 0u8)
+    for i in 0..smooth.os.number_at(me + COUNT * 8) {
+        let picture = smooth.os.number_at(me + (PICTURE + i * 3) * 8)
+        let _ = smooth.os.com1(picture, 19, if i < n { 1 } else { 0 })
+        if i >= n { continue }
+        let s = all[i]
+        let form = smooth.os.number_at(me + (FORM + i * 3) * 8)
+        let size = pair(s.r[2] - s.r[0], s.r[3] - s.r[1])
+        place.put_u64_le(0, pair(s.r[0], s.r[1]))
+        let _ = smooth.os.com1(picture, 21, smooth.os.at(mut place))
+        let _ = smooth.os.com1(picture, 36, size)
+        let _ = smooth.os.Com.call_part(smooth.os.entry(picture, 23), picture, s.strong.to_f32() / 1000.0, 0)
+        let _ = smooth.os.com1(form, 11, size)
+        let _ = smooth.os.com1(form, 7, pair(s.round, s.round))
+    }
+    smooth.os.keep(place)
+}

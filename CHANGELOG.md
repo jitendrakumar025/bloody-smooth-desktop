@@ -1,5 +1,11 @@
 # Changes
 
+## 0.39.0
+
+- Changed: drawing the windows and all in them, the blurred glass, gliding, the keyboard shortcuts and the names for screen readers are now written in Blood instead of C. This is the last step of moving the program to Blood: no C is left in it.
+- Faster: lines in charts, and filled shapes.
+- Fixed: icons in a list that is scrolled could be painted a little too high.
+
 ## 0.38.0
 
 - Changed: the icons of the bar, live previews, name labels, the volume, the quick settings, music and notifications, Alt+Tab, the menu of the desktop, the colour picker and dragging files are now written in Blood instead of C. This is the sixth step of moving the program to Blood. What is left in C draws the windows, listens to the keyboard and talks to screen readers.

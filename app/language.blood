@@ -52,7 +52,7 @@ pub fn now() -> i32 needs { smooth.os.Os, Language } {
     let _ = swap(to)
     to
 }
-/// For a test in `native/layer.c`: another language for a moment, without anything being painted again.
+/// For a test in `layer.blood`: another language for a moment, without anything being painted again.
 @export("words_try")
 pub fn attempt(to: i32) -> i32 needs { smooth.os.Os } { swap(if to < 16 { to } else { -1 }) }
 
@@ -79,8 +79,14 @@ pub fn face(out: u64) needs { smooth.os.Os } {
 }
 
 /// Whether there is anything in a text that stands for words.
-@export("words_marked")
-pub fn marked(s: [u8]) -> bool { for b in s { if b == TEXT || b == KEYS { return true } }; false }
+pub fn is_marked(s: [u8]) -> bool { for b in s { if b == TEXT || b == KEYS { return true } }; false }
+/// The text with the words of the user's language in it.
+pub fn said_in(s: [u8]) -> str needs { smooth.os.Os } {
+    if !is_marked(s) { return std.text.from_utf8_lossy(s) }
+    let b = Vec.filled<u8>(6000, 0u8)
+    let n = smooth.os.Os.words(s, mut b.slice_mut(0, 6000))
+    std.text.from_utf8_lossy(b.view_of()[0..n])
+}
 /// The text with the words of the language in it. Returns how long that is, at most as long as there is room for.
 @export("sb_words")
 pub fn open(s: [u8], mut out: [u8]) -> u64 needs { smooth.os.Os, Language } { smooth.tongue.say(now(), s, mut out) }

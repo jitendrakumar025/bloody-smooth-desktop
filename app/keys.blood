@@ -1,0 +1,205 @@
+/// The shortcuts that have to see keys before Windows' Explorer does: the Windows key, the volume keys, Win+V and Ctrl+V on
+/// the desktop. And pressing Ctrl+V in another window. Which keys are taken is known, nothing else about keys is stored.
+namespace smooth.keys
+
+extern service Keys {
+    fn hot(h: u64, id: i32, how: u32, key: u32) -> i32 = "RegisterHotKey";
+    fn hot_end(h: u64, id: i32) -> i32 = "UnregisterHotKey";
+    /// The window that had the keyboard before the bar took it.
+    fn before() -> u64 = "layer_before";
+    @c_symbol("smooth_keys")
+    fn hook() -> std.ffi.CFn<fn(i32, u64, u64) -> i64>;
+    @c_symbol("smooth_keys_thread")
+    fn listener() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("smooth_keys_paste")
+    fn paster() -> std.ffi.CFn<fn(u64) -> u32>;
+}
+
+/// `WM_APP` + 8 tells the bar of a shortcut: these, and for an app on the bar its digit more than APP or NEW.
+const HOT: u32 = 0x8008
+const CLIPS: u64 = 1
+const START: u64 = 9
+const QUICK: u64 = 10
+const HOME: u64 = 11
+const TRAY: u64 = 12
+const SEARCH: u64 = 13
+const SOUND: u64 = 14
+const MUTE: u64 = 15
+const LOUDER: u64 = 17
+const FILES: u64 = 18
+const APP: u64 = 100
+const NEW: u64 = 120
+const PASTE: u64 = 131
+
+/// Which shortcuts are ours: 1 Win+V, 2 Alt+Tab, 4 Ctrl+Shift+Escape, 8 Alt+Space, 16 the Windows key, 32 the volume keys,
+/// 64 the Windows key with E, 128 Ctrl+V on the desktop.
+const WIN_V: u32 = 1
+const SPACE: u32 = 8
+const WIN_ALL: u32 = 16
+const VOLUME: u32 = 32
+const WIN_E: u32 = 64
+const DESK_V: u32 = 128
+
+const SHIFT: u32 = 0x10
+const CTRL: u32 = 0x11
+const ALT: u32 = 0x12
+const ESCAPE: u32 = 0x1B
+const PICTURE: u32 = 0x2C
+const WIN: u32 = 0x5B
+const WIN_RIGHT: u32 = 0x5C
+/// A key that means nothing. Without a key in between, letting go of the Windows key would open Windows' Start.
+const NOTHING: u32 = 0xE8
+
+// What is kept: the shortcuts that are ours, when the key for a picture of the screen was pressed, whether a window is
+// dragged by its preview (1, and 2 once Escape was pressed), whether nothing else was pressed since the Windows key went
+// down, whether V was taken, whether a thread listens, and whether Alt+Space is ours. From HELD on the keys that were taken
+// and are still down, each with the time.
+const WHICH: u64 = 0
+const SNAPPED: u64 = 1
+const DRAGGING: u64 = 2
+const ALONE: u64 = 3
+const EATEN: u64 = 4
+const LISTENS: u64 = 5
+const SPACE_OURS: u64 = 6
+const HELD: u64 = 16
+
+fn get(i: u64) -> u64 needs { smooth.os.Os } { smooth.os.note(smooth.os.KEYS, i) }
+fn put(i: u64, v: u64) -> u64 needs { smooth.os.Os } { smooth.os.put_note(smooth.os.KEYS, i, v) }
+fn held(key: u32) -> bool needs { smooth.window.Win } { smooth.window.is_held(key.to_i32()) }
+fn tell(what: u64) needs { smooth.os.Os } { let _ = smooth.os.Os.post(smooth.os.Os.window(), HOT, what, 0) }
+fn press_nothing() needs { smooth.shell.Keyboard } { smooth.shell.press([NOTHING.to_i32(), -NOTHING.to_i32()]) }
+
+/// What a key that went down means, or 0 when it is not for us. The volume keys still need a sound output, and Ctrl+V a
+/// desktop.
+pub fn meaning(c: u32, which: u32, win: bool, ctrl: bool, shift: bool, alt: bool) -> u64 {
+    let plain = !ctrl && !shift && !alt
+    if which & VOLUME != 0 && c >= 0xAD && c <= 0xAF { return MUTE + (c - 0xAD).to_u64() }
+    if c == 'E' && win && plain { return if which & WIN_E != 0 { FILES } else { 0 } }
+    if which & DESK_V != 0 && c == 'V' && ctrl && !win && !shift && !alt { return PASTE }
+    if which & WIN_ALL == 0 || alt { return 0 }
+    if !win { return if c == ESCAPE && ctrl && !shift { START } else { 0 } }
+    if !ctrl && c >= '1' && c <= '9' { return (if shift { NEW } else { APP }) + (c - '0').to_u64() }
+    if ctrl { return if !shift && c == 'V' { SOUND } else { 0 } }
+    if shift { return 0 }
+    if c == 'A' { QUICK } else if c == 'N' { HOME } else if c == 'B' { TRAY } else if c == 'S' { SEARCH } else { 0 }
+}
+
+/// Looks at one key. Returns whether nobody else shall see it. The Windows key itself always goes on to Windows, so all
+/// combinations that are not ours work as ever.
+fn taken(c: u32, time: u32, down: bool) -> bool needs { smooth.os.Os, smooth.window.Win, smooth.shell.Keyboard, smooth.desk_menu.Mouse } {
+    if c == NOTHING || c > 255 { return false }
+    let place = HELD + (c & 63).to_u64()
+    let was = get(place)
+    let again = false
+    if was & 0xFFFF == c.to_u64() {
+        if !down { let _ = put(place, 0); return true }
+        // The end of a key can get lost, when the screen is locked for example. A key that repeats comes sooner than this.
+        again = time.wrapping_sub((was >> 32).to_u32()) < 1500
+    }
+    let which = get(WHICH).to_u32()
+    // While this program does not answer, the keys do what they always did.
+    if which & (WIN_ALL | VOLUME | WIN_E | DESK_V) == 0 || smooth.window.Win.is_stuck(smooth.os.Os.window()) != 0 { let _ = put(ALONE, 0); return false }
+    let win = held(WIN) || held(WIN_RIGHT)
+    let ctrl = held(CTRL)
+    let shift = held(SHIFT)
+    let alt = held(ALT)
+    if c == WIN || c == WIN_RIGHT {
+        if down { if !held(c) { let _ = put(ALONE, if !win && !ctrl && !shift && !alt { 1 } else { 0 }) }; return false }
+        if put(ALONE, 0) == 0 || which & WIN_ALL == 0 { return false }
+        // Windows opens its Start when nothing comes between the two halves of this key, so something does.
+        let b = smooth.shell.pressed([NOTHING.to_i32(), -NOTHING.to_i32(), -c.to_i32()])
+        b.put_u32_le(80 + 12, 3)
+        if smooth.shell.Keyboard.send(3, b, 40) != 3 { return false }
+        tell(START)
+        return true
+    }
+    if !down { return false }
+    let _ = put(ALONE, 0)
+    let what = meaning(c, which, win, ctrl, shift, alt)
+    if what == 0 || (what >= MUTE && what <= LOUDER && !smooth.sound.is_there()) || (what == PASTE && !smooth.desk_menu.pastes()) { return false }
+    let _ = put(place, std.num.max(time, 1).to_u64() << 32 | c.to_u64())
+    // A key that is held counts once, but the volume goes on.
+    if again && !(what > MUTE && what <= LOUDER) { return true }
+    if win { press_nothing() }
+    tell(what)
+    true
+}
+
+/// Windows' Explorer holds Win+V and does not share it, so it has to be taken before Explorer sees it.
+fn clips_taken(down: bool) -> bool needs { smooth.os.Os, smooth.window.Win, smooth.shell.Keyboard } {
+    if !down { return put(EATEN, 0) != 0 }
+    if get(EATEN) != 0 { return true }
+    if get(WHICH).to_u32() & WIN_V == 0 || !(held(WIN) || held(WIN_RIGHT)) || held(CTRL) || held(SHIFT) || held(ALT) { return false }
+    let _ = put(EATEN, 1)
+    press_nothing()
+    tell(CLIPS)
+    true
+}
+
+@c_fn("smooth_keys")
+pub fn hook(code: i32, w: u64, l: u64) -> i64 {
+    provide { smooth.os.Os, smooth.window.Win, smooth.window.Bar, smooth.shell.Keyboard, smooth.desk_menu.Mouse } {
+        if code != 0 || smooth.os.number_at(l + 16) == smooth.shell.OURS { return smooth.desk_menu.Mouse.next(0, code, w, l) }
+        let c = smooth.os.half_at(l)
+        let down = w == 0x100 || w == 0x104
+        if c == PICTURE { let _ = put(SNAPPED, smooth.os.Os.ticks()) }
+        if c == ESCAPE && get(DRAGGING) != 0 { if w == 0x100 { let _ = put(DRAGGING, 2) }; return 1 }
+        if smooth.turn_keys.key(c, smooth.os.half_at(l + 4), down, get(WHICH).to_i32()) || taken(c, smooth.os.half_at(l + 12), down) || (c == 'V' && clips_taken(down)) { return 1 }
+        smooth.desk_menu.Mouse.next(0, code, w, l)
+    }
+}
+
+/// Windows takes the hook away when this program ends.
+@c_fn("smooth_keys_thread")
+pub fn listener(_x: u64) -> u32 {
+    provide { smooth.os.Os, smooth.window.Win, smooth.desk_menu.Mouse, Keys } {
+        let _ = smooth.os.Os.thread_class(smooth.os.Os.thread_me(), 15)
+        if smooth.desk_menu.Mouse.listen(13, Keys.hook(), smooth.window.Win.module(0), 0) == 0 { return 0 }
+        let m = Vec.filled<u8>(48, 0u8)
+        while smooth.window.Win.message(mut m.slice_mut(0, 48), 0, 0, 0) > 0 { let _ = smooth.window.Win.hand_out(m) }
+    }
+    0
+}
+
+/// Takes these shortcuts, and leaves the others to Windows. All go back when the program ends. When another program
+/// already has Alt+Space, it stays there and this returns 0.
+@export("sb_keys")
+pub fn take(which: u32) -> u32 needs { smooth.os.Os, Keys } {
+    let _ = put(WHICH, which.to_u64())
+    if which & ~SPACE != 0 && put(LISTENS, 1) == 0 && !smooth.os.start(Keys.listener(), 0) { let _ = put(LISTENS, 0) }
+    let bar = smooth.os.Os.window()
+    if which & SPACE == 0 { if put(SPACE_OURS, 0) != 0 { let _ = Keys.hot_end(bar, 2) }; return 1 }
+    if get(SPACE_OURS) == 0 { let _ = put(SPACE_OURS, if Keys.hot(bar, 2, 0x4001, 0x20) != 0 { 1 } else { 0 }) }
+    get(SPACE_OURS).to_u32()
+}
+
+/// For `copied.blood`: how long ago the key for a picture of the screen was pressed, in milliseconds.
+@export("keys_snapped")
+pub fn snapped() -> u32 needs { smooth.os.Os } { let at = get(SNAPPED); if at == 0 { 0xFFFFFFFF } else { std.num.min(smooth.os.Os.ticks() - at, 0xFFFFFFFF).to_u32() } }
+/// For `peek.blood`: a window is dragged by its preview (1) or no longer (0). With -1 it only tells.
+@export("preview_dragging")
+pub fn dragging(to: i32) -> i32 needs { smooth.os.Os } { if to >= 0 { let _ = put(DRAGGING, to.to_u64()) }; get(DRAGGING).to_i32() }
+
+// ---- Pasting into another window ----
+
+/// Presses Ctrl+V in the window that had the keyboard before, once it has it again and no key is held that would change
+/// the meaning. When another window came to the front instead, nothing is pressed.
+@c_fn("smooth_keys_paste")
+pub fn paster(to: u64) -> u32 {
+    provide { smooth.os.Os, smooth.window.Win, smooth.shell.Keyboard } {
+        for i in 0..60 {
+            if i > 2 && smooth.os.Os.front() == to && !held(CTRL) && !held(SHIFT) && !held(ALT) && !held(WIN) && !held(WIN_RIGHT) {
+                let v: i32 = 'V'
+                let b = smooth.shell.pressed([CTRL.to_i32(), v, -v, -CTRL.to_i32()])
+                // These are for the other window, so they are not marked as ours.
+                for k in [0u64, 1, 2, 3] { b.put_u64_le(k * 40 + 24, 0) }
+                let _ = smooth.shell.Keyboard.send(4, b, 40)
+                break
+            }
+            smooth.os.Os.sleep(10)
+        }
+    }
+    0
+}
+@export("sb_paste_keys")
+pub fn paste() needs { smooth.os.Os, Keys } { let to = Keys.before(); if to != 0 { let _ = smooth.os.start(Keys.paster(), to) } }

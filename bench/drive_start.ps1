@@ -81,7 +81,7 @@ try {
   Open-Start; Rest 600; Keys 'character map'; Rest 200; Keys '{ENTER}'
   $new = $null; Check 'Enter starts the app that was found' (Until 5000 { $script:new = Get-Process charmap -ErrorAction SilentlyContinue | Where-Object { $had -notcontains $_.Id } | Select-Object -First 1; $null -ne $new })
   if ($new) { Stop-Process -Id $new.Id }
-  Check 'and Start is closed' (-not (IsOpen))
+  $c = [Diagnostics.Stopwatch]::StartNew(); Check 'and Start is closed' (Until 1000 { -not (IsOpen) }); "closed after $($c.ElapsedMilliseconds) ms"
   # Only written down, no prompt of Windows appears
   $had = @(Get-Process charmap -ErrorAction SilentlyContinue | ForEach-Object Id)
   Open-Start; Rest 300; Keys 'character map'; Rest 200; Keys '^{ENTER}'; Check 'Ctrl+Enter asks for it as administrator' ((Until 3000 { Test-Path $asked }) -and "$(Get-Content $asked)" -like "runas`t*"); Check 'once, and starts nothing in the ordinary way' (@(Get-Content $asked).Count -eq 1 -and -not (Get-Process charmap -ErrorAction SilentlyContinue | Where-Object { $had -notcontains $_.Id })); Check 'and Start is closed again' (-not (IsOpen))

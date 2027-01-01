@@ -1,0 +1,16 @@
+namespace smooth.reader
+
+test "what can be done with a thing" {
+    // A button is pressed, a box is ticked, and a line of a list can be chosen when a double click opens it.
+    assert has(BUTTON, 0, false, 0) && !has(BUTTON, 0, false, 1) && !has(BUTTON, 0, false, 2)
+    assert has(CHECK, ON, false, 1) && !has(CHECK, ON, false, 0)
+    assert has(ITEM, TWICE, false, 2) && !has(ITEM, 0, false, 2) && has(ITEM, 0, false, 0)
+    assert has(SLIDER, 0, false, 4) && has(SLIDER, 0, false, 5) && !has(EDIT, 0, false, 5) && has(EDIT, 0, false, 4)
+    assert has(BUTTON, SHUT, false, 3) && !has(BUTTON, 0, false, 3) && has(BUTTON, 0, true, 4) && !has(BUTTON, 0, false, 4)
+    assert has(ITEM, 0, false, 6) && !has(LIST, 0, false, 6)
+}
+test "lines of a list are told apart by their key" {
+    assert key_of([]) == 0
+    assert key_of(std.bytes.of_str("a")) == 0xE40C292C
+    assert key_of(std.bytes.of_str("foobar")) == 0xBF9CF968
+}

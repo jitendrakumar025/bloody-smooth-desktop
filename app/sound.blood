@@ -83,7 +83,7 @@ fn put_part(it: u64, n: u64, v: f32) needs { smooth.os.Os, smooth.os.Com } { let
 fn percent(v: f32) -> u32 { (v * 100.0 + 0.5).to_u32() }
 fn of_percent(n: i32) -> f32 { std.num.max(0, std.num.min(100, n)).to_f32() / 100.0 }
 
-/// For `native/layer.c`: how loud the sound output is at this moment, in thousandths. Nothing is recorded.
+/// For `layer.blood`: how loud the sound output is at this moment, in thousandths. Nothing is recorded.
 @export("bar_peak")
 pub fn peak() -> u32 { provide { smooth.os.Os, std.Unsafe } { provide { smooth.os.Com } { ((told_part(note(METER), 3) ?? 0.0) * 1000.0).to_u32() } } }
 
@@ -106,9 +106,7 @@ pub fn turn() { provide { smooth.os.Os, std.Unsafe } { provide { smooth.os.Com }
 /// Some outputs end the silence by themselves when they get louder, so turning it around could bring it back.
 @export("sb_volume_unmute")
 pub fn unmute() { provide { smooth.os.Os, std.Unsafe } { provide { smooth.os.Com } { mute(note(VOLUME), false) } } }
-/// For `native/keys.c`.
-@export("bar_has_volume")
-pub fn has_volume() -> bool needs { smooth.os.Os } { note(VOLUME) != 0 }
+pub fn is_there() -> bool needs { smooth.os.Os } { note(VOLUME) != 0 }
 
 // ---- For the quick settings ----
 

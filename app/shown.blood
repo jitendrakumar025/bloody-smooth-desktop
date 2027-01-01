@@ -212,7 +212,7 @@ fn thumb_in(x: i32, y: i32, size: i32, path: str, stamp: u32) needs { smooth.os.
     if p.at != 0 { let _ = Screen.paint(x, y, size, size, p.at, p.w.to_i32(), p.h.to_i32(), 0) }
 }
 
-/// For `native/layer.c`: a wallpaper that covers so many points, or 0 when it is not there yet.
+/// For `layer.blood`: a wallpaper that covers so many points, or 0 when it is not there yet.
 @export("wall_picture")
 pub fn wall(path: [u8], w: i32, h: i32) -> u64 {
     if path.len == 0 || path.len > 1000 || w <= 0 || h <= 0 { return 0 }
@@ -222,7 +222,7 @@ pub fn wall(path: [u8], w: i32, h: i32) -> u64 {
 @export("sb_walls_forget")
 pub fn walls_forget(but: [u8]) needs { smooth.os.Os } { clear(WALL, mark(std.text.from_utf8_lossy(but))) }
 
-/// For `native/layer.c`: a copied picture so many points large at most, and its size. Those that cover their place come at
+/// For `layer.blood`: a copied picture so many points large at most, and its size. Those that cover their place come at
 /// once from the small file, others a moment later.
 @export("clip_picture")
 pub fn copied(path: [u8], w: i32, h: i32, cover: bool, mut size: [i32]) -> u64 {

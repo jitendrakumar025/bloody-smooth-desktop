@@ -5,9 +5,9 @@ name=$1; shift
 dir=out/bench/$name
 mkdir -p $dir
 rm -f $dir/*.blood $dir/*.c
-for f in os disk system calendar $(sed -n 's/^\/\/ Blood: //p' bench/$name.c); do cp app/$f.blood $dir/; done
+for f in os cells disk system calendar $(sed -n 's/^\/\/ Blood: //p' bench/$name.c); do cp app/$f.blood $dir/; done
 native=""
-for f in cells.c $(sed -n 's|^// With: ||p' bench/$name.c); do cp app/native/$f $dir/; native="$native, \"$f\""; done
+for f in $(sed -n 's|^// With: ||p' bench/$name.c); do cp app/native/$f $dir/; native="$native, \"$f\""; done
 cat > $dir/go.c <<END
 #define main test_main
 #define wmain test_wmain
@@ -22,6 +22,12 @@ cat > $dir/words.blood <<'END'
 namespace smooth
 /// Without the texts of the program every key stands for itself.
 pub fn t(key: str) -> str { key.clone() }
+END
+[ -f $dir/deskview.blood ] && [ ! -f $dir/desk_menu.blood ] && cat > $dir/desk_menu.blood <<'END'
+namespace smooth.desk_menu
+/// Without the menu of the desktop nothing was clicked there.
+pub fn place_clicked() -> u64 { 0 }
+pub fn window_clicked() -> u64 { 0 }
 END
 [ -f $dir/files.blood ] && cat > $dir/taken.blood <<'END'
 namespace smooth.taken

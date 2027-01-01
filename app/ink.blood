@@ -1,0 +1,831 @@
+/// Painting: shapes, text, icons and pictures, in software.
+///
+/// A window is painted in strips of at most `STRIP` rows, so there is never a picture of a whole window in this process,
+/// except of the bar. All sizes that are asked for are in points; one point is one pixel at 100% scale. Only what has to be
+/// painted again is touched, and that keeps small changes cheap.
+///
+/// The pixels lie in memory of Windows. Functions whose name ends in `_in` do the work on them. They are called through
+/// `Ink` by their address, which makes a list of the memory, and a loop over that is as fast as one in C.
+namespace smooth.layer
+
+pub extern service Ink {
+    fn blit(to: u64, x: i32, y: i32, w: i32, h: i32, from: u64, from_x: i32, from_y: i32, how: u32) -> i32 = "BitBlt";
+    fn font_about(dc: u64, @ptr mut out: [u8]) -> i32 = "GetTextMetricsW";
+    fn text_cut(dc: u64, x: i32, y: i32, how: u32, @ptr r: [i32], @ptr s: [u16], n: u32, gaps: u64) -> i32 = "ExtTextOutW";
+    fn text_fits(dc: u64, @ptr s: [u16], n: i32, most: i32, mut fits: i32, each: u64, @ptr mut size: [i32]) -> i32 = "GetTextExtentExPointW";
+    fn icon_draw(dc: u64, x: i32, y: i32, icon: u64, w: i32, h: i32, step: u32, brush: u64, how: u32) -> i32 = "DrawIconEx";
+    fn icon_end(icon: u64) -> i32 = "DestroyIcon";
+    fn icon_in(@ptr path: [u16], which: i32, w: i32, h: i32, mut icon: u64, mut id: u32, n: u32, how: u32) -> u32 = "PrivateExtractIconsW";
+    fn icon_own(module: u64, which: u64, kind: u32, w: i32, h: i32, how: u32) -> u64 = "LoadImageW";
+    fn about_file(@ptr path: [u16], like: u32, @ptr mut out: [u8], n: u32, what: u32) -> u64 = "SHGetFileInfoW";
+    fn measure_at(what: i32, dpi: u32) -> i32 = "GetSystemMetricsForDpi";
+    fn faces(dc: u64, @ptr about: [u8], f: std.ffi.CFn<fn(u64, u64, u32, u64) -> i32>, out: u64, zero: u32) -> i32 = "EnumFontFamiliesExW";
+    @c_symbol("smooth_face_there")
+    fn face_there() -> std.ffi.CFn<fn(u64, u64, u32, u64) -> i32>;
+
+    // Pictures that others get, as the address of their pixels: 64 by 64 of an app, one for the desktop, and one from a file.
+    fn app_picture(app: [u8], wait: bool) -> u64 = "bar_icon";
+    fn wall_picture(path: [u8], w: i32, h: i32) -> u64 = "wall_picture";
+    fn file_picture(path: [u8], w: i32, h: i32, fill: bool, mut size: [i32]) -> u64 = "clip_picture";
+    fn usual_face(out: u64) = "words_face";
+    fn words_in(language: i32) -> i32 = "words_try";
+
+    // The functions below.
+    fn flood(px: u64, n: u64, w: i32, h: i32, from: i32, to: i32, colour: u32, trace: i32, trace_end: i32) = "smooth_flood";
+    fn fill(px: u64, n: u64, w: i32, y: i32, h: i32, from: i32, to: i32, box: [i32], round: i32, argb: u32) = "smooth_fill";
+    fn rim(px: u64, n: u64, w: i32, y: i32, h: i32, from: i32, to: i32, box: [i32], round: i32, argb: u32) = "smooth_rim";
+    fn letters(px: u64, n: u64, w: i32, y: i32, h: i32, from: i32, to: i32, l: i32, t: i32, wide: i32, high: i32, ink: u64, ink_n: u64, ink_w: i32, argb: u32) = "smooth_letters";
+    fn line(out: u64, n: u64, w: i32, h: i32, x: i32, wide: i32, ink: u64, ink_n: u64, ink_w: i32) = "smooth_line";
+    fn roll(px: u64, n: u64, w: i32, y: i32, h: i32, from: i32, to: i32, l: i32, t: i32, wide: i32, line: u64, line_n: u64, line_w: i32, line_h: i32, gone: i32, round: i32, soft: i32, argb: u32) = "smooth_roll";
+    fn path(px: u64, n: u64, w: i32, y: i32, h: i32, from: i32, to: i32, points: [i32], thick: i32, dpi: i32, argb: u32) = "smooth_path";
+    fn area(px: u64, n: u64, w: i32, y: i32, h: i32, from: i32, to: i32, points: [i32], bottom: i32, dpi: i32, argb: u32) = "smooth_area";
+    fn ring(px: u64, n: u64, w: i32, y: i32, h: i32, from: i32, to: i32, ring: [i32], dpi: i32, argb: u32) = "smooth_ring";
+    fn app(px: u64, n: u64, w: i32, y: i32, h: i32, from: i32, to: i32, x: i32, y_at: i32, size: i32, dpi: i32, picture: u64, picture_n: u64) = "smooth_app";
+    fn picture(px: u64, n: u64, w: i32, y: i32, h: i32, from: i32, to: i32, box: [i32], picture: u64, picture_n: u64, pw: i32, ph: i32, round: i32) = "smooth_picture";
+}
+
+pub const STRIP: i32 = 96
+/// Fonts are made so many times as large as they are shown. Text is then scaled down, which gives the even spacing and
+/// smooth edges that Windows' small sizes lack.
+const FINE: i32 = 4
+const WHITE: u32 = 0xFFFFFF
+
+/// What is being painted: the strip with its width, where it begins in the window and how high it is, and from which column
+/// to which there is something to do.
+@derive(Copy)
+struct Pen { px: u64, w: i32, y: i32, h: i32, from: i32, to: i32, dpi: i32, lit: bool }
+fn pen() -> Pen needs { smooth.os.Os } {
+    let b = base()
+    Pen { px: at(b, STRIP_PX), w: int_at(b, STRIP_W), y: int_at(b, STRIP_Y), h: int_at(b, STRIP_H), from: int_at(b, DIRTY), to: int_at(b, DIRTY + 2), dpi: dpi(), lit: at(b, LIT) != 0 }
+}
+fn Pen.n(p: Pen) -> u64 { (p.w * std.num.max(p.h, 0)).to_u64() }
+fn Pen.at(p: Pen, points: i32) -> i32 { scaled(points, p.dpi, 96) }
+/// Whether something in this box is being painted.
+fn Pen.sees(p: Pen, l: i32, t: i32, r: i32, b: i32) -> bool { t < p.y + p.h && b > p.y && l < p.to && r > p.from && p.h > 0 }
+
+// ---- Colours ----
+
+/// All is painted for the dark theme. For the light one, greys and veils of white are turned around here, and colours stay.
+/// The dark ink on top of the accent colour becomes white, because the accent is a deep one then.
+pub fn tone(c: u32, lit: bool) -> u32 {
+    if !lit { return c }
+    let a = c >> 24
+    let r = c >> 16 & 255
+    let g = c >> 8 & 255
+    let b = c & 255
+    let hi = std.num.max(r, std.num.max(g, b))
+    let lo = std.num.min(r, std.num.min(g, b))
+    let l = (r + g + b) / 3
+    // The paper of the folder window is white, as in Windows.
+    if c & WHITE == 0x201020 || c & WHITE == 0x191919 { return a << 24 | WHITE }
+    if hi - lo > 14 || l == 0 { return c }
+    if l == 255 && a < 255 { return a * 5 / 8 << 24 }
+    let v = if l < 64 { 255 - l * 13 / 20 } else { 22 + (255 - l) * 228 / 255 }
+    a << 24 | v << 16 | v << 8 | v
+}
+/// Lays a colour over a pixel. Both are kept premultiplied, as the compositor wants them.
+@overflow(wrap) @inline(always)
+pub fn blend(d: u32, argb: u32, coverage: u32) -> u32 {
+    let a = (argb >> 24) * coverage / 255
+    if a == 0 { return d }
+    let k = 255 - a
+    let r = (argb >> 16 & 255) * a / 255 + (d >> 16 & 255) * k / 255
+    let g = (argb >> 8 & 255) * a / 255 + (d >> 8 & 255) * k / 255
+    let b = (argb & 255) * a / 255 + (d & 255) * k / 255
+    a + (d >> 24) * k / 255 << 24 | r << 16 | g << 8 | b
+}
+/// How much of a pixel a round corner covers, from 16 samples.
+@overflow(wrap)
+pub fn corner(dx: i32, dy: i32, r: i32) -> u32 {
+    let inside: u32 = 0
+    for j in 0i32..4 { for i in 0i32..4 {
+        let x = 8 * (r - dx) - 2 * i - 1
+        let y = 8 * (r - dy) - 2 * j - 1
+        if x * x + y * y <= 64 * r * r { inside += 1 }
+    } }
+    inside * 255 / 16
+}
+/// How much of a pixel is covered whose middle is so far outside of an edge.
+@inline(always)
+fn near_edge(d: f32) -> u32 { if d <= -0.5 { 255 } else if d >= 0.5 { 0 } else { ((0.5 - d) * 255.0).to_i32().to_u32() } }
+
+// ---- The strips ----
+
+/// Moves on to the next strip and fills it with a colour. Returns 0 when the window is painted.
+@export("sb_strip")
+pub fn strip(argb: u32) -> u32 needs { smooth.os.Os, smooth.window.Win, smooth.glide.Glide, Ink } {
+    let b = base()
+    if at(b, PAINT_DC) == 0 { return 0 }
+    view_end(b)
+    let left = int_at(b, DIRTY)
+    let right = int_at(b, DIRTY + 2)
+    let y = int_at(b, STRIP_Y)
+    let h = int_at(b, STRIP_H)
+    let origin = side_int(ORIGIN)
+    if h > 0 { let _ = Ink.blit(at(b, PAINT_DC), left, y + origin, right - left, h, at(b, STRIP_DC), left, 0, 0xCC0020) }
+    y += h
+    h = std.num.min(int_at(b, PAINT_END) - y, STRIP)
+    set_int(b, STRIP_Y, y)
+    set_int(b, STRIP_H, 0)
+    if h <= 0 { return 0 }
+    let wide = inside()[2]
+    if wide > int_at(b, STRIP_W) {
+        let px = canvas(b, STRIP_DC, STRIP_BITMAP, wide, STRIP)
+        if px == 0 { return 0 }
+        set(b, STRIP_PX, px)
+        set_int(b, STRIP_W, wide)
+    }
+    set_int(b, STRIP_H, h)
+    let _ = smooth.glide.Glide.done()
+    let c = tone(argb, at(b, LIT) != 0)
+    let a = c >> 24
+    let v = a << 24 | (c >> 16 & 255) * a / 255 << 16 | (c >> 8 & 255) * a / 255 << 8 | (c & 255) * a / 255
+    // Between the islands of a bar there is a trace that nobody sees, because the pointer goes through what is empty.
+    let trace: i32 = 0
+    let trace_end: i32 = 0
+    if v == 0 && is_bar() { trace = (if get(AT_TOP) != 0 { 0 } else { side_int(HIGH) - px(BAR) }) - y - origin; trace_end = trace + px(BAR) }
+    Ink.flood(at(b, STRIP_PX), (int_at(b, STRIP_W) * h).to_u64(), int_at(b, STRIP_W), h, left, right, v, trace, trace_end)
+    1
+}
+@export("smooth_flood") @overflow(wrap)
+pub fn flood_in(mut px: [u32], w: i32, h: i32, from: i32, to: i32, colour: u32, trace: i32, trace_end: i32) {
+    if to <= from { return }
+    for j in 0..h { let c = if j >= trace && j < trace_end { 0x1000000 } else { colour }; for i in from..to { px[(j * w + i).to_u64()] = c } }
+}
+/// A bitmap for a device, in place of the one it had. Returns where its pixels are.
+fn canvas(b: u64, dc: u64, place: u64, w: i32, h: i32) -> u64 needs { smooth.os.Os, smooth.window.Win, smooth.glide.Glide } {
+    let (made, px) = smooth.glide.canvas(at(b, dc), w, h)
+    if made == 0 { return 0 }
+    let _ = smooth.window.Win.take(at(b, dc), made)
+    if at(b, place) != 0 { let _ = smooth.window.Win.forget(at(b, place)) }
+    set(b, place, made)
+    px
+}
+
+fn view_end(b: u64) needs { smooth.os.Os } { if at(b, WHOLE) != 0 { for i in 0u64..3 { set(b, STRIP_PX + i, at(b, WHOLE + i)) }; set(b, WHOLE, 0) } }
+/// Until the next strip: what is drawn at 0 appears `y` points further down, and only between `top` and `top + h` of the
+/// window. Without a height nothing is cut off.
+@export("sb_view")
+pub fn view(y: i32, top: i32, h: i32) needs { smooth.os.Os } {
+    let b = base()
+    view_end(b)
+    for i in 0u64..3 { set(b, WHOLE + i, at(b, STRIP_PX + i)) }
+    let p = pen()
+    let from = p.y
+    if h != 0 {
+        from = std.num.max(p.y, p.at(top))
+        let end = std.num.max(from, std.num.min(p.y + p.h, p.at(top + h)))
+        // A part that is not in this strip at all has no height, and then it does not matter where it is.
+        if end > from { set(b, STRIP_PX, p.px + ((from - p.y) * p.w).to_u64() * 4) }
+        set_int(b, STRIP_H, end - from)
+    }
+    set_int(b, STRIP_Y, from - p.at(y))
+}
+
+// ---- Shapes ----
+
+@export("sb_fill")
+pub fn fill(x: i32, y: i32, w: i32, h: i32, radius: i32, argb: u32) needs { smooth.os.Os, smooth.glide.Glide, Ink } {
+    let p = pen()
+    let box: [i32; 4] = [p.at(x), p.at(y), p.at(x + w), p.at(y + h)]
+    if !p.sees(box[0], box[1], box[2], box[3]) || smooth.window.is_empty(box) { return }
+    let _ = smooth.glide.Glide.done()
+    Ink.fill(p.px, p.n(), p.w, p.y, p.h, p.from, p.to, box, p.at(radius), tone(argb, p.lit))
+}
+@export("smooth_fill") @overflow(wrap)
+pub fn fill_in(mut px: [u32], w: i32, y: i32, h: i32, from: i32, to: i32, box: [i32], round: i32, argb: u32) {
+    let l = box[0]
+    let t = box[1]
+    let r = box[2]
+    let b = box[3]
+    let first = std.num.max(l, from)
+    let last = std.num.min(r, to)
+    for j in std.num.max(t, y)..std.num.min(b, y + h) {
+        let row = (j - y) * w
+        let dy = std.num.min(j - t, b - 1 - j)
+        // Only the ends of a line in a corner need thought.
+        let ends = if dy < round { round } else { 0 }
+        let lo = std.num.min(std.num.max(first, l + ends), last)
+        let hi = std.num.max(std.num.min(last, r - ends), lo)
+        for i in first..lo { let k = (row + i).to_u64(); px[k] = blend(px[k], argb, corner(std.num.min(i - l, r - 1 - i), dy, round)) }
+        for i in lo..hi { let k = (row + i).to_u64(); px[k] = blend(px[k], argb, 255) }
+        for i in hi..last { let k = (row + i).to_u64(); px[k] = blend(px[k], argb, corner(std.num.min(i - l, r - 1 - i), dy, round)) }
+    }
+}
+
+/// The line around a shape with round corners, one pixel wide.
+@export("sb_edge_round")
+pub fn rim(x: i32, y: i32, w: i32, h: i32, radius: i32, argb: u32) needs { smooth.os.Os, smooth.glide.Glide, Ink } {
+    let p = pen()
+    let box: [i32; 4] = [p.at(x), p.at(y), p.at(x + w), p.at(y + h)]
+    if !p.sees(box[0], box[1], box[2], box[3]) || smooth.window.is_empty(box) { return }
+    let _ = smooth.glide.Glide.done()
+    Ink.rim(p.px, p.n(), p.w, p.y, p.h, p.from, p.to, box, std.num.min(p.at(radius), (box[3] - box[1]) / 2), tone(argb, p.lit))
+}
+@export("sb_edge")
+pub fn rim_of_pill(x: i32, y: i32, w: i32, h: i32, argb: u32) needs { smooth.os.Os, smooth.glide.Glide, Ink } {
+    let p = pen()
+    let box: [i32; 4] = [p.at(x), p.at(y), p.at(x + w), p.at(y + h)]
+    if !p.sees(box[0], box[1], box[2], box[3]) || smooth.window.is_empty(box) { return }
+    let _ = smooth.glide.Glide.done()
+    Ink.rim(p.px, p.n(), p.w, p.y, p.h, p.from, p.to, box, (box[3] - box[1]) / 2, tone(argb, p.lit))
+}
+@export("smooth_rim") @overflow(wrap)
+pub fn rim_in(mut px: [u32], w: i32, y: i32, h: i32, from: i32, to: i32, box: [i32], q: i32, argb: u32) {
+    let l = box[0]
+    let t = box[1]
+    let r = box[2]
+    let b = box[3]
+    let first = std.num.max(l, from)
+    let last = std.num.min(r, to)
+    for j in std.num.max(t, y)..std.num.min(b, y + h) {
+        let dy = std.num.min(j - t, b - 1 - j)
+        let i = first
+        while i < last {
+            let dx = std.num.min(i - l, r - 1 - i)
+            let in_corner = dx < q && dy < q
+            // Inside of the shape there is nothing to do up to its other end.
+            if dy >= 1 && dx >= 1 && !in_corner { i = std.num.max(i + 1, r - std.num.max(if dy < q { q } else { 0 }, 1)); continue }
+            let out: u32 = if in_corner { corner(dx, dy, q) } else { 255 }
+            let less: u32 = if dx < 1 || dy < 1 { 0 } else { corner(dx - 1, dy - 1, q - 1) }
+            if out > less { let k = ((j - y) * w + i).to_u64(); px[k] = blend(px[k], argb, out - less) }
+            i += 1
+        }
+    }
+}
+
+// Lines and rings get their places in sixteenths of a point.
+@inline(always)
+fn fine(sixteenths: i32, dpi: i32) -> f32 { sixteenths.to_f32() * dpi.to_f32() / 1536.0 }
+
+/// A line through points, given as x and y, with round ends.
+@export("sb_path")
+pub fn path(points: [i32], thick: i32, argb: u32) needs { smooth.os.Os, smooth.glide.Glide, Ink } {
+    let p = pen()
+    if points.len < 4 || points.len > 512 || p.h <= 0 { return }
+    let _ = smooth.glide.Glide.done()
+    Ink.path(p.px, p.n(), p.w, p.y, p.h, p.from, p.to, points, thick, p.dpi, tone(argb, p.lit))
+}
+@export("smooth_path") @overflow(wrap)
+pub fn path_in(mut px: [u32], w: i32, y: i32, h: i32, from: i32, to: i32, points: [i32], thick: i32, dpi: i32, argb: u32) {
+    let half = fine(thick, dpi) / 2.0
+    let lo_x: f32 = 1e9
+    let hi_x: f32 = 0.0
+    let lo_y: f32 = 1e9
+    let hi_y: f32 = 0.0
+    let q: Vec<f32> = []
+    for i in 0..points.len / 2 {
+        let a = fine(points[i * 2], dpi)
+        let b = fine(points[i * 2 + 1], dpi) - y.to_f32()
+        q.push(a)
+        q.push(b)
+        lo_x = std.f32.min(lo_x, a)
+        hi_x = std.f32.max(hi_x, a)
+        lo_y = std.f32.min(lo_y, b)
+        hi_y = std.f32.max(hi_y, b)
+    }
+    let first = std.num.max(from, (lo_x - half - 1.0).to_i32())
+    let last = std.num.min(to, (hi_x + half + 2.0).to_i32())
+    if last <= first { return }
+    let top = std.num.max(0, (lo_y - half - 1.0).to_i32())
+    let bottom = std.num.min(h, (hi_y + half + 2.0).to_i32())
+    let most = (half + 1.0) * (half + 1.0)
+    // Only a few pieces of the line are near a column: how far it is from where each begins, how high that is, how far the
+    // piece goes, and the square of its length.
+    let near: Vec<(f32, f32, f32, f32, f32)> = []
+    for i in first..last {
+        let x = i.to_f32() + 0.5
+        near.clear()
+        let k: u64 = 0
+        while k + 3 < q.len() {
+            let ax = q[k]
+            let ay = q[k + 1]
+            let end = q[k + 2]
+            let by = q[k + 3] - ay
+            k += 2
+            if x < std.f32.min(ax, end) - half - 1.0 || x > std.f32.max(ax, end) + half + 1.0 { continue }
+            near.push((x - ax, ay, end - ax, by, (end - ax) * (end - ax) + by * by))
+        }
+        let all = near.view_of()
+        for j in top..bottom {
+            let v = j.to_f32() + 0.5
+            let best: f32 = 1e9
+            for c in all {
+                let (from_x, ay, bx, by, len) = c
+                let s: f32 = if len > 0.0 { (from_x * bx + (v - ay) * by) / len } else { 0.0 }
+                s = if s < 0.0 { 0.0 } else if s > 1.0 { 1.0 } else { s }
+                let dx = from_x - s * bx
+                let dy = v - ay - s * by
+                let d = dx * dx + dy * dy
+                if d < best { best = d }
+            }
+            if best < most { let at = (j * w + i).to_u64(); px[at] = blend(px[at], argb, near_edge(std.f32.sqrt(best) - half)) }
+        }
+    }
+}
+
+/// Fills what is between a line and `bottom`. The points go from left to right.
+@export("sb_area")
+pub fn area(points: [i32], bottom: i32, argb: u32) needs { smooth.os.Os, smooth.glide.Glide, Ink } {
+    let p = pen()
+    if points.len < 4 || p.h <= 0 { return }
+    let _ = smooth.glide.Glide.done()
+    Ink.area(p.px, p.n(), p.w, p.y, p.h, p.from, p.to, points, bottom, p.dpi, tone(argb, p.lit))
+}
+@export("smooth_area") @overflow(wrap)
+pub fn area_in(mut px: [u32], w: i32, y: i32, h: i32, from: i32, to: i32, points: [i32], bottom: i32, dpi: i32, argb: u32) {
+    let n = points.len
+    let top = y.to_f32()
+    let end = std.num.min(h, (fine(bottom, dpi) - top).to_i32())
+    let k: u64 = 0
+    let first = std.num.max(from, fine(points[0], dpi).to_i32())
+    let last = std.num.min(to, fine(points[n - 2 + n % 2], dpi).to_i32())
+    if last <= first { return }
+    for i in first..last {
+        let x = i.to_f32() + 0.5
+        while k + 5 < n && fine(points[k + 2], dpi) < x { k += 2 }
+        let ax = fine(points[k], dpi)
+        let ay = fine(points[k + 1], dpi)
+        let bx = fine(points[k + 2], dpi)
+        let by = fine(points[k + 3], dpi)
+        let v = (if bx > ax { ay + (by - ay) * std.f32.max(0.0, std.f32.min(1.0, (x - ax) / (bx - ax))) } else { by }) - top
+        let j = std.num.max(0, v.to_i32())
+        while j < end { let at = (j * w + i).to_u64(); px[at] = blend(px[at], argb, near_edge(v - j.to_f32() - 0.5)); j += 1 }
+    }
+}
+
+/// The part of a ring that `thousandths` say, clockwise from the top. The middle and the outer radius are in points.
+@export("sb_ring")
+pub fn ring(x: i32, y: i32, radius: i32, thick: i32, thousandths: u32, argb: u32) needs { smooth.os.Os, smooth.glide.Glide, Ink } {
+    let p = pen()
+    if p.h <= 0 { return }
+    let _ = smooth.glide.Glide.done()
+    Ink.ring(p.px, p.n(), p.w, p.y, p.h, p.from, p.to, [x * 16, y * 16, radius * 16, thick, std.num.min(thousandths, 1000).to_i32()], p.dpi, tone(argb, p.lit))
+}
+@export("smooth_ring") @overflow(wrap)
+pub fn ring_in(mut px: [u32], w: i32, y: i32, h: i32, from: i32, to: i32, about: [i32], dpi: i32, argb: u32) {
+    let cx = fine(about[0], dpi)
+    let cy = fine(about[1], dpi) - y.to_f32()
+    let half = fine(about[3], dpi) / 2.0
+    let r = fine(about[2], dpi) - half
+    let end = about[4].to_f32() * 6.2831853 / 1000.0
+    let ex = cx + r * std.f32.sin(end)
+    let ey = cy - r * std.f32.cos(end)
+    let reach = (r + half + 2.0).to_i32()
+    let first = std.num.max(from, cx.to_i32() - reach)
+    let last = std.num.min(to, cx.to_i32() + reach)
+    let top = std.num.max(0, cy.to_i32() - reach)
+    let bottom = std.num.min(h, cy.to_i32() + reach)
+    if last <= first || bottom <= top { return }
+    for j in top..bottom { for i in first..last {
+        let dx = i.to_f32() + 0.5 - cx
+        let dy = j.to_f32() + 0.5 - cy
+        let d = f32.abs(std.f32.sqrt(dx * dx + dy * dy) - r)
+        if d > half + 1.0 { continue }
+        let turn = std.f32.atan2(dx, -dy)
+        if turn < 0.0 { turn += 6.2831853 }
+        if turn > end { d = std.f32.min(std.f32.hypot(dx, dy + r), std.f32.hypot(cx + dx - ex, cy + dy - ey)) }
+        let at = (j * w + i).to_u64()
+        px[at] = blend(px[at], argb, near_edge(d - half))
+    } }
+}
+
+// ---- Text ----
+
+/// The letters of a text with the words of the user's language in it, at most so many, and how many there are.
+fn letters(s: [u8], most: u64) -> (Vec<u16>, i32) needs { smooth.os.Os } {
+    let u = smooth.os.wide(smooth.language.said_in(s))
+    let n = u.len() - 1
+    if n > most { n = most; u.truncate(n); u.push(0) }
+    (u, n.to_i32())
+}
+/// The font of a size, and how high its lines are. Weight 1 asks for the icon font of Windows 11.
+fn font(size: i32, weight: i32) -> (u64, i32) needs { smooth.os.Os, smooth.window.Win, Ink } {
+    let b = base()
+    let scale = dpi()
+    let key = smooth.window.point(size, weight)
+    let n = at(b, FONT_COUNT)
+    for i in 0..n { let f = b + (FONTS + i * 4) * 8; if at(f, 0) == key && int_at(f, 1) == scale { return (at(f, 2), int_at(f, 3)) } }
+    if n == FONT_MOST { fonts_end(b); n = 0 }
+    let name = smooth.os.wide(if weight == 1 { "Segoe Fluent Icons" } else { smooth.os.text_at(face()) })
+    let made = smooth.window.Win.font(-scaled(size * FINE, scale, 96), 0, 0, 0, if weight == 1 { 400 } else { weight }, 0, 0, 0, 1, 0, 0, 4, 0, name)
+    let about = Vec.filled<u8>(64, 0u8)
+    let _ = smooth.window.Win.take(at(b, INK_DC), made)
+    let _ = Ink.font_about(at(b, INK_DC), mut about.slice_mut(0, 64))
+    let high = std.bytes.load_u32_le(about, 0)
+    let all = [key, scale.to_u64(), made, high.to_u64()]
+    for i in 0..all.len { set(b, FONTS + n * 4 + i, all[i]) }
+    set(b, FONT_COUNT, n + 1)
+    (made, high.to_i32())
+}
+fn fonts_end(b: u64) needs { smooth.os.Os, smooth.window.Win } { for i in 0..at(b, FONT_COUNT) { let _ = smooth.window.Win.forget(at(b, FONTS + i * 4 + 2)) }; set(b, FONT_COUNT, 0) }
+fn icons_end(b: u64) needs { smooth.os.Os, Ink } { for i in 0..at(b, ICON_COUNT) { let h = at(b, ICONS + i * 2 + 1); if h != 0 { let _ = Ink.icon_end(h) } }; set(b, ICON_COUNT, 0) }
+/// The scale or the typeface is another one.
+fn forget_fonts() needs { smooth.os.Os, smooth.window.Win, Ink } { let b = base(); fonts_end(b); icons_end(b) }
+
+/// How wide letters are, in the fine pixels they are written with.
+fn width_of(u: Vec<u16>, n: i32, f: u64) -> i32 needs { smooth.os.Os, smooth.window.Win } {
+    let dc = get(INK_DC)
+    let e: [i32; 2] = [0, 0]
+    let _ = smooth.window.Win.take(dc, f)
+    let _ = smooth.window.Win.size(dc, u, n, mut e)
+    e[0]
+}
+/// The width of a line of text, in points, rounded up.
+@export("sb_measure")
+pub fn measure(s: [u8], size: i32, weight: i32) -> u32 needs { smooth.os.Os, smooth.window.Win, Ink } {
+    let (f, _) = font(size, weight)
+    let (u, n) = letters(s, 599)
+    (scaled(width_of(u, n, f), 96, dpi() * FINE) + 1).to_u32()
+}
+
+/// Makes room for white letters on black, so large in fine pixels, and wipes it. Returns where the pixels are, or 0.
+fn ink_room(w: i32, h: i32) -> u64 needs { smooth.os.Os, smooth.window.Win, smooth.glide.Glide } {
+    let b = base()
+    let had_w = int_at(b, INK_W)
+    let had_h = int_at(b, INK_H)
+    if w > had_w || h > had_h {
+        let px = canvas(b, INK_DC, INK_BITMAP, std.num.max(w, had_w), std.num.max(h, had_h))
+        if px == 0 { return 0 }
+        set(b, INK_PX, px)
+        set_int(b, INK_W, std.num.max(w, had_w))
+        set_int(b, INK_H, std.num.max(h, had_h))
+    }
+    let _ = smooth.window.Win.colour(at(b, INK_DC), WHITE)
+    let _ = smooth.window.Win.behind(at(b, INK_DC), 1)
+    let _ = smooth.glide.Glide.done()
+    for j in 0..h { let _ = smooth.glide.Glide.clear(at(b, INK_PX) + (j * int_at(b, INK_W)).to_u64() * 4, 0, w.to_u64() * 4) }
+    at(b, INK_PX)
+}
+
+/// One line of text in the box at x, y, as wide as w: at its left, at its right (1) or in its middle (2). Text that does not
+/// fit ends in an ellipsis.
+@export("sb_text")
+pub fn text(x: i32, y: i32, w: i32, s: [u8], size: i32, weight: i32, right: u32, argb: u32) needs { smooth.os.Os, smooth.window.Win, smooth.glide.Glide, Ink } {
+    let p = pen()
+    let l = p.at(x)
+    let t = p.at(y)
+    let wide = p.at(w)
+    if s.len == 0 || wide <= 0 || !p.sees(l, t, l + wide, t + 0x10000) { return }
+    let (f, fine_high) = font(size, weight)
+    let high = fine_high / FINE + 1
+    if t + high <= p.y { return }
+    note_cut(s, wide, f, size)
+    let (u, n) = letters(s, 599)
+    let need = width_of(u, n, f) / FINE + 2
+    if need < wide { l += if right == 2 { (wide - need) / 2 } else if right != 0 { wide - need } else { 0 }; wide = need }
+    let ink = ink_room(wide * FINE, high * FINE)
+    if ink == 0 { return }
+    let box: [i32; 4] = [0, 0, wide * FINE, high * FINE]
+    let _ = smooth.window.Win.text(get(INK_DC), u, n, mut box, 0x8820)
+    let _ = smooth.glide.Glide.done()
+    let ink_w = int(INK_W)
+    Ink.letters(p.px, p.n(), p.w, p.y, p.h, p.from, p.to, l, t, wide, high, ink, (ink_w * high * FINE).to_u64(), ink_w, tone(argb, p.lit))
+}
+/// Light text on dark looks too thin when it is only averaged, so the middle tones are lifted a little.
+@overflow(wrap) @inline(always)
+fn lifted(sum: u32) -> u32 { let ink = sum / 16; ink + ink * (255 - ink) / 850 }
+@overflow(wrap) @inline(always)
+fn sixteen(a: [u32], b: [u32], c: [u32], d: [u32], at: u64) -> u32 {
+    let low = std.simd.u32x4.splat(255)
+    let sum = (std.simd.u32x4.load_slice(a, at) & low) + (std.simd.u32x4.load_slice(b, at) & low) + (std.simd.u32x4.load_slice(c, at) & low) + (std.simd.u32x4.load_slice(d, at) & low)
+    std.simd.u32x4.reduce_add(sum)
+}
+@export("smooth_letters") @overflow(wrap)
+pub fn letters_in(mut px: [u32], w: i32, y: i32, h: i32, from: i32, to: i32, l: i32, t: i32, wide: i32, high: i32, ink: [u32], ink_w: i32, argb: u32) {
+    let first = std.num.max(0, from - l)
+    let last = std.num.min(wide, to - l)
+    let top = std.num.max(0, y - t)
+    let bottom = std.num.min(high, y + h - t)
+    if last <= first || bottom <= top { return }
+    let n = (wide * FINE).to_u64()
+    for j in top..bottom {
+        let at = (j * FINE * ink_w).to_u64()
+        let by = ink_w.to_u64()
+        let a = ink[at..at + n]
+        let b = ink[at + by..at + by + n]
+        let c = ink[at + by * 2..at + by * 2 + n]
+        let d = ink[at + by * 3..at + by * 3 + n]
+        let row = (t + j - y) * w + l
+        for i in first..last {
+            let sum = sixteen(a, b, c, d, (i * FINE).to_u64())
+            if sum == 0 { continue }
+            let k = (row + i).to_u64()
+            px[k] = blend(px[k], argb, lifted(sum))
+        }
+    }
+}
+
+/// How many bytes of a text fit into one line w points wide, up to the end of a word where there is one.
+@export("sb_fit")
+pub fn fit(s: [u8], w: i32, size: i32) -> u64 needs { smooth.os.Os, smooth.window.Win, Ink } {
+    let part = std.num.min(s.len, 590)
+    while part > 0 && part < s.len && s[part] & 0xC0 == 0x80 { part -= 1 }
+    let u = smooth.os.wide(std.text.from_utf8_lossy(s[0..part]))
+    let n = u.len() - 1
+    let (f, _) = font(size, 400)
+    let fits: i32 = 0
+    let e: [i32; 2] = [0, 0]
+    let _ = smooth.window.Win.take(get(INK_DC), f)
+    if n == 0 || Ink.text_fits(get(INK_DC), u, n.to_i32(), px(w) * FINE, mut fits, 0, mut e) == 0 { return s.len }
+    if fits.to_u64() >= n { return part }
+    let end = fits.to_u64()
+    while end > 0 && u[end - 1] != 0x20 { end -= 1 }
+    if end == 0 { end = std.num.max(fits.to_u64(), 1) }
+    if end > 1 && u[end - 1] & 0xFC00 == 0xD800 { end -= 1 }
+    smooth.os.first(u, end.to_u32()).len()
+}
+
+/// For tests: writes each marked text that would not fit in one of the languages to the file BLOODY_SMOOTH_TEST_CUT, with
+/// the width there is, the width of the text now, and the languages with what they need.
+fn note_cut(s: [u8], w: i32, f: u64, size: i32) needs { smooth.os.Os, smooth.window.Win, Ink } {
+    let b = base()
+    if at(b, CUTS) == 0 { set(b, CUTS, if smooth.os.env("BLOODY_SMOOTH_TEST_CUT").is_empty() { 1 } else { smooth.os.Os.local(0x40, 4096 * 8) }) }
+    if at(b, CUTS) == 1 || !smooth.language.is_marked(s) { return }
+    let plain: Vec<u8> = []
+    for c in s { if c < '0' || c > '9' { plain.push(c) } }
+    let hash = (hash_of(plain.view_of()) ^ w.to_u64()) | 1
+    let i = hash % 4096
+    for k in 0u64..64 { let seen = at(at(b, CUTS), i); if seen == hash { return }; if seen == 0 { set(at(b, CUTS), i, hash); break }; i = (i + 1) % 4096 }
+    let was = Ink.words_in(-1)
+    let (now, now_n) = letters(s, 599)
+    let out = "${points(w)}\t${points(width_of(now, now_n, f) / FINE + 1)}\t$size\t${smooth.os.first(now, now_n.to_u32())}"
+    for to in 0i32..16 {
+        let _ = Ink.words_in(to)
+        let (u, n) = letters(s, 599)
+        let need = width_of(u, n, f) / FINE + 1
+        if need > w { out = "$out\t$to:${points(need)}" }
+    }
+    let _ = Ink.words_in(was)
+    smooth.disk.add(smooth.os.env("BLOODY_SMOOTH_TEST_CUT"), std.bytes.of_str("$out\n"))
+}
+/// A number for a text, to find it again.
+@overflow(wrap)
+pub fn hash_of(s: [u8]) -> u64 { let h: u64 = 14695981039346656037; for c in s { h = (h ^ c.to_u64()) * 1099511628211 }; h }
+
+// ---- A long title that moves ----
+
+// The whole line as it covers the pixels is made once, so that each step only has to lay it over the bar again.
+const LINE_MOST: i32 = 6000
+fn line_end(b: u64) needs { smooth.os.Os } { if at(b, LINE) != 0 { let _ = smooth.os.Os.local_free(at(b, LINE)); set(b, LINE, 0) } }
+fn roll_step() -> i32 needs { smooth.os.Os } { std.num.max(1, (dpi() + 48) / 96) }
+fn make_line(s: [u8], size: i32, weight: i32) -> bool needs { smooth.os.Os, smooth.window.Win, smooth.glide.Glide, Ink } {
+    let b = base()
+    let scale = dpi()
+    let key = hash_of(s) ^ (size.to_u32().to_u64() << 40 | weight.to_u32().to_u64() << 20 | scale.to_u32().to_u64())
+    if at(b, LINE) != 0 && at(b, LINE_KEY) == key { return true }
+    let (f, fine_high) = font(size, weight)
+    let high = fine_high / FINE + 1
+    let part: i32 = 256
+    let (u, n) = letters(s, 599)
+    let w = std.num.min(width_of(u, n, f) / FINE + 2, LINE_MOST)
+    line_end(b)
+    let out = smooth.os.Os.local(0x40, (w * high).to_u64())
+    if out == 0 { return false }
+    let x: i32 = 0
+    while x < w {
+        let ink = ink_room(part * FINE, high * FINE)
+        if ink == 0 { let _ = smooth.os.Os.local_free(out); return false }
+        let _ = Ink.text_cut(at(b, INK_DC), -x * FINE, 0, 4, [0, 0, part * FINE, high * FINE], u, n.to_u32(), 0)
+        let _ = smooth.glide.Glide.done()
+        let ink_w = int_at(b, INK_W)
+        Ink.line(out, (w * high).to_u64(), w, high, x, std.num.min(part, w - x), ink, (ink_w * high * FINE).to_u64(), ink_w)
+        x += part
+    }
+    set(b, LINE, out)
+    set(b, LINE_KEY, key)
+    set_int(b, LINE_W, w)
+    set_int(b, LINE_H, high)
+    true
+}
+@export("smooth_line") @overflow(wrap)
+pub fn line_in(mut out: [u8], w: i32, h: i32, x: i32, wide: i32, ink: [u32], ink_w: i32) {
+    for j in 0..h { for i in 0..wide {
+        let at = (j * FINE * ink_w + i * FINE).to_u64()
+        let by = ink_w.to_u64()
+        out[(j * w + x + i).to_u64()] = std.num.min(255, lifted(sixteen(ink[at..at + 4], ink[at + by..at + by + 4], ink[at + by * 2..at + by * 2 + 4], ink[at + by * 3..at + by * 3 + 4], 0))).to_u8()
+    } }
+}
+
+/// A text that is too long for its box, after so many steps to the left. It follows itself after the gap, and fades at both
+/// ends of the box, at the left only once it has left its place.
+@export("sb_text_roll")
+pub fn text_roll(x: i32, y: i32, w: i32, s: [u8], size: i32, weight: i32, gone: i32, gap: i32, argb: u32) needs { smooth.os.Os, smooth.window.Win, smooth.glide.Glide, Ink } {
+    let p = pen()
+    let wide = p.at(w)
+    if s.len > 600 || !make_line(s, size, weight) || int(LINE_W) < wide { text(x, y, w, s, size, weight, 0, argb); return }
+    let l = p.at(x)
+    let t = p.at(y)
+    let line_w = int(LINE_W)
+    let line_h = int(LINE_H)
+    if !p.sees(l, t, l + wide, t + line_h) { return }
+    let round = line_w + p.at(gap)
+    let _ = smooth.glide.Glide.done()
+    Ink.roll(p.px, p.n(), p.w, p.y, p.h, p.from, p.to, l, t, wide, get(LINE), (line_w * line_h).to_u64(), line_w, line_h, gone * roll_step() % round, round, if gone != 0 { p.at(8) } else { -p.at(8) }, tone(argb, p.lit))
+}
+/// `soft` is how wide the ends are that fade, and less than 0 when only the right one does.
+@export("smooth_roll") @overflow(wrap)
+pub fn roll_in(mut px: [u32], w: i32, y: i32, h: i32, from: i32, to: i32, l: i32, t: i32, wide: i32, line: [u8], line_w: i32, line_h: i32, gone: i32, round: i32, soft: i32, argb: u32) {
+    let fade = if soft < 0 { -soft } else { soft }
+    let first = std.num.max(0, from - l)
+    let last = std.num.min(wide, to - l)
+    let top = std.num.max(0, y - t)
+    let bottom = std.num.min(line_h, y + h - t)
+    if last <= first || bottom <= top { return }
+    for j in top..bottom { for i in first..last {
+        let at = gone + i
+        if at >= round { at -= round }
+        let ink = if at < line_w { line[(j * line_w + at).to_u64()].to_u32() } else { 0 }
+        if ink == 0 { continue }
+        if i >= wide - fade { ink = ink * (wide - i).to_u32() / (fade + 1).to_u32() }
+        if i < soft { ink = ink * (i + 1).to_u32() / (fade + 1).to_u32() }
+        let k = ((t + j - y) * w + l + i).to_u64()
+        px[k] = blend(px[k], argb, ink)
+    } }
+}
+/// Whether the text is back at its place after so many steps.
+@export("sb_rolled")
+pub fn rolled(gone: i32, gap: i32) -> u32 needs { smooth.os.Os } { if get(LINE) == 0 || gone * roll_step() >= int(LINE_W) + px(gap) { 1 } else { 0 } }
+
+// ---- Icons and pictures ----
+
+/// The icon of this program. It is in the program in these sizes, and any other size would be blurred.
+pub fn logo_size(most: i32) -> i32 { for n in [256i32, 128, 64, 48, 40, 32, 24, 20] { if n <= most { return n } }; 16 }
+fn logo(size: i32) -> u64 needs { smooth.window.Win, Ink } { Ink.icon_own(smooth.window.Win.module(0), 1, 1, size, size, 0) }
+fn icon_from(path: str, which: i32, size: i32) -> u64 needs { Ink } { let icon: u64 = 0; let id: u32 = 0; let _ = Ink.icon_in(smooth.os.wide(path), which, size, size, mut icon, mut id, 1, 0); icon }
+/// The icon that Windows has for its own window of this kind, whose place ours takes.
+fn theirs(tasks: bool, size: i32) -> u64 needs { smooth.os.Os, Ink } { icon_from(if tasks { "${system_folder()}\\Taskmgr.exe" } else { "${smooth.os.env("SystemRoot")}\\explorer.exe" }, 0, size) }
+fn system_folder() -> str needs { smooth.os.Os } { let b = smooth.os.room(300); let n = smooth.os.Os.system_folder(mut b.slice_mut(0, 300), 300); smooth.os.first(b, n) }
+
+/// Of these kinds: file, folder, drive, the one of Windows, computer, shared folder, network drive, network, this program,
+/// desktop, downloads, pictures, documents, music, videos, OneDrive, bin, home.
+const KINDS: [i32; 18] = [-2, -3, -32, -36, -109, -143, -33, -120, 0, -183, -184, -113, -112, -108, -189, -1043, -55, -51380]
+const OURS: u32 = 8
+const HOME: u32 = 17
+/// The icon Windows has for a kind of file, found by the ending of its name, or for a place by its `kind`.
+@export("sb_icon")
+pub fn icon(x: i32, y: i32, size: i32, name: [u8], kind: u32) needs { smooth.os.Os, smooth.window.Win, Ink } {
+    let p = pen()
+    let l = p.at(x)
+    let t = p.at(y)
+    let s = p.at(size)
+    // Our own icon only comes in its own sizes, in the middle of the place for it.
+    let aside: i32 = 0
+    if kind == OURS { aside = (s - logo_size(s)) / 2; s = logo_size(s) }
+    if kind > HOME || !p.sees(l, t, l + s, t + s) { return }
+    let ending = ""
+    if kind == 0 {
+        let dot = name.len
+        while dot > 0 && name[dot - 1] != '.' { dot -= 1 }
+        if dot > 1 && name.len - dot < 14 { ending = ".${std.text.ascii_lower_str(std.text.from_utf8_lossy(name[dot..name.len]))}" }
+    }
+    let b = base()
+    let key = hash_of(std.bytes.of_str(ending)) ^ (s.to_u64() << 8 | kind.to_u64())
+    let n = at(b, ICON_COUNT)
+    let h: u64 = 0
+    let known = false
+    for i in 0..n { if at(b, ICONS + i * 2) == key { h = at(b, ICONS + i * 2 + 1); known = true; break } }
+    if !known {
+        if n == ICON_MOST { icons_end(b); n = 0 }
+        if kind == OURS { h = logo(s) } else {
+            if !ending.is_empty() && s <= Ink.measure_at(49, p.dpi.to_u32()) {
+                let about = Vec.filled<u8>(696, 0u8)
+                if Ink.about_file(smooth.os.wide(ending), 0x80, mut about.slice_mut(0, 696), 696, 0x111) != 0 { h = std.bytes.load_u64_le(about, 0) }
+            }
+            if h == 0 { h = icon_from("${system_folder()}\\${if kind == HOME { "shell32.dll" } else { "imageres.dll" }}", KINDS[kind.to_u64()], s) }
+        }
+        set(b, ICONS + n * 2, key)
+        set(b, ICONS + n * 2 + 1, h)
+        set(b, ICON_COUNT, n + 1)
+    }
+    if h != 0 { let _ = Ink.icon_draw(at(b, STRIP_DC), l + aside, t + aside - p.y + lowered(b, p), h, s, s, 0, 0, 3) }
+}
+/// How far down in the whole strip the part begins that `view` shows.
+fn lowered(b: u64, p: Pen) -> i32 needs { smooth.os.Os } { if at(b, WHOLE) == 0 || p.w == 0 { 0 } else { ((p.px - at(b, WHOLE)) / 4 / p.w.to_u64()).to_i32() } }
+
+/// The icon of an app with its middle at x, y, all in sixteenths of a point, so that it can grow smoothly. Without `wait`,
+/// one that is not there yet is left out and comes with a later painting.
+@export("sb_app")
+pub fn app(x: i32, y: i32, size: i32, name: [u8], wait: u32) needs { smooth.os.Os, smooth.glide.Glide, Ink } {
+    let p = pen()
+    if p.h <= 0 { return }
+    let picture = Ink.app_picture(name, wait != 0)
+    if picture == 0 { fill((x - size / 2) / 16, (y - size / 2) / 16, size / 16, size / 16, 6, 0x18FFFFFF); return }
+    let _ = smooth.glide.Glide.done()
+    Ink.app(p.px, p.n(), p.w, p.y, p.h, p.from, p.to, x, y, size, p.dpi, picture, 4096)
+}
+@export("smooth_app") @overflow(wrap)
+pub fn app_in(mut px: [u32], w: i32, y: i32, h: i32, from: i32, to: i32, x_at: i32, y_at: i32, size: i32, dpi: i32, picture: [u32]) {
+    let s = fine(size, dpi)
+    if s <= 0.0 { return }
+    let l = fine(x_at, dpi) - s / 2.0
+    let t = fine(y_at, dpi) - s / 2.0 - y.to_f32()
+    let by = 64.0 / s
+    let first = std.num.max(from, l.to_i32())
+    let last = std.num.min(to, (l + s).to_i32() + 1)
+    let top = std.num.max(0, t.to_i32())
+    let bottom = std.num.min(h, (t + s).to_i32() + 1)
+    if last <= first || bottom <= top { return }
+    let all = picture[0..4096]
+    for j in top..bottom { for i in first..last {
+        // Red with blue, and alpha with green, each pair in one number with room for the sums.
+        let low: u64 = 0
+        let high: u64 = 0
+        for k in 0i32..4 {
+            // Four samples in each pixel, each between four pixels of the picture.
+            let u = (i.to_f32() + 0.25 + 0.5 * (k & 1).to_f32() - l) * by - 0.5
+            let v = (j.to_f32() + 0.25 + 0.5 * (k >> 1).to_f32() - t) * by - 0.5
+            let fu = std.f32.floor(u)
+            let fv = std.f32.floor(v)
+            let iu = fu.to_i32()
+            let iv = fv.to_i32()
+            let part_u = ((u - fu) * 256.0).to_i32().to_u32()
+            let part_v = ((v - fv) * 256.0).to_i32().to_u32()
+            for c in 0i32..4 {
+                let a = iu + (c & 1)
+                let b = iv + (c >> 1)
+                if a < 0 || b < 0 || a > 63 || b > 63 { continue }
+                let q = all[(b * 64 + a).to_u64() & 4095]
+                let much = ((if c & 1 != 0 { part_u } else { 256 - part_u }) * (if c >> 1 != 0 { part_v } else { 256 - part_v })).to_u64()
+                low += ((q & 255).to_u64() * much >> 8) | ((q >> 16 & 255).to_u64() * much >> 8) << 32
+                high += ((q >> 8 & 255).to_u64() * much >> 8) | ((q >> 24).to_u64() * much >> 8) << 32
+            }
+        }
+        let at = (j * w + i).to_u64()
+        let d = px[at]
+        let keep = 255 - std.num.min(255, (high >> 42).to_u32())
+        let blue = std.num.min(255, ((low & 0xFFFFFFFF) >> 10).to_u32() + (d & 255) * keep / 255)
+        let green = std.num.min(255, ((high & 0xFFFFFFFF) >> 10).to_u32() + (d >> 8 & 255) * keep / 255)
+        let red = std.num.min(255, (low >> 42).to_u32() + (d >> 16 & 255) * keep / 255)
+        let alpha = std.num.min(255, (high >> 42).to_u32() + (d >> 24) * keep / 255)
+        px[at] = alpha << 24 | red << 16 | green << 8 | blue
+    } }
+}
+
+/// Lays a picture over the middle of a box, made smaller if it does not fit. Its colours are multiplied by alpha. Without a
+/// picture it only tells whether any of the box is being painted. The radius is in pixels.
+@export("layer_paint")
+pub fn paint(x: i32, y: i32, w: i32, h: i32, from: u64, pw: i32, ph: i32, radius: i32) -> bool needs { smooth.os.Os, smooth.glide.Glide, Ink } {
+    let p = pen()
+    let l = p.at(x)
+    let t = p.at(y)
+    let wide = p.at(w)
+    let high = p.at(h)
+    if !p.sees(l, t, l + wide, t + high) { return false }
+    if from != 0 && pw > 0 && ph > 0 { lay_picture(p, [l, t, wide, high], from, pw, ph, radius) }
+    true
+}
+fn lay_picture(p: Pen, box: [i32; 4], from: u64, pw: i32, ph: i32, radius: i32) needs { smooth.glide.Glide, Ink } {
+    let w = pw
+    let h = ph
+    if w > box[2] { h = std.num.max(1, scaled(h, box[2], w)); w = box[2] }
+    if h > box[3] { w = std.num.max(1, scaled(w, box[3], h)); h = box[3] }
+    let _ = smooth.glide.Glide.done()
+    Ink.picture(p.px, p.n(), p.w, p.y, p.h, p.from, p.to, [box[0] + (box[2] - w) / 2, box[1] + (box[3] - h) / 2, w, h], from, (pw * ph).to_u64(), pw, ph, radius)
+}
+@export("smooth_picture") @overflow(wrap)
+pub fn picture_in(mut px: [u32], w: i32, y: i32, h: i32, from: i32, to: i32, box: [i32], picture: [u32], pw: i32, ph: i32, q: i32) {
+    let l = box[0]
+    let t = box[1]
+    let wide = box[2]
+    let high = box[3]
+    let first = std.num.max(l, from)
+    let last = std.num.min(l + wide, to)
+    let top = std.num.max(t, y)
+    let bottom = std.num.min(t + high, y + h)
+    if last <= first || bottom <= top { return }
+    for j in top..bottom {
+        let row = (j - y) * w
+        let line = ((j - t).to_i64() * ph.to_i64() / high.to_i64()).to_u64() * pw.to_u64()
+        let source = picture[line..line + pw.to_u64()]
+        let dy = std.num.min(j - t, t + high - 1 - j)
+        for i in first..last {
+            let dx = std.num.min(i - l, l + wide - 1 - i)
+            let c = source[if wide == pw { (i - l).to_u64() } else { ((i - l).to_i64() * pw.to_i64() / wide.to_i64()).to_u64() }]
+            let at = (row + i).to_u64()
+            let part: u32 = if dx < q && dy < q { corner(dx, dy, q) } else { 255 }
+            px[at] = if c >> 24 == 255 && part == 255 { c } else { laid(px[at], c, part) }
+        }
+    }
+}
+/// A premultiplied pixel over another, where it covers only a part.
+@overflow(wrap) @inline(always)
+fn laid(d: u32, c: u32, part: u32) -> u32 {
+    let keep = 255 - (c >> 24) * part / 255
+    let out: u32 = 0
+    for e in [0u32, 8, 16, 24] { out |= std.num.min(255, (c >> e & 255) * part / 255 + (d >> e & 255) * keep / 255) << e }
+    out
+}
+
+/// A picture from a file in a box, with round corners: covering all of it, or whole and in the middle.
+@export("sb_picture")
+pub fn picture(x: i32, y: i32, w: i32, h: i32, radius: i32, path: [u8], cover: u32) needs { smooth.os.Os, smooth.glide.Glide, Ink } {
+    let p = pen()
+    let box: [i32; 4] = [p.at(x), p.at(y), p.at(w), p.at(h)]
+    if !p.sees(box[0], box[1], box[0] + box[2], box[1] + box[3]) { return }
+    // Those for the desktop are large, so they are loaded aside and painted when they are there.
+    let size: [i32; 2] = [box[2], box[3]]
+    let wall = path.len > 5 && std.text.from_utf8_lossy(path[0..5]) == "wall:"
+    let from = if wall { Ink.wall_picture(path[5..path.len], box[2], box[3]) } else { Ink.file_picture(path, box[2], box[3], cover != 0, mut size) }
+    if from != 0 { lay_picture(p, box, from, size[0], size[1], p.at(radius)) } else if cover != 0 { fill(x, y, w, h, radius, 0x18FFFFFF) }
+}

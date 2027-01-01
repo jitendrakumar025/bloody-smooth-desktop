@@ -1,0 +1,360 @@
+/// Where the bars are: one on each screen, at its upper or lower edge, over that edge when they hide, and with space kept
+/// for them.
+namespace smooth.layer
+
+/// The height of the bar without a panel, and how far it is from the edge, in points.
+pub const BAR: i32 = 46
+pub const EDGE: i32 = 8
+const ON_TOP: u64 = 0xFFFFFFFFFFFFFFFF
+
+// ---- The screens ----
+
+fn screen_at(i: u64) -> u64 { SCREEN + i * 4 }
+/// A test can pretend that there are others: a file with left, top, right and bottom of one in each line.
+fn test_screens() -> bool needs { smooth.os.Os } {
+    let path = smooth.os.env("BLOODY_SMOOTH_TEST_SCREENS")
+    if path.is_empty() { return false }
+    let n: u64 = 0
+    for l in std.text.from_utf8_lossy(smooth.disk.all_of(path, 4000) ?? []).split("\n") {
+        let v = numbers_in(l)
+        if v.len() != 4 || n == smooth.glass.SIDES { continue }
+        for k in [0u64, 2] { set_rect(base(), screen_at(n) + k, [v[0], v[1], v[2], v[3]]) }
+        n += 1
+    }
+    put(SCREENS, n)
+    put_yes(PRETENDED, n > 0)
+    n > 0
+}
+@c_fn("smooth_layer_screen")
+pub fn on_screen(screen: u64, _dc: u64, _r: u64, _p: u64) -> i32 {
+    provide { smooth.os.Os, smooth.window.Win } {
+        let a: [i32; 10] = [40, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        let to = get(SCREENS)
+        if to == smooth.glass.SIDES || smooth.window.Win.screen_about(screen, mut a) == 0 { return 1 }
+        put(SCREENS, to + 1)
+        // The main screen is the first one, the others follow from left to right.
+        let b = base()
+        while to > 0 && (a[9] & 1 != 0 || (to > 1 && rect_at(b, screen_at(to - 1) + 2)[0] > a[1])) { for k in 0u64..4 { set(b, screen_at(to) + k, at(b, screen_at(to - 1) + k)) }; to -= 1 }
+        set_rect(b, screen_at(to), [a[5], a[6], a[7], a[8]])
+        set_rect(b, screen_at(to) + 2, [a[1], a[2], a[3], a[4]])
+    }
+    1
+}
+/// Looks which screens there are: all, or only the main one. Returns how many get a bar with the next `sides`.
+@export("sb_screens")
+pub fn screens(all: u32) -> u32 needs { smooth.os.Os, Own } {
+    put(SCREENS, 0)
+    if !test_screens() { let _ = Own.each_screen(0, 0, Own.on_screen(), 0) }
+    add_spaces()
+    // For a moment there can be none, as when they are switched.
+    if get(SCREENS) == 0 { return get(COUNT).to_u32() }
+    if all == 0 { put(SCREENS, 1) }
+    get(SCREENS).to_u32()
+}
+
+/// Opens a bar for each screen that `screens` found and has none, and closes those of screens that are gone.
+@export("sb_sides")
+pub fn sides() {
+    provide { smooth.os.Os, smooth.window.Win, smooth.runtime.Runtime, smooth.glass.Glass, smooth.glide.Glide, Own, std.Unsafe } { provide { smooth.os.Com } {
+        let n = get(SCREENS)
+        if n == 0 { return }
+        let was = get(SIDE)
+        while get(COUNT) > n {
+            let i = get(COUNT) - 1
+            put(SPACE_DUE, 1)
+            use_side(i)
+            let me = bar_at(i)
+            let gone = at(me, WIN)
+            if at(me, EDGE_WIN) != 0 { let _ = smooth.window.Win.unmake(at(me, EDGE_WIN)) }
+            smooth.glass.close()
+            smooth.glide.close()
+            if smooth.os.Os.is_window(gone) != 0 { let _ = smooth.window.Win.unmake(gone) }
+            use_side(0)
+            for k in 0..SPACE_WIN { set(me, k, 0) }
+            put(COUNT, i)
+        }
+        for i in 0..n {
+            let me = bar_at(i)
+            let all = rect_at(base(), screen_at(i) + 2)
+            let room = rect_at(base(), screen_at(i))
+            if rect_at(me, ALL) != all { put(SPACE_DUE, 1) }
+            set_rect(me, ROOM, room)
+            set_rect(me, ALL, all)
+            if i < get(COUNT) { continue }
+            let h = open_bar("Bloody Smooth bar ${i + 1}", [room[0], room[1], 1, 1])
+            if h == 0 { break }
+            dark_frame(h)
+            set(me, WIN, h)
+            set_int(me, DPI, sized_for(h))
+            put(COUNT, i + 1)
+            use_side(i)
+            smooth.glide.open(h)
+            if get(NO_GLASS) == 0 && !smooth.glass.open(h) { put(NO_GLASS, 1); put(SOLID, 1) }
+        }
+        use_side(if was < get(COUNT) { was } else { 0 })
+        keep_spaces()
+    } }
+}
+
+/// Takes the bar of this screen at hand, tells which one is, and which one the pointer is on.
+@export("sb_side")
+pub fn take_side(i: u32) needs { smooth.os.Os } { use_side(i.to_u64()) }
+@export("sb_side_now")
+pub fn side_now() -> u32 needs { smooth.os.Os } { get(SIDE).to_u32() }
+fn side_at(x: i32, y: i32) -> Option<u64> needs { smooth.os.Os } { let out: Option<u64> = .None; for i in 0..get(COUNT) { if is_in(rect_at(bar_at(i), ALL), x, y) { out = .Some(i); break } }; out }
+@export("sb_side_pointer")
+pub fn side_pointer() -> u32 needs { smooth.os.Os, smooth.window.Win } { let p: [i32; 2] = [0, 0]; let _ = smooth.window.Win.pointer(mut p); (side_at(p[0], p[1]) ?? get(SIDE)).to_u32() }
+/// The screen that the middle of a window is on, or would be if it were not minimised.
+@export("layer_side")
+pub fn side_with(h: u64) -> i32 needs { smooth.os.Os, smooth.window.Win } {
+    if get(COUNT) < 2 { return 0 }
+    let r = smooth.window.rect_of(h)
+    if smooth.os.Os.is_small(h) != 0 {
+        let b = Vec.filled<u8>(44, 0u8)
+        b.put_u32_le(0, 44)
+        if smooth.window.Win.placement(h, smooth.os.at(mut b)) != 0 { for i in 0u64..4 { r[i] = std.bytes.load_u32_le(b, 28 + i * 4).to_i32() } }
+    }
+    (side_at((r[0] + r[2]) / 2, (r[1] + r[3]) / 2) ?? 0).to_i32()
+}
+
+// ---- Keeping space for the bar ----
+
+// Windows keeps space at an edge for a window that asks, as for its own taskbar. A window that nobody sees asks for each
+// bar, so that nothing depends on whether the bar itself is there or has a panel open.
+const SPACE: i32 = EDGE + BAR + 4
+/// What Windows sends such a window: `WM_APP` + 60.
+const MSG_SPACE: u32 = 0x803C
+
+fn ask_space(what: u32, h: u64, r: [i32; 4]) -> (u64, [i32; 4]) needs { smooth.os.Os, Own } {
+    let b = Vec.filled<u8>(48, 0u8)
+    b.put_u32_le(0, 48)
+    b.put_u64_le(8, h)
+    b.put_u32_le(16, MSG_SPACE)
+    b.put_u32_le(20, if get(AT_TOP) != 0 { 1 } else { 3 })
+    for i in 0u64..4 { b.put_u32_le(24 + i * 4, r[i].to_u32()) }
+    let got = Own.space(what, mut b.slice_mut(0, 48))
+    let out: [i32; 4] = [0, 0, 0, 0]
+    for i in 0u64..4 { out[i] = std.bytes.load_u32_le(b, 24 + i * 4).to_i32() }
+    (got, out)
+}
+const NOWHERE: [i32; 4] = [0, 0, 0, 0]
+@c_fn("smooth_layer_space")
+pub fn on_space(h: u64, m: u32, w: u64, l: u64) -> i64 {
+    provide { smooth.os.Os, smooth.window.Win, Own } {
+        if m == MSG_SPACE { if w == 1 { put(SPACE_DUE, 1); timer(TIMER_SHELL, 40) }; return 0 }
+        if m < 0xC000 || m.to_u64() != get(NEW_TASKBAR) { return smooth.window.Win.usual(h, m, w, l) }
+        // A new taskbar knows nothing of the space.
+        for i in 0..smooth.glass.SIDES { if at(bar_at(i), SPACE_WIN) == h { let _ = ask_space(0, h, NOWHERE); set_rect(bar_at(i), SPACE_AT, NOWHERE) } }
+        put(SPACE_DUE, 1)
+        timer(TIMER_SHELL, 500)
+    }
+    0
+}
+fn keep_spaces() needs { smooth.os.Os, smooth.window.Win, Own } {
+    if get(SPACE_DUE) == 0 { return }
+    put(SPACE_DUE, 0)
+    let top = get(AT_TOP)
+    for i in 0..smooth.glass.SIDES {
+        let me = bar_at(i)
+        let h = at(me, SPACE_WIN)
+        if get(SPACE_WANTED) == 0 || get(PRETENDED) != 0 || i >= get(COUNT) {
+            if h != 0 { let _ = ask_space(1, h, NOWHERE); let _ = smooth.window.Win.unmake(h); set(me, SPACE_WIN, 0); set_rect(me, SPACE_AT, NOWHERE) }
+            continue
+        }
+        let all = rect_at(me, ALL)
+        if h == 0 {
+            if get(NEW_TASKBAR) == 0 { put(NEW_TASKBAR, Own.message(smooth.os.wide("TaskbarCreated")).to_u64()) }
+            h = smooth.window.made("BloodySmoothSpace", Own.on_space(), 0, 0x8000080, [all[0], all[1], 1, 1], 0)
+            if h == 0 { continue }
+            let (taken, _) = ask_space(0, h, NOWHERE)
+            if taken == 0 { let _ = smooth.window.Win.unmake(h); continue }
+            set(me, SPACE_WIN, h)
+        }
+        // A test takes less, so that the icons on the desktop stay where they are.
+        let less = smooth.os.env("BLOODY_SMOOTH_TEST_SPACE")
+        let thick = scaled(if less.is_empty() { SPACE } else { std.num.parse_i32(less) ?? 0 }, int_at(me, DPI), 96)
+        // Windows moves the place away from its taskbar.
+        let (_, r) = ask_space(2, h, all)
+        if top != 0 { r[3] = r[1] + thick } else { r[1] = r[3] - thick }
+        if rect_at(me, SPACE_AT) == r && at(me, SPACE_TOP) == top { continue }
+        let (_, got) = ask_space(3, h, r)
+        set_rect(me, SPACE_AT, got)
+        set(me, SPACE_TOP, top)
+    }
+}
+/// What Windows says of the room on a screen lacks the space for the bar, which is just where the bar has to be.
+fn add_spaces() needs { smooth.os.Os } {
+    let b = base()
+    for i in 0..get(SCREENS) { for k in 0..smooth.glass.SIDES {
+        let me = bar_at(k)
+        let space = rect_at(me, SPACE_AT)
+        if at(me, SPACE_WIN) == 0 || smooth.window.is_empty(smooth.window.shared(space, rect_at(b, screen_at(i) + 2))) { continue }
+        let room = rect_at(b, screen_at(i))
+        if at(me, SPACE_TOP) != 0 { room[1] = std.num.min(room[1], space[1]) } else { room[3] = std.num.max(room[3], space[3]) }
+        set_rect(b, screen_at(i), room)
+    } }
+}
+/// Keeps space for the bars, so that maximised windows end before them (1), or gives it back (0).
+@export("sb_keep_space")
+pub fn keep_space(on: u32) needs { smooth.os.Os, smooth.window.Win, Own } {
+    // A test must not move the windows of the user.
+    let want: u64 = if on == 0 || (!smooth.os.env("BLOODY_SMOOTH_HOME").is_empty() && smooth.os.env("BLOODY_SMOOTH_TEST_SPACE").is_empty()) { 0 } else { 1 }
+    if get(SPACE_WANTED) != want { put(SPACE_WANTED, want); put(SPACE_DUE, 1) }
+    if get(SCREENS) != 0 { keep_spaces() }
+}
+
+// ---- Where the bar is ----
+
+/// The place of the bar on the screen when all of it is there.
+fn home_place() -> [i32; 4] needs { smooth.os.Os } {
+    let me = here()
+    let room = rect_at(me, ROOM)
+    let w = int_at(me, WIDE)
+    let h = int_at(me, HIGH)
+    let x = room[0] + (room[2] - room[0] - w) / 2
+    let y = if get(AT_TOP) != 0 { room[1] + px(EDGE) } else { room[3] - h - px(EDGE) }
+    [x, y, x + w, y + h]
+}
+@export("layer_home")
+pub fn home_to(out: u64) needs { smooth.os.Os } { let r = home_place(); for i in 0..r.len { smooth.os.put_half(out + i * 4, r[i].to_u32()) } }
+
+@c_fn("smooth_layer_edge")
+pub fn on_edge(h: u64, m: u32, w: u64, l: u64) -> i64 {
+    provide { smooth.os.Os, smooth.window.Win, smooth.reader.Reader, Own } {
+        if m == 0x200 { timer_of(h, 1, 90); return 0 }
+        if m == 0x21 { return 3 }
+        if m != 0x113 { return smooth.window.Win.usual(h, m, w, l) }
+        timer_of(h, 1, 0)
+        let r = smooth.window.rect_of(h)
+        let p: [i32; 2] = [0, 0]
+        let _ = smooth.window.Win.pointer(mut p)
+        if waits() { for i in 0..get(COUNT) { if at(bar_at(i), EDGE_WIN) == h { use_side(i); break } } }
+        // Someone who only passes on the way to the taskbar, or moves a window, does not mean the bar.
+        let me = here()
+        if h == at(me, EDGE_WIN) && at(me, AWAY) != 0 && is_in([r[0], r[1] - px(4), r[2], r[3] + px(4)], p[0], p[1]) && !smooth.window.is_held(1) { emit(AT_EDGE, 1, 0, 0) }
+    }
+    0
+}
+fn show_edge() needs { smooth.os.Os, smooth.window.Win, Own } {
+    let me = here()
+    if at(me, EDGE_WIN) == 0 {
+        set(me, EDGE_WIN, smooth.window.made("BloodySmoothEdge", Own.on_edge(), 32512, 0x80000 | smooth.window.FLOATS, [0, 0, 1, 1], 0))
+        let _ = Own.veil(at(me, EDGE_WIN), 0, 1, 2)
+    }
+    let r = home_place()
+    let thick = px(2)
+    let _ = smooth.window.Win.place(at(me, EDGE_WIN), ON_TOP, r[0], if get(AT_TOP) != 0 { r[1] - px(EDGE) } else { r[3] + px(EDGE) - thick }, r[2] - r[0], thick, 0x50)
+}
+
+/// Shows the windows. The one with the glass is as large as the screen has room, except for a rim at the far side, and only
+/// its shapes move: moving both would be two steps that can be seen.
+fn show_bar() needs { smooth.os.Os, smooth.window.Win } {
+    let pane = rect_at(here(), ROOM)
+    if get(AT_TOP) != 0 { pane[3] -= px(EDGE) } else { pane[1] += px(EDGE) }
+    let glass = get(SOLID) == 0
+    if glass { smooth.glass.place(pane) }
+    smooth.glide.glass(glass, pane)
+    if smooth.os.Os.is_shown(win()) == 0 { let _ = smooth.window.Win.place(win(), ON_TOP, 0, 0, 0, 0, 0x53) }
+}
+/// Only what has not gone over the edge may be seen, because the taskbar of Windows can be there.
+fn cut_slid() needs { smooth.os.Os, smooth.glide.Glide, Own } {
+    let me = here()
+    let gone = std.num.max(0, int_at(me, SLID) - px(EDGE))
+    let w = int_at(me, WIDE)
+    let h = int_at(me, HIGH)
+    if gone > 0 { let _ = Own.cut(win(), if get(AT_TOP) != 0 { smooth.glide.Glide.area(0, gone, w, h) } else { smooth.glide.Glide.area(0, 0, w, h - gone) }, 0) } else if at(me, CUT) != 0 { let _ = Own.cut(win(), 0, 0) }
+    set(me, CUT, if gone > 0 { 1 } else { 0 })
+}
+fn slid_by() -> i32 needs { smooth.os.Os } { let n = side_int(SLID); if get(AT_TOP) != 0 { -n } else { n } }
+
+/// Puts the bar, w by h points, at the middle of its edge of the screen, and glass behind the shapes: number, x, y, width,
+/// height and radius of each, see `glide.blood` for the numbers. `above` is how much of it lies above 0. It goes there in
+/// `ms`, as soon as it is painted. Returns whether there is glass.
+@export("sb_place")
+pub fn place(w: i32, h: i32, above: i32, ms: u32, shapes: [i32]) -> u32 {
+    provide { smooth.os.Os, smooth.window.Win, smooth.glass.Glass, smooth.glide.Glide, Own, std.Unsafe } { provide { smooth.os.Com } {
+        let me = here()
+        set_int(me, WIDE, px(w))
+        set_int(me, HIGH, px(h))
+        set_int(me, ORIGIN, px(above))
+        let glass: u32 = if get(SOLID) == 0 { 1 } else { 0 }
+        if at(me, AWAY) != 0 { show_edge(); return glass }
+        show_bar()
+        let all: Vec<smooth.glide.Shape> = []
+        for i in 0..shapes.len / 6 {
+            let s = shapes[i * 6..i * 6 + 6]
+            all.push(smooth.glide.Shape { r: [px(s[1]), down(s[2]), px(s[1] + s[3]), down(s[2] + s[4])], round: px(s[5]), id: s[0], strong: 1000 })
+        }
+        // On another screen, or one of another size, there is no way from the old place to the new one.
+        let still = at(me, SLID) != 0 || rect_at(me, ROOM_WAS) != rect_at(me, ROOM)
+        set_rect(me, ROOM_WAS, rect_at(me, ROOM))
+        let r = home_place()
+        smooth.glide.place(r[0], r[1], r[2] - r[0], r[3] - r[1], all, if still { 0 } else { ms }, get(AT_TOP) != 0)
+        smooth.glide.slide(slid_by())
+        cut_slid()
+        smooth.glide.glass_again()
+        let _ = smooth.window.Win.again(win(), .None, 0)
+        glass
+    } }
+}
+/// Puts the bar at the top of the screen (1) or at the bottom (0) from the next `place` on.
+@export("sb_at_top")
+pub fn at_top(top: u32) needs { smooth.os.Os } { let to: u64 = if top != 0 { 1 } else { 0 }; if get(AT_TOP) != to { put(SPACE_DUE, 1); put(AT_TOP, to) } }
+
+/// Moves the bar over the edge: 0 is all there, 1000 gone. After it was gone, `place` shows it again.
+@export("sb_slide")
+pub fn slide(thousandths: i32) { provide { smooth.os.Os, smooth.window.Win, smooth.glass.Glass, smooth.glide.Glide, Own, std.Unsafe } { provide { smooth.os.Com } { slide_to(thousandths) } } }
+fn slide_to(thousandths: i32) needs { smooth.os.Os, smooth.os.Com, smooth.window.Win, smooth.glass.Glass, smooth.glide.Glide, Own } {
+    let me = here()
+    let was = at(me, AWAY) != 0
+    let away = thousandths >= 1000
+    set_int(me, SLID, scaled(px(BAR + EDGE), thousandths, 1000))
+    set(me, AWAY, if away { 1 } else { 0 })
+    if away && !was { let _ = smooth.window.Win.show(win(), 0); smooth.glass.hide(); show_edge() }
+    if was && !away { let _ = smooth.window.Win.show(at(me, EDGE_WIN), 0) }
+    if was || away || int_at(me, HIGH) > px(BAR) { return }
+    show_bar()
+    smooth.glide.slide(slid_by())
+    cut_slid()
+}
+/// Tells in a while that it is time to see whether the bar can go.
+@export("sb_rest")
+pub fn rest(ms: u32) needs { smooth.os.Os, smooth.window.Win } { timer_of(win(), TIMER_REST, ms) }
+/// Whether the pointer is on the bar, or between it and the edge.
+@export("sb_near")
+pub fn is_near() -> u32 needs { smooth.os.Os, smooth.window.Win } {
+    let r = home_place()
+    let p: [i32; 2] = [0, 0]
+    let _ = smooth.window.Win.pointer(mut p)
+    if get(AT_TOP) != 0 { r[1] -= px(EDGE) } else { r[3] += px(EDGE) }
+    if is_in(r, p[0], p[1]) { 1 } else { 0 }
+}
+/// The room there is on the screen, in points.
+@export("sb_screen")
+pub fn room(mut out: [i32]) needs { smooth.os.Os } { let r = rect_at(here(), ROOM); if out.len >= 2 { out[0] = points(r[2] - r[0]); out[1] = points(r[3] - r[1]) } }
+
+/// Takes the keyboard (1), gives it back to the window that had it (0).
+@export("sb_focus")
+pub fn focus(on: u32) {
+    provide { smooth.os.Os, smooth.window.Win, smooth.shell.Keyboard, smooth.glass.Glass, smooth.glide.Glide, Own, std.Unsafe } { provide { smooth.os.Com } {
+        let front = smooth.os.Os.front()
+        if on == 0 { if front == win() && get(BEFORE) != 0 { let _ = smooth.os.Os.window_front(get(BEFORE)) }; return }
+        if front != 0 && !is_ours(front) { put(BEFORE, front) }
+        // A window that is not there cannot have the keyboard.
+        if at(here(), AWAY) != 0 || side_int(SLID) != 0 { slide_to(0); show_bar(); smooth.glide.slide(0); cut_slid() }
+        to_front(win())
+        let _ = Own.focus(win())
+    } }
+}
+
+/// What is behind the bar: 0 what is there, blurred, 1 the wallpaper, blurred, 2 nothing.
+@export("sb_behind")
+pub fn behind(kind: u32) {
+    provide { smooth.os.Os, std.Unsafe } { provide { smooth.os.Com } {
+        let none = get(NO_GLASS) != 0
+        put_yes(SOLID, none || kind == 2 || !smooth.glass.kind(kind != 0))
+        if get(SOLID) == 0 || none { return }
+        for i in 0..get(COUNT) { smooth.glass.use_side(i); smooth.glass.shapes([]) }
+        smooth.glass.use_side(get(SIDE))
+    } }
+}

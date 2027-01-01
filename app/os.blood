@@ -18,7 +18,7 @@ extern service Os {
     fn local_free(p: u64) -> u64 = "LocalFree";
     fn copy_out(to: u64, @ptr from: [u8], n: u64) -> u64 = "memmove";
     fn move_bytes(to: u64, from: u64, n: u64) -> u64 = "memmove";
-    /// A place of `native/cells.c`: waits until nobody else is at it, and tells what is kept there.
+    /// A place of `cells.blood`: waits until nobody else is at it, and tells what is kept there.
     fn cell(place: u32) -> u64 = "sb_cell_open";
     fn cell_close(place: u32, kept: u64) = "sb_cell_close";
     fn library(@ptr name: [u16], file: u64, how: u32) -> u64 = "LoadLibraryExW";
@@ -266,6 +266,7 @@ pub const ITEM: str = "43826d1e-e718-42ee-bc55-a1e261c37bfe"
 pub fn item(path: str) -> u64 needs { Os } { let it: u64 = 0; if Os.item(wide(path), 0, guid(ITEM), mut it) < 0 { 0 } else { it } }
 /// Asks an object for another face of it, or 0.
 pub fn face(it: u64, id: str) -> u64 needs { Os, Com } {
+    if it == 0 { return 0 }
     let g = guid(id)
     let slot = Vec.filled<u8>(8, 0u8)
     let hr = com2(it, 0, at(mut g), at(mut slot))
@@ -317,7 +318,7 @@ pub fn of_library(h: u64, name: str) -> u64 needs { Os } {
 
 // ---- What outlives a call ----
 
-/// The places in `native/cells.c`, one for each thing that several calls or threads share.
+/// The places in `cells.blood`, one for each thing that several calls or threads share.
 pub const TASKS: u32 = 0
 pub const NAMES: u32 = 1
 pub const SERVICES: u32 = 2
@@ -369,6 +370,12 @@ pub const DROP: u32 = 48
 pub const DROP_FILES: u32 = 49
 pub const LABEL_TEXT: u32 = 50
 pub const HOME_LAST: u32 = 51
+pub const KEYS: u32 = 52
+pub const GLASS: u32 = 53
+pub const GLIDE: u32 = 54
+pub const READER: u32 = 55
+pub const LAYER: u32 = 56
+pub const PAINT: u32 = 57
 
 /// Lets one at a time at what is kept in a place. `fresh` makes it the first time. Nothing in `f` may come back here for the same place.
 pub fn with<T: Kept, R>(place: u32, fresh: () -> T from {}, f: (mut T) -> R from { f }) -> R needs { Os } {
@@ -442,6 +449,9 @@ pub fn open_notes(place: u32) -> u64 needs { Os } { let at = Os.cell(place); if 
 pub fn note(place: u32, i: u64) -> u64 needs { Os } { let at = open_notes(place); let v = number_at(at + i * 8); Os.cell_close(place, at); v }
 /// Writes one down, and returns what it was.
 pub fn put_note(place: u32, i: u64, v: u64) -> u64 needs { Os } { let at = open_notes(place); let was = number_at(at + i * 8); put_number(at + i * 8, v); Os.cell_close(place, at); was }
+
+/// Where as many numbers as are needed lie, all 0 at first. They stay there, for what only one thread comes to.
+pub fn numbers(place: u32, n: u64) -> u64 needs { Os } { let at = Os.cell(place); if at == 0 { at = Os.local(0x40, n * 8) }; Os.cell_close(place, at); at }
 
 /// Whether something is kept in a place yet.
 pub fn begun(place: u32) -> bool needs { Os } { let raw = Os.cell(place); Os.cell_close(place, raw); raw != 0 }
