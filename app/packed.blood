@@ -1,0 +1,36 @@
+/// The copy from the Microsoft Store. It lives in a package: the Store brings new versions and signs them, Windows lists its start
+/// with the user, and when it is removed no code of ours runs. So it keeps to what goes away together with it.
+namespace smooth.packed
+
+pub extern service Package { fn name(mut n: u32, out: u64) -> i32 = "GetCurrentPackageFullName"; }
+
+/// As the manifest calls it: `store/AppxManifest.xml`.
+const TASK: str = "BloodySmoothStart"
+/// What `GetCurrentPackageFullName` says to a program outside of any package.
+const NO_PACKAGE: i32 = 15700
+
+/// Whether this copy came in a package. A test says so itself.
+pub fn is() -> bool needs { smooth.os.Os, Package } {
+    let n: u32 = 0
+    !smooth.os.env("BLOODY_SMOOTH_TEST_STORE").is_empty() || Package.name(mut n, 0) != NO_PACKAGE
+}
+@export("sb_packed")
+pub fn told() -> u32 needs { smooth.os.Os, Package } { if is() { 1 } else { 0 } }
+
+/// Whether Windows starts it when the user signs in. With 1 or 0 for `set` that is changed first. Once the user has switched it off
+/// in the settings of Windows, only the user can switch it on again, and there.
+pub fn starts(set: u32) -> u32 needs { smooth.os.Os, smooth.os.Com, smooth.runtime.Runtime } {
+    let all = smooth.runtime.factory("Windows.ApplicationModel.StartupTask", "ee5b60bd-a148-41a7-b26e-e8b88a1e62f8")
+    if all == 0 { return 0 }
+    let name = smooth.runtime.text_of(TASK)
+    let task = smooth.runtime.result(smooth.picture.made(all, 7, [name]))
+    let _ = smooth.runtime.Runtime.text_free(name)
+    smooth.os.release(all)
+    if task == 0 { return 0 }
+    if set == 1 { smooth.runtime.wait(smooth.picture.made(task, 6, [])) }
+    if set == 0 { let _ = smooth.os.com0(task, 7) }
+    let state = smooth.runtime.number(task, 8)
+    smooth.os.release(task)
+    // On by the user, or by whoever looks after the computer.
+    if state == 2 || state == 4 { 1 } else { 0 }
+}

@@ -161,12 +161,14 @@ fn music(mut f: Follow) -> str needs { smooth.os.Os, smooth.os.Com, smooth.runti
 
 // ---- Notifications ----
 
-fn notes(mut f: Follow) -> str needs { smooth.os.Os, smooth.os.Com, smooth.runtime.Runtime } {
+fn notes(mut f: Follow) -> str needs { smooth.os.Os, smooth.os.Com, smooth.runtime.Runtime, smooth.packed.Package } {
     let out = ""
     if f.listener == 0 {
         let all = smooth.runtime.factory("Windows.UI.Notifications.Management.UserNotificationListener", "ff6123cf-4386-4aa3-b73d-b804e5b63b23")
         f.listener = smooth.picture.made(all, 6, [])
         smooth.os.release(all)
+        // A program in a package has to ask, and Windows then asks the user, once. The answer is seen below, whenever it comes.
+        if f.listener != 0 && smooth.packed.is() && smooth.runtime.number(f.listener, 7) == 0 { smooth.os.release(smooth.picture.made(f.listener, 6, [])) }
     }
     // Only when Windows allows it, and only those that popped up.
     if f.listener == 0 || smooth.runtime.number(f.listener, 7) != 1 { return out }
@@ -205,7 +207,7 @@ fn notes(mut f: Follow) -> str needs { smooth.os.Os, smooth.os.Com, smooth.runti
 
 @c_fn("smooth_home")
 pub fn follower(_x: u64) -> u32 {
-    provide { smooth.os.Os, smooth.runtime.Runtime, Home, std.Unsafe } { provide { smooth.os.Com } {
+    provide { smooth.os.Os, smooth.runtime.Runtime, smooth.packed.Package, Home, std.Unsafe } { provide { smooth.os.Com } {
         let _ = smooth.runtime.Runtime.begin(1)
         let f = held()
         if f.told == 0 { let cookie: u64 = 0; let _ = smooth.runtime.Runtime.stays(mut cookie); f.told = listener_object() }

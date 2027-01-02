@@ -110,12 +110,51 @@ fn scroll_side(mut s: State, by: i32) needs { smooth.Layer } {
     if top != s.side_top { s.side_top = top; s.hot = .Nothing; all_of() }
 }
 
-fn side_click(mut s: State, i: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os } {
-    let line = side(s)[i.to_u64()].clone()
+fn side_click(mut s: State, i: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os } { side_open(mut s, side(s)[i.to_u64()].clone()) }
+fn side_open(mut s: State, line: SideLine) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os } {
     if line.kind == .FilesHead { fold(mut s, line.kind) }
     else if line.kind == .Map { smooth.Files.far_map() }
     else if line.kind == .File && !(s.archives && is_zip(line.path)) { smooth.Win.open(std.bytes.of_str(line.path)) }
     else { go(mut s, line.path.clone()) }
+}
+
+/// Whether something is pinned to Quick access.
+fn is_pinned(s: State, path: str) -> bool { s.pins.any({ p => p.pinned && p.path.lower() == path.lower() }) }
+/// The entry that pins or unpins, or nothing for what has no place there, and until Windows has told what is pinned.
+fn pin_text(s: State, path: str) -> str {
+    if s.pins_text.is_empty() || path.is_empty() || path == BIN || path == NET || path == MAP || packed(path) || is_computer(path) { "" }
+    else if is_pinned(s, path) { smooth.t("Unpin from Quick access") } else { smooth.t("Pin to Quick access") }
+}
+fn turn_pin(s: State, path: str) needs { smooth.Files } { smooth.Files.pin(std.bytes.of_str(path), if is_pinned(s, path) { 0 } else { 1 }) }
+
+/// What a right click on a line offers: numbers for `side_menu`, and texts.
+fn side_offers(s: State, l: SideLine) -> Vec<(i32, str)> {
+    let v: Vec<(i32, str)> = []
+    if l.kind == .Rule || l.kind == .FilesHead || l.kind == .Map { return v }
+    v.push((1, smooth.t("Open")))
+    if l.kind == .File { v.push((3, smooth.t("Show in its folder"))) } else { v.push((2, smooth.t("Open in new tab"))) }
+    let pin = pin_text(s, l.path)
+    if !pin.is_empty() { v.push((0, "-")); v.push((4, pin)) }
+    if l.kind == .File || l.kind == .Drive || (l.kind == .Place && l.path != BIN) { v.push((0, "-")); v.push((5, smooth.t("Copy as path"))); v.push((6, smooth.t("Properties"))) }
+    v
+}
+
+fn side_menu(mut s: State, i: i32, x: i32, y: i32) needs { smooth.Win, smooth.Layer, smooth.Files, smooth.os.Os } {
+    // The list may come anew while the menu is open.
+    let l = side(s)[i.to_u64()].clone()
+    let all = side_offers(s, l)
+    if all.is_empty() { return }
+    let text: Vec<str> = []
+    for o in all { text.push(o.1.clone()) }
+    let choice = smooth.Layer.menu(std.bytes.of_str(std.text.join(text, "\n")), x, y).to_u64()
+    if choice == 0 || choice > all.len() { return }
+    let got = all[choice - 1].0
+    if got == 1 { side_open(mut s, l) }
+    else if got == 2 { new_tab(mut s, l.path.clone()) }
+    else if got == 3 { s.awaited = tail(l.path); go(mut s, above(l.path)); if !s.reaching { s.awaited = "" } }
+    else if got == 4 { turn_pin(s, l.path) }
+    else if got == 5 { smooth.Files.put_text(std.bytes.of_str(l.path)) }
+    else if got == 6 { smooth.Files.properties(std.bytes.of_str(l.path)) }
 }
 
 /// Takes over a new list of what is pinned, and keeps it for the next window.

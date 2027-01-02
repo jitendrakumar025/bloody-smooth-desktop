@@ -935,3 +935,5 @@ O Windows oculta as redes
 Nenhuma rede encontrada
 Aparecem quando os apps podem usar a localização
 Desinstalar
+Fixar no Acesso rápido
+Desafixar do Acesso rápido

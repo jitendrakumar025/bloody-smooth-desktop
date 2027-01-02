@@ -935,3 +935,5 @@ Windows đang ẩn các mạng
 Không tìm thấy mạng nào
 Mạng sẽ hiện khi ứng dụng được dùng vị trí
 Gỡ cài đặt
+Ghim vào Truy cập nhanh
+Bỏ ghim khỏi Truy cập nhanh

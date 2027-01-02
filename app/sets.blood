@@ -65,6 +65,16 @@ fn choice(id: i32, title: str, more: str, names: Vec<str>) -> SetRow { SetRow { 
 fn button(id: i32, title: str, more: str, name: str) -> SetRow { SetRow { id: id, kind: .Button, title: title.clone(), more: more.clone(), names: [name.clone()] } }
 fn keys_of(title: str, name: str) -> SetRow { SetRow { id: NONE, kind: .Keys, title: title.clone(), names: [name.clone()] } }
 
+/// The same page in the copy from the Microsoft Store. New versions come from there, and folders stay with Explorer: what stands for
+/// them in the registry would outlive a program that Windows removes without asking it.
+fn for_store(rows: Vec<SetRow>) -> Vec<SetRow> {
+    let about = github_words()
+    let out: Vec<SetRow> = []
+    for r in rows { if r.id != smooth.prefs.UPDATES && r.id != UPDATE && r.id != smooth.prefs.FOLDERS && !(r.id == NONE && r.title == about) { out.push(r.clone()) } }
+    out
+}
+fn github_words() -> str { smooth.t("GitHub is asked for new versions, without anything about you. Under About you can switch that off.") }
+
 /// What a page has on it.
 pub fn page_rows(page: i32) -> Vec<SetRow> {
     if page == 0 {
@@ -198,7 +208,7 @@ pub fn page_rows(page: i32) -> Vec<SetRow> {
             switch(smooth.prefs.HISTORY, smooth.t("App history"), smooth.t("What each program used in 30 days; switching it off deletes that")),
             head(smooth.t("What goes online")),
             words(smooth.t("Only what you set up: GitHub for a user name, Open-Meteo for a town, your calendars. Web searches open in your browser.")),
-            words(smooth.t("GitHub is asked for new versions, without anything about you. Under About you can switch that off.")),
+            words(github_words()),
             button(DATA, smooth.t("Your data"), "", smooth.t("Open folder"))]
     }
     [head("Bloody Smooth"),
@@ -296,6 +306,7 @@ fn open_page(mut s: State, page: i32) needs { smooth.Layer } {
     if page == SKY_PAGE { s.sky.query = ""; s.sky.towns = []; s.sky.answer = NONE }
     s.cal_typed = ""
     s.sets.rows = if page == SKY_PAGE { sky_rows(s.prefs.town, s.sky) } else if page == HOME_PAGE { home_rows(s) } else { page_rows(page) }
+    if s.packed { s.sets.rows = for_store(s.sets.rows) }
     name_language(mut s)
     name_update(mut s)
     fit_rows(mut s.sets.rows)
@@ -390,7 +401,7 @@ fn use_prefs(mut s: State) needs { smooth.Shell, smooth.Layer } {
     // A bar that makes room for windows by going away needs no space.
     smooth.Layer.keep_space(if smooth.prefs.on(s.prefs, smooth.prefs.SPACE) && smooth.prefs.get(s.prefs, smooth.prefs.HIDE) == 0 { 1 } else { 0 })
     smooth.Shell.desk(if smooth.prefs.on(s.prefs, smooth.prefs.DESK) { 1 } else { 0 })
-    let _ = smooth.Shell.folders(if smooth.prefs.on(s.prefs, smooth.prefs.FOLDERS) { 1 } else { 0 })
+    let _ = smooth.Shell.folders(if smooth.prefs.on(s.prefs, smooth.prefs.FOLDERS) && !s.packed { 1 } else { 0 })
     smooth.Shell.watch(if smooth.prefs.on(s.prefs, smooth.prefs.HISTORY) { 1 } else { 0 })
     smooth.Shell.tray(if smooth.prefs.on(s.prefs, smooth.prefs.TRAY) { 1 } else { 0 })
     smooth.Shell.taskbar(if smooth.prefs.on(s.prefs, smooth.prefs.WINBAR) { 1 } else { 0 })
@@ -486,7 +497,14 @@ fn sets_click(mut s: State, x: i32, y: i32) needs { smooth.Shell, smooth.Layer }
     let on_it = x >= from && x < from + all
     match r.kind {
         .Switch => {
-            if r.id == AUTOSTART { s.sets.starts = smooth.Shell.autostart(if s.sets.starts { 0 } else { 1 }) == 1; smooth.Layer.repaint(0, s.lay.panel_h); return }
+            if r.id == AUTOSTART {
+                let want = !s.sets.starts
+                s.sets.starts = smooth.Shell.autostart(if want { 1 } else { 0 }) == 1
+                // Windows wants the user to do it there.
+                if want && !s.sets.starts && s.packed { smooth.Shell.launch(std.bytes.of_str("ms-settings:startupapps")) }
+                smooth.Layer.repaint(0, s.lay.panel_h)
+                return
+            }
             change(mut s, r.id, if smooth.prefs.on(s.prefs, r.id) { 0 } else { 1 })
         }
         .Choice => { if on_it { let to = (x - from) / part_w(r); if r.id == PRESET { set_preset(mut s, to) } else { change(mut s, r.id, to) } } }

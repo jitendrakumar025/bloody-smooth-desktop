@@ -1,0 +1,10 @@
+namespace smooth.theirs
+
+test "a path goes into the list of what is pinned once, and out of it" {
+    let one = with_pin("", "C:\\a", true, true)
+    assert one == "D\t1\tC:\\a\n"
+    let two = with_pin(one, "C:\\b.txt", false, true)
+    assert two == "D\t1\tC:\\a\nF\t1\tC:\\b.txt\n"
+    assert with_pin(two, "c:\\A", true, true) == "F\t1\tC:\\b.txt\nD\t1\tc:\\A\n"
+    assert with_pin(two, "C:\\A", true, false) == "F\t1\tC:\\b.txt\n" && with_pin(two, "C:\\c", true, false) == two
+}

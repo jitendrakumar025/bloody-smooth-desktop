@@ -1,0 +1,21 @@
+namespace smooth.bar
+
+test "a copy from the Store leaves new versions and Explorer alone" {
+    let ids: Vec<i32> = []
+    let words: Vec<str> = []
+    for page in 0i32..10i32 {
+        for r in for_store(page_rows(page)) { ids.push(r.id); words.push(smooth.plain(r.title)) }
+    }
+    assert !ids.contains(UPDATE) && !ids.contains(smooth.prefs.UPDATES) && !ids.contains(smooth.prefs.FOLDERS)
+    assert ids.contains(AUTOSTART) && ids.contains(QUIT) && ids.contains(smooth.prefs.WINBAR) && ids.contains(smooth.prefs.WIN_E)
+    for w in words { assert !w.contains("GitHub is asked") }
+}
+test "nothing else is missing from it" {
+    let all: u64 = 0
+    let left: u64 = 0
+    for page in 0i32..10i32 { all += page_rows(page).len(); left += for_store(page_rows(page)).len() }
+    assert left + 4 == all
+}
+test "this test is not in a package" {
+    provide { smooth.os.Os, smooth.packed.Package } { assert !smooth.packed.is() }
+}

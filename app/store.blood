@@ -72,7 +72,11 @@ pub fn remember(which: u32, s: [u8]) needs { smooth.os.Os } {
 
 /// Whether this program starts when the user signs in: 1 yes, 0 no. With 1 or 0 for `set` it is changed first.
 @export("sb_autostart")
-pub fn autostart_now(set: u32) -> u32 needs { smooth.os.Os } { autostart(set) }
+pub fn autostart_now(set: u32) -> u32 {
+    provide { smooth.os.Os, smooth.packed.Package, smooth.runtime.Runtime } {
+        if smooth.packed.is() { provide { std.Unsafe } { provide { smooth.os.Com } { smooth.packed.starts(set) } } } else { autostart(set) }
+    }
+}
 fn autostart(set: u32) -> u32 needs { smooth.os.Os } {
     if set == 1 { let _ = smooth.system.put(RUN, NAME, "\"${smooth.os.me()}\"") }
     if set == 0 { smooth.system.drop_value(RUN, NAME) }

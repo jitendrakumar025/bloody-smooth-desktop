@@ -137,6 +137,8 @@ pub fn places(mut out: [u8]) -> u64 needs { smooth.os.Os } {
 
 // ---- What is pinned to Quick access ----
 
+pub const QUICK: str = "shell:::{679f85cb-0220-4080-b29b-5540cc05aab6}"
+
 struct Pins { asked: bool, news: bool, text: str }
 fn no_pins() -> Pins { Pins { asked: false, news: false, text: "" } }
 impl smooth.os.Kept for Pins {
@@ -161,7 +163,7 @@ pub fn pins_thread(_x: u64) -> u32 {
     0
 }
 fn read_pins() -> Option<str> needs { smooth.os.Os, smooth.os.Com } {
-    let quick = smooth.os.item("shell:::{679f85cb-0220-4080-b29b-5540cc05aab6}")
+    let quick = smooth.os.item(QUICK)
     if quick == 0 { return .None }
     let all = smooth.os.things_in(quick)
     smooth.os.release(quick)

@@ -94,6 +94,8 @@ extern service Shell {
     fn find_files(words: [u8], mut out: [u8]) -> u64 = "sb_find_files";
     fn files_forget() = "sb_files_forget";
     fn autostart(set: u32) -> u32 = "sb_autostart";
+    /// Whether this is the copy from the Microsoft Store.
+    fn packed() -> u32 = "sb_packed";
     /// Folders open in a window from here (1), or where they did before (0).
     fn folders(on: u32) -> u32 = "sb_folders";
     fn data_open() = "sb_data_open";
@@ -151,6 +153,8 @@ extern service Files {
     fn places(mut out: [u8]) -> u64 = "sb_places";
     /// What is pinned to Quick access, read on a thread of its own.
     fn pins_ask() = "sb_pins_ask";
+    /// Pins something to Quick access (1) or takes it away from there (0).
+    fn pin(path: [u8], on: u32) = "sb_pin";
     fn pins_news(mut out: [u8]) -> u64 = "sb_pins_news";
     /// The Recycle Bin: what is in it, and putting things back (0) or deleting them for good (1): `bin.blood`.
     fn bin_list(mut out: [u8]) -> u64 = "sb_bin_list";

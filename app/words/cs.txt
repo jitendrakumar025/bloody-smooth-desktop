@@ -935,3 +935,5 @@ Windows sítě skrývá
 Nebyly nalezeny žádné sítě
 Objeví se, až aplikace smí používat polohu
 Odinstalovat
+Připnout k Rychlému přístupu
+Odepnout z Rychlého přístupu

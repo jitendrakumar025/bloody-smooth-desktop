@@ -670,16 +670,18 @@ fn more(mut s: State, x: i32, y: i32) needs { smooth.Win, smooth.Layer, smooth.F
     let whole = if one && s.at >= 0 && s.at < rows(s) { below(path(s), s.entries[s.at.to_u64()].name) } else { "" }
     let archive = here && !s.inside && is_zip(whole) && !s.entries[s.at.to_u64()].dir
     let program = free && !whole.is_empty() && !s.entries[s.at.to_u64()].dir && may_admin(whole)
+    let pin = if !whole.is_empty() && !s.inside && !net { pin_text(s, whole) } else { "" }
     let further = !whole.is_empty() && s.entries[s.at.to_u64()].name.contains("\\")
     let text: Vec<str> = []
     let ids: Vec<i32> = []
-    let all: [(i32, str); 30] = [
+    let all: [(i32, str); 31] = [
         (1, "${grey(one)}${smooth.t("Open")}\t${smooth.keys("Enter")}")
         (if program { 23 } else { -1 }, smooth.t("Run as administrator"))
         (if free && !whole.is_empty() && !s.entries[s.at.to_u64()].dir { 25 } else { -1 }, smooth.t("Open with"))
         (2, "${grey(!whole.is_empty() && (s.entries[s.at.to_u64()].dir || archive))}${smooth.t("Open in new tab")}")
         (3, "${grey(here && one && !net)}${smooth.t("Look inside")}\t${smooth.keys("Space")}")
         (if further { 20 } else { -1 }, smooth.t("Show in its folder"))
+        (if pin.is_empty() { -1 } else { 29 }, pin)
         (0, "-")
         (5, "${grey(free && some)}${smooth.t("Cut")}\t${smooth.keys("Ctrl+X")}")
         (6, "${grey(here && some && !net)}${smooth.t("Copy")}\t${smooth.keys("Ctrl+C")}")
@@ -734,6 +736,7 @@ fn more(mut s: State, x: i32, y: i32) needs { smooth.Win, smooth.Layer, smooth.F
     else if got == 25 { smooth.Files.open_with(std.bytes.of_str(whole)) }
     else if got == 26 { let _ = smooth.Files.links(std.bytes.of_str(""), std.bytes.of_str(path(s))) }
     else if got == 28 { their_menu(mut s, x, y) }
+    else if got == 29 { turn_pin(s, whole) }
     else if got == 27 { let _ = smooth.Files.links(std.bytes.of_str(what), std.bytes.of_str(path(s))) }
 }
 
@@ -757,6 +760,7 @@ fn click(mut s: State, x: i32, y: i32, how: i32) needs { smooth.Win, smooth.Laye
                 if how & smooth.SHIFT != 0 && theirs(s) { their_menu(mut s, x, y) } else { more(mut s, x, y) }
             }
             .List => { pick(mut s, NONE, 0); all_of(); if how & smooth.SHIFT != 0 && theirs(s) { their_menu(mut s, x, y) } else { more(mut s, x, y) } }
+            .Side { i } | .Fold { i } => side_menu(mut s, i, x, y)
             _ => {}
         }
         return

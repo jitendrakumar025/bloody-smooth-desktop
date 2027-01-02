@@ -18,6 +18,8 @@ extern service Theirs {
     fn bring(h: u64) = "layer_front";
     @c_symbol("smooth_theirs")
     fn thread() -> std.ffi.CFn<fn(u64) -> u32>;
+    @c_symbol("smooth_pin")
+    fn pin_thread() -> std.ffi.CFn<fn(u64) -> u32>;
     @c_symbol("smooth_theirs_window")
     fn on_message() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> i64>;
 }
@@ -164,6 +166,102 @@ pub fn thread(wish: u64) -> u32 {
         Theirs.job_done(job)
     } }
     0
+}
+
+// ---- Quick access ----
+
+struct Pin { path: str, on: bool }
+impl smooth.os.Kept for Pin {
+    fn store(x: Pin, mut to: smooth.os.Out) { to.text(x.path); to.yes(x.on) }
+    fn fetch(mut from: smooth.os.In) -> Pin { Pin { path: from.text(), on: from.yes() } }
+}
+
+/// The list of a test with a path more or less. Its lines are those of `smooth.paste.pins_thread`.
+pub fn with_pin(text: str, path: str, dir: bool, on: bool) -> str {
+    let out = ""
+    for line in text.lines() { let f = line.split("\t"); if f.len() == 3 && !smooth.system.same(f[2], path) { out.push("${line}\n") } }
+    if on { out.push("${if dir { "D" } else { "F" }}\t1\t${path}\n") }
+    out
+}
+
+/// Chooses an entry of a menu of Windows by the name that it has for programs, without showing the menu. It belongs to `it`.
+fn choose(it: u64, name: str) -> bool needs { smooth.os.Os, smooth.os.Com, Theirs } {
+    let menu = handler(it, FOR_MENU, MENU)
+    if menu == 0 { return false }
+    let m = Theirs.menu()
+    let ok = false
+    // The menu has to be filled first, as if it were shown.
+    if smooth.os.com6(menu, 3, m, 0, 1, 0x7FFF, 0, 0) >= 0 {
+        let plain = std.bytes.of_str(name)[0..name.len()].to_vec()
+        plain.push(0)
+        let wide = smooth.os.wide(name)
+        let o = order(smooth.os.Os.window(), 0, 0, 0)
+        // Wait until it is done, and show no window about errors.
+        o.put_u32_le(4, 0x4000 | 0x100 | 0x400)
+        o.put_u64_le(16, smooth.os.at(mut plain))
+        o.put_u64_le(64, smooth.os.at_wide(mut wide))
+        ok = smooth.os.com1(menu, 4, smooth.os.at(mut o)) >= 0
+        smooth.os.keep(o)
+        smooth.os.keep(wide)
+        smooth.os.keep(plain)
+    }
+    let _ = Theirs.menu_end(m)
+    smooth.os.release(menu)
+    ok
+}
+
+/// What is pinned can only be unpinned where Windows lists it, not at the folder itself.
+fn in_quick(path: str) -> u64 needs { smooth.os.Os, smooth.os.Com } {
+    let quick = smooth.os.item(smooth.paste.QUICK)
+    if quick == 0 { return 0 }
+    let all = smooth.os.things_in(quick)
+    smooth.os.release(quick)
+    if all == 0 { return 0 }
+    let found: u64 = 0
+    while found == 0 {
+        let it = smooth.os.next_thing(all)
+        if it == 0 { break }
+        if smooth.system.same(smooth.os.name_in(it, 0x80058000), path) { found = it } else { smooth.os.release(it) }
+    }
+    smooth.os.release(all)
+    found
+}
+
+@c_fn("smooth_pin")
+pub fn pin_thread(what: u64) -> u32 {
+    provide { smooth.os.Os, smooth.paste.Paste, Theirs, std.Unsafe } { provide { smooth.os.Com } {
+        let p = smooth.os.taken<Pin>(what)
+        let is = smooth.os.Os.attributes(smooth.os.wide(p.path))
+        let dir = is != 0xFFFFFFFF && is & 0x10 != 0
+        let own = smooth.os.env("BLOODY_SMOOTH_TEST_PINS")
+        if !own.is_empty() {
+            let text = std.text.from_utf8_lossy(smooth.disk.all_of(own, 65534) ?? [])
+            let _ = smooth.disk.put(own, std.bytes.of_str(with_pin(text, p.path, dir, p.on)))
+            smooth.paste.pins_ask()
+        } else {
+            let job = Theirs.job()
+            let _ = Theirs.ole(0)
+            let it = if p.on { smooth.os.item(p.path) } else { in_quick(p.path) }
+            // Something that is gone is still in the list, and what it was is not known any more.
+            let names: [str; 2] = if p.on { ["pintohome", "pintohomefile"] } else { ["unpinfromhome", "unpinfromhomefile"] }
+            if it != 0 && !choose(it, if dir { names[0].clone() } else { names[1].clone() }) && !p.on { let _ = choose(it, names[0]) }
+            smooth.os.release(it)
+            smooth.paste.pins_ask()
+            // Windows may take a moment until its list has it.
+            smooth.os.Os.sleep(700)
+            smooth.paste.pins_ask()
+            Theirs.ole_end()
+            Theirs.job_done(job)
+        }
+    } }
+    0
+}
+
+/// Pins a folder or a file to Quick access (1), or takes it away from there (0). The list comes anew by itself.
+@export("sb_pin")
+pub fn pin(path: [u8], on: u32) needs { smooth.os.Os, Theirs } {
+    if path.len == 0 { return }
+    let _ = smooth.os.start(Theirs.pin_thread(), smooth.os.hand<Pin>(Pin { path: std.text.from_utf8_lossy(path), on: on != 0 }))
 }
 
 /// Shows the menu of Windows at a place on the screens: for the files, one path per line, or for a folder itself (1).

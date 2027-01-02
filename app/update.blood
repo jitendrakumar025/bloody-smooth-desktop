@@ -3,7 +3,7 @@
 namespace smooth.bar
 
 /// The version of this program. `package.blood` has it too.
-pub const VERSION: str = "0.40.0"
+pub const VERSION: str = "0.41.0"
 
 /// What is known, as `swap.blood` says it.
 pub const U_NOTHING: i32 = 0
@@ -71,6 +71,8 @@ fn look_for_update(mut s: State) needs { smooth.Shell } {
 
 /// Comes with every tick.
 fn ask_update(mut s: State) needs { smooth.Shell, smooth.Layer } {
+    // The Store brings its new versions itself.
+    if s.packed { return }
     // By now the copy that changed the files has ended, and its own file can go.
     if s.ticks == 12 { smooth.Shell.update_tidy() }
     if !smooth.prefs.on(s.prefs, smooth.prefs.UPDATES) || s.update.is == U_LOOKING { return }

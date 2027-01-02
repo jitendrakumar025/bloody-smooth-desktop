@@ -935,3 +935,5 @@ Windows verbirgt die Netzwerke
 Keine Netzwerke gefunden
 Sie erscheinen, sobald Apps den Standort nutzen dürfen
 Deinstallieren
+An Schnellzugriff anheften
+Vom Schnellzugriff lösen

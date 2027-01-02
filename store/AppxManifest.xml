@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- pack.sh fills in what stands in @signs. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:uap7="http://schemas.microsoft.com/appx/manifest/uap/windows10/7"
+  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 uap5 uap7 desktop6 rescap">
+  <Identity Name="@NAME@" Publisher="@PUBLISHER@" Version="@VERSION@.0" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>Bloody Smooth</DisplayName>
+    <PublisherDisplayName>@PUBLISHER_NAME@</PublisherDisplayName>
+    <Logo>images\StoreLogo.png</Logo>
+    <!-- Programs that are started from the bar must write where they always do, and dark mode is a setting of Windows, not of this package. -->
+    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
+    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
+  </Properties>
+  <Resources>
+@LANGUAGES@
+  </Resources>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Applications>
+    <Application Id="App" Executable="bloody-smooth.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Bloody Smooth" Description="A glass bar, Start, quick search, a folder window and a task manager for Windows 11"
+        BackgroundColor="transparent" Square150x150Logo="images\Tile.png" Square44x44Logo="images\Small.png" />
+      <Extensions>
+        <!-- Off until the user switches it on in the settings of the program. -->
+        <uap5:Extension Category="windows.startupTask" Executable="bloody-smooth.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:StartupTask TaskId="BloodySmoothStart" Enabled="false" DisplayName="Bloody Smooth" />
+        </uap5:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <uap3:Capability Name="userNotificationListener" />
+    <uap7:Capability Name="globalMediaControl" />
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+    <DeviceCapability Name="radios" />
+  </Capabilities>
+</Package>

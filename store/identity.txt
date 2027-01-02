@@ -1,0 +1,4 @@
+# Partner Center shows these three under "Product identity" once the name is reserved. Until then the package is only for trying.
+Name=BloodySmooth.Trial
+Publisher=CN=BloodySmoothTrial
+PublisherDisplayName=Bloody Smooth

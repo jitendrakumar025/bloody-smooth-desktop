@@ -1,5 +1,12 @@
 # Changes
 
+## 0.41.0
+
+- New: a right click in the side pane of the folder window opens a menu. Pinned folders and files can be unpinned from Quick access there, and frequent folders and drives can be pinned.
+- New: "Pin to Quick access" and "Unpin from Quick access" in the right-click menu of a folder or file in the list.
+- New: the program can be packed for the Microsoft Store (`store/pack.sh`). The copy from there gets its new versions from the Store, starts with Windows through the list that Windows keeps, and leaves out "Replace File Explorer" and changes that need an administrator. Nothing changes in the program from GitHub.
+- New: a page that says what the program keeps and what it sends, [docs/privacy.html](docs/privacy.html).
+
 ## 0.40.0
 
 - New: panels open and close in the way of windows on a Mac. The whole panel grows out of its island, fades in and settles softly, and goes back into it when it closes. Nothing is cut off on the way any more.

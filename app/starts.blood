@@ -110,11 +110,12 @@ fn plain(s: str) -> bool {
     true
 }
 /// Runs a tool of Windows as administrator. Returns 2 when it is on its way, 1 when the person said no.
-fn as_admin(tool: str, how: str) -> u32 needs { smooth.os.Os } { if smooth.os.run_as_admin("${smooth.os.system_folder()}\\${tool}", how) { 2 } else { 1 } }
+/// The copy from the Store does nothing of its own as administrator.
+fn as_admin(tool: str, how: str) -> u32 needs { smooth.os.Os, smooth.packed.Package } { if smooth.packed.is() { 1 } else if smooth.os.run_as_admin("${smooth.os.system_folder()}\\${tool}", how) { 2 } else { 1 } }
 
 /// "place name" is turned on or off. Returns 0 when it is done, 1 when not, 2 when it goes on as administrator.
 @export("sb_startup_set")
-pub fn startup_set(what: [u8], on: u32) -> u32 needs { smooth.os.Os } {
+pub fn startup_set(what: [u8], on: u32) -> u32 needs { smooth.os.Os, smooth.packed.Package } {
     let s = std.text.from_utf8_lossy(what)
     if s.len() < 3 || s.len() > 1700 { return 1 }
     let id = s[0..1].clone()
@@ -211,7 +212,7 @@ pub fn services(mut to: [u8]) -> u64 needs { smooth.os.Os, Services } {
 
 /// Starts (1) or stops (0) a service. Returns 0 when Windows does it, 1 when not, 2 when it goes on as administrator.
 @export("sb_service_do")
-pub fn service_do(what: [u8], start: u32) -> u32 needs { smooth.os.Os, Services } {
+pub fn service_do(what: [u8], start: u32) -> u32 needs { smooth.os.Os, smooth.packed.Package, Services } {
     if what.len == 0 || what.len >= 300 { return 1 }
     let name = std.text.from_utf8_lossy(what)
     let m = Services.manager(0, 0, 1)

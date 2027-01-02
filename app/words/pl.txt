@@ -935,3 +935,5 @@ Windows ukrywa sieci
 Nie znaleziono sieci
 Pojawią się, gdy aplikacje będą mogły użyć lokalizacji
 Odinstaluj
+Przypnij do Szybkiego dostępu
+Odepnij od Szybkiego dostępu

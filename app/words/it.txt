@@ -935,3 +935,5 @@ Windows nasconde le reti
 Nessuna rete trovata
 Appaiono quando le app possono usare la posizione
 Disinstalla
+Aggiungi ad Accesso rapido
+Rimuovi da Accesso rapido

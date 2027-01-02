@@ -935,3 +935,5 @@ Windows hides the networks
 No networks found
 They show up once apps may use your location
 Uninstall
+Pin to Quick access
+Unpin from Quick access

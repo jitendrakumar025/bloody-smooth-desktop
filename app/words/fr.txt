@@ -935,3 +935,5 @@ Windows masque les réseaux
 Aucun réseau trouvé
 Ils apparaissent si les applis ont accès à la position
 Désinstaller
+Épingler à l’Accès rapide
+Détacher de l’Accès rapide

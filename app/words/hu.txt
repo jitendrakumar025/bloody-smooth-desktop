@@ -935,3 +935,5 @@ A Windows elrejti a hálózatokat
 Nem található hálózat
 Megjelennek, ha az appok használhatják a helyadatokat
 Eltávolítás
+Rögzítés a Gyors eléréshez
+Levétel a Gyors elérésről

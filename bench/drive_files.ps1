@@ -436,6 +436,13 @@ try {
     Key 0xA6; Check 'the key of a keyboard goes back, too' (Until { (Title) -like '*\in' })
     Press 100 (209 + $od); Check 'a pinned folder opens' (Until { (Title) -like '*\in\Sub' }); Side 1; [void](Until { (Title) -like '*\in' })
     Press 100 (305 + $od); Check 'a pinned file is opened with its program' (Until { (Test-Path "$Work\opened.txt") -and (Get-Content "$Work\opened.txt") -eq "$Work\plan.txt" }); Shot 'frame-1'
+    # Quick access, which is a list of the test here
+    function Pinned($name) { [bool](@(Get-Content "$Work\pins.txt") -like "*`t1`t*\$name") }
+    Check 'the menu of a folder pins it' ((Choose 300 (Row 1) 'Pin to Quick') -and (Until { Pinned 'Target' })); Rest 400; Shot 'frame-9-pinned'
+    Press 100 (241 + $od); Check 'it is at the side' (Until { (Title) -like '*\Target' }); Side 1; [void](Until { (Title) -like '*\in' })
+    Press 100 (241 + $od) 8 16; Rest 300; Shot 'frame-10-side-menu'; Pick 'Unpin from Quick'; Check 'the side pane unpins it' (Until { -not (Pinned 'Target') }); Check 'and only that one' ((Pinned 'Sub') -and (Pinned 'plan.txt')); Rest 400
+    Check 'a pinned folder opens in a new tab from there' ((Choose 100 (209 + $od) 'Open in new tab') -and (Until { (Title) -like '*\in\Sub' })); Press 475 24; [void](Until { (Title) -like '*\in' })
+    Check 'a pinned file is unpinned' ((Choose 100 (305 + $od) 'Unpin from Quick') -and (Until { -not (Pinned 'plan.txt') })); Rest 400
     Press 300 (Row 1) 0x20 0x40; Check 'the wheel opens a folder in a new tab' (Until { (Title) -like '*\Target' }); Shot 'frame-2-tabs'; Press 475 24; Check 'the cross closes it' (Until { (Title) -like '*\in' })
     # The title bar: larger, back, moved, half of the screen, small
     $was = Wide; Press 931 15; Check 'the middle button fills the screen' (Until { (Wide) -gt 1900 }); Rest 300; Shot 'frame-4-full'

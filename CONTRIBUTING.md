@@ -45,6 +45,8 @@ the Blood files it needs, such as `watch_test` or `bin_test`.
 2. Test, build, and try the build.
 3. Publish that very file as `bloody-smooth.exe` in a release with the tag `vX.Y.Z`, not as a pre-release. Running copies find it within a day.
 
+For the Microsoft Store, `bash store/pack.sh` makes the package out of `out/bloody-smooth.exe`. The name and publisher in `store/identity.txt` are those of Partner Center, and [store/LISTING.md](store/LISTING.md) has the texts.
+
 ## Licence
 
 What you send in is under GPL-3.0, like the rest.

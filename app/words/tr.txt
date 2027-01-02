@@ -935,3 +935,5 @@ Windows ağları gizliyor
 Ağ bulunamadı
 Uygulamalar konumu kullanabilince görünürler
 Kaldır
+Hızlı erişime sabitle
+Hızlı erişimden kaldır

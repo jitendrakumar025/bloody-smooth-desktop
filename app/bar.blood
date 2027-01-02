@@ -29,6 +29,8 @@ pub enum Say { Greeting, Volume, Power, Note, Plan, Done, Use, Rule, Shot }
 
 pub struct State {
     update: Update = Update {}
+    /// The copy from the Microsoft Store.
+    packed: bool = false
     apps: Vec<App> = []
     hot: Hit = .Nothing
     /// The app the button went down on, where that was, and where the pointer has dragged it, or NONE.
@@ -657,6 +659,7 @@ pub fn run() -> u8 needs { smooth.Win, smooth.Layer, smooth.Shell, smooth.Files 
     let n = smooth.Shell.user(mut buf.items.slice_mut(0, 800))
     s.account = text_of(buf, n)
     s.prefs = smooth.prefs.load()
+    s.packed = smooth.Shell.packed() == 1
     use_look(mut s)
     use_prefs(mut s)
     first_apps(mut s)
@@ -672,7 +675,7 @@ pub fn run() -> u8 needs { smooth.Win, smooth.Layer, smooth.Shell, smooth.Files 
     smooth.Shell.gather(0)
     if smooth.Shell.keys(shortcuts(s.prefs)) == 0 { tell(mut s, .Done, smooth.tr("{0} belongs to another program", [smooth.keys("Alt+Space")]), 4); arrange(mut s) }
     if smooth.Shell.update_up() == 1 { tell(mut s, .Done, smooth.tr("Updated to version {0}", [VERSION]), 5); arrange(mut s) }
-    smooth.Shell.update_tidy()
+    if !s.packed { smooth.Shell.update_tidy() }
     loop {
         let e = smooth.next()
         let from = smooth.Layer.side_now().to_u64()

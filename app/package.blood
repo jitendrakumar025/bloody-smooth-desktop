@@ -3,7 +3,7 @@
 Package {
     name: "smooth"
     entry: "smooth.main"
-    version: "0.40.0"
+    version: "0.41.0"
     deps: []
     ffi: .Some { value: Ffi {
         symbols: ["sb_*", "@indirect", "AcquireSRWLockExclusive", "AddClipboardFormatListener", "AdjustWindowRectExForDpi", "AllowSetForegroundWindow",
@@ -22,21 +22,21 @@ Package {
             "FindFirstChangeNotificationW", "FindFirstFileExW", "FindNextChangeNotification", "FindNextFileW", "FindWindowExW", "FindWindowW",
             "FlushFileBuffers", "FrameRect", "FreeLibrary", "FreeMibTable", "GdiFlush", "GetActiveProcessorCount", "GetAncestor",
             "GetAsyncKeyState", "GetBestInterface", "GetCapture", "GetClassNameW", "GetClientRect", "GetClipboardData", "GetClipboardOwner",
-            "GetCommandLineW", "GetCurrentProcess", "GetCurrentProcessId", "GetCurrentThread", "GetCurrentThreadId", "GetCursorPos", "GetDC",
-            "GetDIBits", "GetDateFormatEx", "GetDiskFreeSpaceExW", "GetDpiForSystem", "GetDpiForWindow", "GetDriveTypeW",
-            "GetEnvironmentVariableW", "GetExitCodeProcess", "GetFileAttributesExW", "GetFileAttributesW", "GetFileSizeEx", "GetFileTime",
-            "GetFileVersionInfoSizeW", "GetFileVersionInfoW", "GetFocus", "GetForegroundWindow", "GetFullPathNameW", "GetGUIThreadInfo",
-            "GetIfEntry2", "GetIfTable2", "GetKeyState", "GetKeyboardLayout", "GetLastError", "GetLastInputInfo", "GetLayeredWindowAttributes",
-            "GetLengthSid", "GetLocalTime", "GetLogicalDrives", "GetLogicalProcessorInformation", "GetMessageW", "GetModuleFileNameW",
-            "GetModuleHandleW", "GetMonitorInfoW", "GetObjectW", "GetOpenClipboardWindow", "GetParent", "GetPixel", "GetPriorityClass",
-            "GetProcAddress", "GetProcessAffinityMask", "GetProcessHeap", "GetProcessInformation", "GetProcessTimes", "GetPropW", "GetStdHandle",
-            "GetStockObject", "GetSystemDirectoryW", "GetSystemMetrics", "GetSystemMetricsForDpi", "GetSystemPowerStatus",
-            "GetSystemTimeAsFileTime", "GetSystemTimes", "GetTempPathW", "GetTextExtentExPointW", "GetTextExtentPoint32W", "GetTextMetricsW",
-            "GetTickCount64", "GetTimeFormatEx", "GetTokenInformation", "GetUserDefaultLocaleName", "GetUserNameW",
-            "GetUserPreferredUILanguages", "GetVolumeInformationW", "GetWindow", "GetWindowLongW", "GetWindowPlacement", "GetWindowRect",
-            "GetWindowTextLengthW", "GetWindowTextW", "GetWindowThreadProcessId", "GetWindowsDirectoryW", "GlobalAlloc", "GlobalFree",
-            "GlobalLock", "GlobalMemoryStatusEx", "GlobalSize", "GlobalUnlock", "HeapLock", "HeapUnlock", "ILCreateFromPathW", "ILFree",
-            "InitializeProcThreadAttributeList", "InvalidateRect", "IsClipboardFormatAvailable", "IsHungAppWindow", "IsIconic",
+            "GetCommandLineW", "GetCurrentPackageFullName", "GetCurrentProcess", "GetCurrentProcessId", "GetCurrentThread", "GetCurrentThreadId",
+            "GetCursorPos", "GetDC", "GetDIBits", "GetDateFormatEx", "GetDiskFreeSpaceExW", "GetDpiForSystem", "GetDpiForWindow",
+            "GetDriveTypeW", "GetEnvironmentVariableW", "GetExitCodeProcess", "GetFileAttributesExW", "GetFileAttributesW", "GetFileSizeEx",
+            "GetFileTime", "GetFileVersionInfoSizeW", "GetFileVersionInfoW", "GetFocus", "GetForegroundWindow", "GetFullPathNameW",
+            "GetGUIThreadInfo", "GetIfEntry2", "GetIfTable2", "GetKeyState", "GetKeyboardLayout", "GetLastError", "GetLastInputInfo",
+            "GetLayeredWindowAttributes", "GetLengthSid", "GetLocalTime", "GetLogicalDrives", "GetLogicalProcessorInformation", "GetMessageW",
+            "GetModuleFileNameW", "GetModuleHandleW", "GetMonitorInfoW", "GetObjectW", "GetOpenClipboardWindow", "GetParent", "GetPixel",
+            "GetPriorityClass", "GetProcAddress", "GetProcessAffinityMask", "GetProcessHeap", "GetProcessInformation", "GetProcessTimes",
+            "GetPropW", "GetStdHandle", "GetStockObject", "GetSystemDirectoryW", "GetSystemMetrics", "GetSystemMetricsForDpi",
+            "GetSystemPowerStatus", "GetSystemTimeAsFileTime", "GetSystemTimes", "GetTempPathW", "GetTextExtentExPointW",
+            "GetTextExtentPoint32W", "GetTextMetricsW", "GetTickCount64", "GetTimeFormatEx", "GetTokenInformation", "GetUserDefaultLocaleName",
+            "GetUserNameW", "GetUserPreferredUILanguages", "GetVolumeInformationW", "GetWindow", "GetWindowLongW", "GetWindowPlacement",
+            "GetWindowRect", "GetWindowTextLengthW", "GetWindowTextW", "GetWindowThreadProcessId", "GetWindowsDirectoryW", "GlobalAlloc",
+            "GlobalFree", "GlobalLock", "GlobalMemoryStatusEx", "GlobalSize", "GlobalUnlock", "HeapLock", "HeapUnlock", "ILCreateFromPathW",
+            "ILFree", "InitializeProcThreadAttributeList", "InvalidateRect", "IsClipboardFormatAvailable", "IsHungAppWindow", "IsIconic",
             "IsProcessCritical", "IsWindow", "IsWindowVisible", "IsZoomed", "K32GetPerformanceInfo", "KillTimer", "LCMapStringEx", "LoadCursorW",
             "LoadImageW", "LoadLibraryExW", "LocalAlloc", "LocalFileTimeToFileTime", "LocalFree", "LockWorkStation", "LookupAccountSidW",
             "MapViewOfFile", "MessageBeep", "MonitorFromPoint", "MonitorFromWindow", "MoveFileExW", "MoveWindow", "MsgWaitForMultipleObjects",
@@ -81,19 +81,19 @@ Package {
             "smooth_layer_edge", "smooth_layer_edit", "smooth_layer_loop", "smooth_layer_screen", "smooth_layer_space", "smooth_layer_window",
             "smooth_letters", "smooth_line", "smooth_look_load", "smooth_make_links", "smooth_measure", "smooth_meter_far", "smooth_meter_state",
             "smooth_meter_time", "smooth_mouse", "smooth_mouse_decide", "smooth_mouse_thread", "smooth_open_with", "smooth_pages", "smooth_path",
-            "smooth_peek", "smooth_pick", "smooth_pick_sound", "smooth_picture", "smooth_pins_read", "smooth_player_ask", "smooth_player_count",
-            "smooth_player_told", "smooth_quick", "smooth_read_add", "smooth_read_amount", "smooth_read_ask", "smooth_read_bounds",
-            "smooth_read_drop", "smooth_read_focus", "smooth_read_fold", "smooth_read_host", "smooth_read_id", "smooth_read_invoke",
-            "smooth_read_is_fixed", "smooth_read_is_locked", "smooth_read_is_on", "smooth_read_is_open", "smooth_read_leap", "smooth_read_least",
-            "smooth_read_list", "smooth_read_most", "smooth_read_none", "smooth_read_nothing", "smooth_read_options", "smooth_read_pattern",
-            "smooth_read_point", "smooth_read_property", "smooth_read_root", "smooth_read_scroll", "smooth_read_select", "smooth_read_slide",
-            "smooth_read_step", "smooth_read_toggle", "smooth_read_unfold", "smooth_read_unselect", "smooth_read_value", "smooth_read_way",
-            "smooth_read_write", "smooth_rim", "smooth_ring", "smooth_roll", "smooth_screen", "smooth_screens", "smooth_shown",
-            "smooth_sink_ask", "smooth_sink_before", "smooth_sink_clear", "smooth_sink_copied", "smooth_sink_deleted", "smooth_sink_moved",
-            "smooth_sink_nothing", "smooth_sink_one", "smooth_sink_renamed", "smooth_sound_ask", "smooth_sound_count", "smooth_sound_told",
-            "smooth_taskbar_away", "smooth_taskbar_shown", "smooth_theirs", "smooth_theirs_window", "smooth_tray", "smooth_update",
-            "smooth_wall_up", "smooth_watch", "smooth_window_moved", "smooth_zip_work", "smooth_zoom", "taskbar_as", "turn_letter",
-            "wall_picture", "words_face", "words_try"]
+            "smooth_peek", "smooth_pick", "smooth_pick_sound", "smooth_picture", "smooth_pin", "smooth_pins_read", "smooth_player_ask",
+            "smooth_player_count", "smooth_player_told", "smooth_quick", "smooth_read_add", "smooth_read_amount", "smooth_read_ask",
+            "smooth_read_bounds", "smooth_read_drop", "smooth_read_focus", "smooth_read_fold", "smooth_read_host", "smooth_read_id",
+            "smooth_read_invoke", "smooth_read_is_fixed", "smooth_read_is_locked", "smooth_read_is_on", "smooth_read_is_open",
+            "smooth_read_leap", "smooth_read_least", "smooth_read_list", "smooth_read_most", "smooth_read_none", "smooth_read_nothing",
+            "smooth_read_options", "smooth_read_pattern", "smooth_read_point", "smooth_read_property", "smooth_read_root", "smooth_read_scroll",
+            "smooth_read_select", "smooth_read_slide", "smooth_read_step", "smooth_read_toggle", "smooth_read_unfold", "smooth_read_unselect",
+            "smooth_read_value", "smooth_read_way", "smooth_read_write", "smooth_rim", "smooth_ring", "smooth_roll", "smooth_screen",
+            "smooth_screens", "smooth_shown", "smooth_sink_ask", "smooth_sink_before", "smooth_sink_clear", "smooth_sink_copied",
+            "smooth_sink_deleted", "smooth_sink_moved", "smooth_sink_nothing", "smooth_sink_one", "smooth_sink_renamed", "smooth_sound_ask",
+            "smooth_sound_count", "smooth_sound_told", "smooth_taskbar_away", "smooth_taskbar_shown", "smooth_theirs", "smooth_theirs_window",
+            "smooth_tray", "smooth_update", "smooth_wall_up", "smooth_watch", "smooth_window_moved", "smooth_zip_work", "smooth_zoom",
+            "taskbar_as", "turn_letter", "wall_picture", "words_face", "words_try"]
         windows: Link {
             // Blood needs `snprintf` of the first of these. With any other order two libraries bring one along, and that is refused.
             libs: ["vcruntime", "user32", "gdi32", "shell32", "dwmapi", "ole32", "uuid", "runtimeobject", "iphlpapi", "advapi32", "shlwapi", "shcore", "windowscodecs", "pdh", "dxgi", "wtsapi32", "version", "mpr", "netapi32", "oleaut32", "ntdll"]
