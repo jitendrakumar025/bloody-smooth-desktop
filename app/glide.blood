@@ -15,6 +15,10 @@ pub extern service Glide {
     fn area(l: i32, t: i32, r: i32, b: i32) -> u64 = "CreateRectRgn";
     fn area_join(to: u64, a: u64, b: u64, how: i32) -> i32 = "CombineRgn";
     fn clear(to: u64, with_it: i32, n: u64) -> u64 = "memset";
+    fn event(rights: u64, by_hand: i32, on: i32, name: u64) -> u64 = "CreateEventW";
+    @c_symbol("smooth_glide_beat") fn beat() -> std.ffi.CFn<fn(u64) -> u32>;
+    /// `zoom` below, with pictures by their address.
+    fn zoom(on: u64, n: u64, a: u64, a_n: u64, about: [i32], spot: [f64]) = "smooth_zoom";
     /// `lay` below, with pictures by their address.
     fn lay(on: u64, n: u64, a: u64, a_n: u64, b: u64, b_n: u64, maps: [i32], about: [i32]) = "smooth_lay";
 }
@@ -22,6 +26,9 @@ pub extern service Glide {
 pub const MOST: u64 = 16
 /// 100 more than its number has a shape that the pointer holds, so it is at its place at once.
 const HELD: i32 = 100
+/// 50 more than its number has what is left of a shape while that fades away: a panel that closes, or the island below a
+/// panel that opens.
+const FADES: i32 = 50
 /// A shape in pixels with its number, how round it is, and how much of it there is, up to 1000. The same number in the next
 /// arrangement is the same thing.
 @derive(Copy)
@@ -39,7 +46,14 @@ const SIDE: u64 = 0
 const COUNTS: u64 = 1
 const STEPS: u64 = 2
 const BEGUN: u64 = 3
-const FIRST: u64 = 8
+/// The longest time between two steps and that for painting them all, in microseconds.
+const WORST: u64 = 4
+const PAINTS: u64 = 5
+/// What the thread with the beat waits for, and the windows that want to hear of the next one, with their message.
+const BELL: u64 = 6
+const ASKED: u64 = 8
+const ASKS: u64 = smooth.glass.SIDES * 2
+const FIRST: u64 = ASKED + ASKS
 
 // The window. What was painted last, what was there before, and the step that is on the screen, of 6 numbers each.
 const WINDOW: u64 = 0
@@ -61,6 +75,8 @@ const SLID: u64 = 27
 const PANE: u64 = 28
 const GLASS: u64 = 30
 // The places in the three pictures, each with their number before them.
+// Whether what goes has faded away, so that a click there is for what is behind it.
+const FREE: u64 = 31
 const TO: u64 = 32
 const WAS: u64 = TO + 1 + MOST * 4
 const SEEN: u64 = WAS + 1 + MOST * 4
@@ -124,6 +140,48 @@ pub fn close() needs { smooth.os.Os, smooth.window.Win, Glide } { let me = here(
 
 fn tick() -> i64 needs { smooth.os.Os } { let t: i64 = 0; let _ = smooth.os.Os.counter(mut t); t }
 fn ms_since(t: i64, now: i64) -> f64 needs { smooth.os.Os } { let rate: i64 = 1; let _ = smooth.os.Os.counter_rate(mut rate); (now - t).to_f64() * 1000.0 / rate.to_f64() }
+
+// ---- The beat ----
+
+/// Sends this message to the window once, right after the screen is drawn the next time. Waiting for that is left to a
+/// thread of its own, because Windows moves the glass only while the thread it belongs to has nothing to do.
+pub fn ask(h: u64, message: u32) needs { smooth.os.Os, Glide } {
+    let b = base()
+    if get(b, BELL) == 0 {
+        put(b, BELL, Glide.event(0, 0, 0, 0))
+        if !smooth.os.start(Glide.beat(), 0) { put(b, BELL, 0) }
+    }
+    if get(b, BELL) == 0 { let _ = smooth.os.Os.post(h, message, 0, 0); return }
+    let it = h & 0xFFFFFFFF | message.to_u64() << 32
+    let free = ASKS
+    for i in 0..ASKS { let v = get(b, ASKED + i); if v == it { return }; if v == 0 { free = i } }
+    if free < ASKS { put(b, ASKED + free, it) }
+    let _ = smooth.os.Os.event_set(get(b, BELL))
+}
+@c_fn("smooth_glide_beat")
+pub fn beats(_x: u64) -> u32 {
+    provide { smooth.os.Os, Glide } {
+        let b = base()
+        let _ = smooth.os.Os.thread_class(smooth.os.Os.thread_me(), 2)
+        let last = tick()
+        while true {
+            let some = false
+            for i in 0..ASKS { if get(b, ASKED + i) != 0 { some = true } }
+            if !some { let _ = smooth.os.Os.wait(get(b, BELL), smooth.os.FOREVER); continue }
+            let _ = Glide.drawn()
+            // While nothing is drawn, as on a locked screen, Windows does not wait.
+            if ms_since(last, tick()) < 2.0 { smooth.os.Os.sleep(8) }
+            last = tick()
+            for i in 0..ASKS {
+                let it = get(b, ASKED + i)
+                if it == 0 { continue }
+                put(b, ASKED + i, 0)
+                let _ = smooth.os.Os.post(it & 0xFFFFFFFF, (it >> 32).to_u32(), 0, 0)
+            }
+        }
+    }
+    0
+}
 
 fn moved(r: [i32; 4], x: i32, y: i32) -> [i32; 4] { [r[0] + x, r[1] + y, r[2] + x, r[3] + y] }
 fn is_same(a: Shape, b: Shape) -> bool { a.id % HELD == b.id % HELD && a.round == b.round && a.r == b.r }
@@ -217,10 +275,11 @@ fn glass_room(me: u64, on_the_way: bool) needs { smooth.os.Os, smooth.window.Win
     if !is(me, GLASS) { return }
     let to = places(me, TO)
     let was = if on_the_way { places(me, WAS) } else { [] }
+    if is(me, FREE) { was.retain({ w => !is_panel(w) || (known(to, w.id) is .Some { value: b } && is_panel(b)) }) }
     let all = Glide.area(0, 0, 0, 0)
     for k in 0..to.len() + was.len() {
         let r = if k < to.len() { to[k].r } else { was[k - to.len()].r }
-        if k < to.len() { for w in was { if w.id % HELD == to[k].id % HELD { r = smooth.window.joined(r, w.r) } } }
+        if k < to.len() { for w in was { if w.id % HELD == to[k].id % HELD || w.id % HELD == to[k].id % HELD + FADES { r = smooth.window.joined(r, w.r) } } }
         r = in_pane(me, r)
         let one = Glide.area(r[0], r[1], r[2], r[3])
         let _ = Glide.area_join(all, all, one, 2)
@@ -370,6 +429,66 @@ pub fn lay(mut on: [u32], a: [u32], b: [u32], maps: [i32], about: [i32]) {
     }
 }
 
+/// Lays a shape of another picture over this one, as large or small as it is on its way. `about` has the size of the picture
+/// that is painted, that of the other one, where the shape is in that, its size there, and how strong it is, of 256 parts.
+/// `spot` has where its corner comes, which can be between two pixels, and how many pixels of it one pixel here is.
+@export("smooth_zoom") @overflow(wrap)
+pub fn zoom(mut on: [u32], a: [u32], about: [i32], spot: [f64]) {
+    let (wide, high, aw, ah, left, top, w, h) = (about[0], about[1], about[2], about[3], about[4], about[5], about[6], about[7])
+    let strong = about[8].to_u32()
+    let step = spot[2]
+    // From which column and line each one comes, and how much of the one after that is in it. Outside of the shape is nothing.
+    let from_x = std.num.max(0, spot[0].floor().to_i32())
+    let to_x = std.num.min(wide, (spot[0] + w.to_f64() / step).ceil().to_i32())
+    let from_y = std.num.max(0, spot[1].floor().to_i32())
+    let to_y = std.num.min(high, (spot[1] + h.to_f64() / step).ceil().to_i32())
+    if to_x <= from_x || to_y <= from_y { return }
+    let n = (to_x - from_x).to_u64()
+    let cols = Vec.filled<i32>(n, 0)
+    let parts = Vec.filled<u32>(n, 0u32)
+    let lo: u64 = n
+    let hi: u64 = 0
+    for i in 0..n {
+        let v = (((from_x + i.to_i32()).to_f64() + 0.5 - spot[0]) * step - 0.5) * 256.0
+        let k = v.floor().to_i32()
+        cols[i] = k >> 8
+        parts[i] = (k & 255).to_u32()
+        let x = left + cols[i]
+        if cols[i] >= 0 && cols[i] < w - 1 && x >= 0 && x < aw - 1 { lo = std.num.min(lo, i); hi = i + 1 }
+    }
+    if lo > hi { lo = hi }
+    let above = Vec.filled<u32>(n, 0u32)
+    let below = Vec.filled<u32>(n, 0u32)
+    let has: i32 = -9
+    for y in from_y..to_y {
+        let v = ((y.to_f64() + 0.5 - spot[1]) * step - 0.5) * 256.0
+        let k = v.floor().to_i32()
+        let row = k >> 8
+        let f = (k & 255).to_u32()
+        if row != has {
+            if row == has + 1 { std.mem.swap(mut above, mut below); across(mut below, a, aw, ah, left, top, w, h, row + 1, cols, parts, lo, hi) }
+            else { across(mut above, a, aw, ah, left, top, w, h, row, cols, parts, lo, hi); across(mut below, a, aw, ah, left, top, w, h, row + 1, cols, parts, lo, hi) }
+            has = row
+        }
+        let at = (y * wide + from_x).to_u64()
+        for i in 0..n { on[at + i] = over(on[at + i], mix(above[i], below[i], f), strong) }
+    }
+}
+/// A line of the shape in its new width.
+@overflow(wrap)
+fn across(mut out: Vec<u32>, a: [u32], aw: i32, ah: i32, left: i32, top: i32, w: i32, h: i32, row: i32, cols: Vec<i32>, parts: Vec<u32>, lo: u64, hi: u64) {
+    let y = top + row
+    let n = out.len()
+    if row < 0 || row >= h || y < 0 || y >= ah { for i in 0..n { out[i] = 0 }; return }
+    let line = a[(y * aw).to_u64()..((y + 1) * aw).to_u64()]
+    for i in 0..n {
+        if i >= lo && i < hi { let x = (left + cols[i]).to_u64(); out[i] = mix(line[x], line[x + 1], parts[i]); continue }
+        let pair: [u32; 2] = [0, 0]
+        for k in 0i32..2 { let c = cols[i] + k; let x = left + c; if c >= 0 && c < w && x >= 0 && x < aw { pair[k.to_u64()] = line[x.to_u64()] } }
+        out[i] = mix(pair[0], pair[1], parts[i])
+    }
+}
+
 /// The same from what is kept. One of the two pictures can be missing.
 fn laid(on: Film, seen: Shape, a: Option<(Film, Shape)>, b: Option<(Film, Shape)>, part: u32, top: bool) needs { Glide } {
     let w = seen.r[2] - seen.r[0]
@@ -405,9 +524,8 @@ pub fn between(a: i32, b: i32, e: f64) -> i32 { let v = a.to_f64() + (b - a).to_
 /// A shape that comes or goes, at this part of its way: a panel rises from the bar, an island opens from its middle.
 pub fn shrunk(s: Shape, e: f64, top: bool) -> Shape {
     let w = s.r[2] - s.r[0]
-    let h = s.r[3] - s.r[1]
     let r = s.r
-    if h > w / 4 && w > 4 * s.round {
+    if is_panel(s) {
         let by = ((1.0 - e) * s.round.to_f64() * 0.6).to_i32()
         r = moved(r, 0, if top { -by } else { by })
     } else {
@@ -418,14 +536,56 @@ pub fn shrunk(s: Shape, e: f64, top: bool) -> Shape {
     Shape { r: r, round: s.round, id: s.id, strong: (1000.0 * e).to_i32() }
 }
 
+/// How far a movement is after this part of its time: it starts softly, is soon fast and settles slowly, like something
+/// heavy on a spring that does not swing.
+pub fn eased(t: f64) -> f64 {
+    if t >= 1.0 { return 1.0 }
+    sprung(t * 8.0) / sprung(8.0)
+}
+fn sprung(x: f64) -> f64 { 1.0 - (1.0 + x) * (0.0 - x).exp() }
+/// Whether a shape is a panel and not an island, which has round ends, however short it is.
+pub fn is_panel(s: Shape) -> bool { s.r[3] - s.r[1] > 3 * s.round && s.r[2] - s.r[0] > 4 * s.round }
+
+/// A panel on its way out of an island, or out of nothing: all of it is there, but smaller. Returns where its corner is and
+/// its size compared with the whole.
+pub fn zoomed(panel: Shape, island: Option<Shape>, e: f64, top: bool) -> (f64, f64, f64) {
+    let w = (panel.r[2] - panel.r[0]).to_f64()
+    let h = (panel.r[3] - panel.r[1]).to_f64()
+    let middle = (panel.r[0] + panel.r[2]).to_f64() / 2.0
+    let edge = (if top { panel.r[1] } else { panel.r[3] }).to_f64()
+    let size = 0.84
+    if island is .Some { value: i } {
+        size = std.num.clamp<f64>((i.r[2] - i.r[0]).to_f64() / w, 0.5, 0.84)
+        middle = ((i.r[0] + i.r[2]).to_f64() / 2.0) * (1.0 - e) + middle * e
+        edge = (if top { i.r[1] } else { i.r[3] }).to_f64() * (1.0 - e) + edge * e
+    }
+    size = size + (1.0 - size) * e
+    let x = middle - w * size / 2.0
+    // It stays above what it comes from or becomes, so that the picture of the step has room for it.
+    let left = if island is .Some { value: i } { std.num.min(i.r[0], panel.r[0]) } else { panel.r[0] }
+    let right = if island is .Some { value: i } { std.num.max(i.r[2], panel.r[2]) } else { panel.r[2] }
+    x = std.num.max(left.to_f64(), std.num.min(x, right.to_f64() - w * size))
+    (x, if top { edge } else { edge - h * size }, size)
+}
+/// Paints a panel on its way and returns where that is.
+fn zoom_in(on: Film, from: Film, panel: Shape, spot: (f64, f64, f64), strong: f64) -> Shape needs { Glide } {
+    let (x, y, size) = spot
+    let w = panel.r[2] - panel.r[0]
+    let h = panel.r[3] - panel.r[1]
+    let about: [i32; 9] = [on.w, on.h, from.w, from.h, panel.r[0] - from.x, panel.r[1] - from.y, w, h, (strong * 256.0).to_i32()]
+    Glide.zoom(on.px, size_of(on), from.px, size_of(from), about, [x - on.x.to_f64(), y - on.y.to_f64(), 1.0 / size])
+    let r: [i32; 4] = [near(x), near(y), near(x + w.to_f64() * size), near(y + h.to_f64() * size)]
+    Shape { r: r, round: near(panel.round.to_f64() * size), id: panel.id, strong: (strong * 1000.0).to_i32() }
+}
+fn near(v: f64) -> i32 { (v + 0.5).floor().to_i32() }
+
 fn known(all: Vec<Shape>, id: i32) -> Option<Shape> { let out: Option<Shape> = .None; for s in all { if s.id % HELD == id % HELD { out = .Some(s) } }; out }
 
 /// Paints the step for a moment, from 0 to 1, and says where the shapes are in it.
 fn step_at(me: u64, t: f64) needs { smooth.os.Os, Glide } {
-    let u = 1.0 - t
-    let e = 1.0 - u * u * u * u
-    let over = (256.0 * std.num.min(1.0, t * 2.5)).to_u32()
-    let off = std.num.min(1.0, t * 4.0)
+    let e = eased(t)
+    let over = (256.0 * std.num.min(1.0, t * 4.0)).to_u32()
+    let off = std.num.min(1.0, t * 3.0)
     let top = is(me, TOP)
     let now = film(me, NOW)
     let old = film(me, OLD)
@@ -436,23 +596,56 @@ fn step_at(me: u64, t: f64) needs { smooth.os.Os, Glide } {
     let _ = Glide.clear(now.px, 0, size_of(now) * 4)
     // What goes lies below what comes.
     for a in was {
-        if off >= 1.0 || known(to, a.id) is .Some { continue }
-        let s = shrunk(a, 1.0 - off, top)
-        s.strong = s.strong * a.strong / 1000
-        laid(now, s, .Some((old, a)), .None, 0, top)
+        if off >= 1.0 { continue }
+        let left = a.strong.to_f64() / 1000.0 * (1.0 - off)
+        let goal = known(to, a.id)
+        let panel = is_panel(a)
+        if goal is .Some { value: b } { if is_panel(b) == panel { continue } }
+        // One that fades already goes on where it is. A panel that opens again is the one that was closing.
+        if a.id % HELD >= FADES {
+            if known(to, a.id - FADES) is .Some { value: b } { if is_panel(b) && panel { continue } }
+            let s = a
+            s.strong = (left * 1000.0).to_i32()
+            laid(now, s, .Some((old, a)), .None, 0, top)
+            seen.push(s)
+            continue
+        }
+        let s = if panel { zoom_in(now, old, a, zoomed(a, goal, 1.0 - e, top), left) } else {
+            let s = if goal is .Some { a } else { shrunk(a, 1.0 - off, top) }
+            s.strong = (left * 1000.0).to_i32()
+            laid(now, s, .Some((old, a)), .None, 0, top)
+            s
+        }
+        if goal is .Some { s.id = a.id % HELD + FADES }
         seen.push(s)
     }
     for b in to {
         let s = b
         let from: Option<(Film, Shape)> = .None
-        if known(was, b.id) is .Some { value: a } {
+        let before = known(was, b.id)
+        if before is .None || (before is .Some { value: a } && is_panel(a) != is_panel(b)) {
+            if is_panel(b) {
+                // One that was closing goes back from where it was.
+                let back = known(was, b.id % HELD + FADES)
+                let strong = std.num.min(1.0, t * 4.0)
+                let spot = zoomed(b, before, e, top)
+                if back is .Some { value: a } && is_panel(a) {
+                    strong = std.num.max(strong, a.strong.to_f64() / 1000.0)
+                    let size = (a.r[2] - a.r[0]).to_f64() / (b.r[2] - b.r[0]).to_f64()
+                    spot = (a.r[0].to_f64() * (1.0 - e) + b.r[0].to_f64() * e, a.r[1].to_f64() * (1.0 - e) + b.r[1].to_f64() * e, size + (1.0 - size) * e)
+                }
+                seen.push(zoom_in(now, picture, b, spot, strong))
+                continue
+            }
+            s = shrunk(b, e, top)
+        } else if before is .Some { value: a } {
             if b.id < HELD {
                 for i in 0u64..4 { s.r[i] = between(a.r[i], b.r[i], e) }
                 s.round = between(a.round, b.round, e)
                 s.strong = between(a.strong, 1000, e)
             }
             if a.r[2] - a.r[0] != b.r[2] - b.r[0] || a.r[3] - a.r[1] != b.r[3] - b.r[1] { from = .Some((old, a)) }
-        } else { s = shrunk(b, e, top) }
+        }
         laid(now, s, from, .Some((picture, b)), over, top)
         seen.push(s)
     }
@@ -466,8 +659,8 @@ fn count(me: u64, end: bool) needs { smooth.os.Os } {
     if get(b, COUNTS) == 1 { return }
     let n = get(b, STEPS)
     if !end { if n == 0 { put(b, BEGUN, tick().to_u64()) }; put(b, STEPS, n + 1); return }
-    if n > 0 { smooth.disk.add(smooth.os.env("BLOODY_SMOOTH_TEST_STEPS"), "$n ${film(me, NOW).h} ${ms_since(get(b, BEGUN).to_i64(), tick()).to_u64()}\r\n") }
-    put(b, STEPS, 0)
+    if n > 0 { smooth.disk.add(smooth.os.env("BLOODY_SMOOTH_TEST_STEPS"), "$n ${film(me, NOW).h} ${ms_since(get(b, BEGUN).to_i64(), tick()).to_u64()} ${get(b, WORST)} ${get(b, PAINTS) / n}\r\n") }
+    for i in [STEPS, WORST, PAINTS] { put(b, i, 0) }
 }
 
 fn finish(me: u64) needs { smooth.os.Os, smooth.os.Com, smooth.window.Win, smooth.glass.Glass, Glide } {
@@ -500,6 +693,7 @@ pub fn painted(part: [i32; 4]) -> bool needs { smooth.os.Os, smooth.os.Com, smoo
             put(me, RUNS, 1)
             put(me, LAST, 0)
             put(me, GONE, f64.to_bits(0.0))
+            put(me, FREE, 0)
             glass_room(me, true)
             return true
         }
@@ -509,34 +703,36 @@ pub fn painted(part: [i32; 4]) -> bool needs { smooth.os.Os, smooth.os.Com, smoo
     false
 }
 
-/// The next step. It is painted first and shown right after the screen was drawn, so that window and glass get into the
-/// same frame. Returns whether there are more.
+/// The next step, right after the screen was drawn, so that window and glass get into the same frame. Returns whether there
+/// are more.
 pub fn step() -> bool needs { smooth.os.Os, smooth.os.Com, smooth.window.Win, smooth.glass.Glass, Glide } {
     let me = here()
     if !is(me, RUNS) { return false }
     // The way begins with the first step, and a computer that is busy for a moment does not jump over a part of it.
     let now = tick()
-    let gone = f64.from_bits(get(me, GONE)) + (if is(me, LAST) { std.num.min(34.0, ms_since(get(me, LAST).to_i64(), now)) } else { 12.0 })
+    if is(me, LAST) { put(base(), WORST, std.num.max(get(base(), WORST), (ms_since(get(me, LAST).to_i64(), now) * 1000.0).to_u64())) }
+    let gone = f64.from_bits(get(me, GONE)) + (if is(me, LAST) { std.num.min(34.0, ms_since(get(me, LAST).to_i64(), now)) } else { 16.0 })
     put(me, GONE, f64.to_bits(gone))
     put(me, LAST, now.to_u64())
     let t = gone / get(me, MS).to_f64()
     if t < 1.0 { step_at(me, t) }
-    let _ = Glide.drawn()
+    put(base(), PAINTS, get(base(), PAINTS) + (ms_since(now, tick()) * 1000.0).to_u64())
     if t >= 1.0 { finish(me); return false }
     show(me, film(me, NOW), .None)
     count(me, false)
+    if t * 3.0 >= 1.0 && !is(me, FREE) { put(me, FREE, 1); glass_room(me, true) }
     glass_at(me, places(me, SEEN))
     // A window that gets the keyboard back can come in front in the meantime.
     if is(me, GLASS) { smooth.glass.raise() }
     true
 }
 
-/// Moves all of it down by so much. A way that has begun ends at once.
+/// Moves all of it down by so much. A way that has begun goes on while it moves.
 pub fn slide(by: i32) needs { smooth.os.Os, smooth.os.Com, smooth.window.Win, smooth.glass.Glass, Glide } {
     let me = here()
     if get(me, SLID).to_u32().to_i32() == by { return }
     put(me, SLID, by.to_u32().to_u64())
-    if is(me, RUNS) { finish(me); return }
+    if is(me, RUNS) { glass_room(me, true); return }
     let f = film(me, PICTURE)
     if is(me, WAITS) || f.dc == 0 { return }
     let _ = smooth.window.Win.place(get(me, WINDOW), 0, f.x, f.y + by, 0, 0, 0x15)

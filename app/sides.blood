@@ -8,6 +8,7 @@ pub struct Side {
     hot: Hit = .Nothing
     apps: Vec<App> = []
     gone: i32 = 0
+    rush: i32 = 0
     going: bool = false
 }
 
@@ -17,13 +18,14 @@ struct Visit { from: u64, was: bool, quick: bool, home: bool, start: bool, clips
 /// Takes the bar of another screen at hand.
 fn turn_side(mut s: State, to: u64) needs { smooth.Layer } {
     if to != s.side && to < s.sides.len() {
-        s.sides[s.side] = Side { lay: s.lay.clone(), hot: s.hot, apps: s.apps.clone(), gone: s.gone, going: s.going }
+        s.sides[s.side] = Side { lay: s.lay.clone(), hot: s.hot, apps: s.apps.clone(), gone: s.gone, going: s.going, rush: s.rush }
         s.side = to
         s.lay = s.sides[to].lay.clone()
         s.hot = s.sides[to].hot
         s.apps = s.sides[to].apps.clone()
         s.gone = s.sides[to].gone
         s.going = s.sides[to].going
+        s.rush = s.sides[to].rush
     }
     smooth.Layer.side(s.side.to_u32())
 }

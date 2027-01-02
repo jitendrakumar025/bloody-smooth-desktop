@@ -1,5 +1,13 @@
 # Changes
 
+## 0.40.0
+
+- New: panels open and close in the way of windows on a Mac. The whole panel grows out of its island, fades in and settles softly, and goes back into it when it closes. Nothing is cut off on the way any more.
+- Fixed: the blurred glass stayed behind while a panel opened or the bar moved, and then jumped to its place. It now moves together with the picture.
+- Smoother: every movement goes one even step each time the screen is drawn, also while the mouse moves.
+- Smoother: a bar that hides by itself starts and stops softly.
+- Smoother: a panel that is opened again while it closes turns around where it is.
+
 ## 0.39.1
 
 - Fixed: with the taskbar of Windows hidden, a right click on a tray icon made that taskbar flash up, and the menu of the icon could need several clicks. The menu now opens with the first click, and the taskbar stays out of sight.

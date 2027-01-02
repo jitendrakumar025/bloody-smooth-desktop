@@ -194,7 +194,7 @@ fn way_long(mut s: State) -> u32 {
     s.turned = s.turn.open
     if live { 0 } else { way_of(s) }
 }
-pub fn way_of(s: State) -> u32 { if s.still { 0 } else { [340u32, 240, 150][smooth.prefs.get(s.prefs, smooth.prefs.SPEED).to_u64()] } }
+pub fn way_of(s: State) -> u32 { if s.still { 0 } else { [520u32, 400, 240][smooth.prefs.get(s.prefs, smooth.prefs.SPEED).to_u64()] } }
 
 /// The place of an open panel in the row of islands, after the thirteen of them.
 const PLACE: u64 = 13

@@ -46,6 +46,8 @@ pub struct State {
     /// How far the bar has gone over the edge, to 1000, and whether it is on its way there.
     gone: i32 = 0
     going: bool = false
+    /// How fast it goes, a sixteenth of a thousandth each time the screen is drawn.
+    rush: i32 = 0
     time: str = ""
     date: str = ""
     hour: u64 = 12
@@ -632,9 +634,11 @@ fn send(mut s: State, out: bool) needs { smooth.Layer } {
 fn slide_on(mut s: State) -> bool {
     let goal: i32 = if s.going { 1000 } else { 0 }
     if s.gone == goal { return false }
-    let part = [6i32, 4, 2][smooth.prefs.get(s.prefs, smooth.prefs.SPEED).to_u64()]
+    // Like the panels it starts softly, is soon fast and settles slowly.
+    let pull = [22i32, 32, 48][smooth.prefs.get(s.prefs, smooth.prefs.SPEED).to_u64()]
     let way = goal - s.gone
-    s.gone = if s.still || (way < 40 && way > -40) { goal } else { s.gone + way / part }
+    s.rush += way * 16 * pull * pull / 10000 - s.rush * 2 * pull / 100
+    if s.still || (way < 12 && way > -12) { s.gone = goal; s.rush = 0 } else { s.gone = std.num.clamp<i32>(s.gone + s.rush / 16, 0, 1000) }
     true
 }
 

@@ -1,5 +1,5 @@
-﻿# Records the bar while panels and apps open and close, 60 pictures a second, for a look at each frame. -Top has the bar at the top, -Float the panels above it. -Count records nothing and tells how many steps a second there are.
-param([string]$Exe, [string]$Dir, [switch]$Top, [switch]$Float, [switch]$Count)
+﻿# Records the bar while panels and apps open and close, 60 pictures a second, for a look at each frame. -Top has the bar at the top, -Float the panels above it. -Count records nothing and tells how many steps a second there are. -Told opens the panels by the messages of the hot keys, without a key, so another bar that runs does not get them. -Hide has the bar go over the edge and come back.
+param([string]$Exe, [string]$Dir, [switch]$Top, [switch]$Float, [switch]$Count, [switch]$Told, [switch]$Hide)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @'
 using System; using System.Runtime.InteropServices;
@@ -13,6 +13,7 @@ public class U {
   [DllImport("user32")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32")] public static extern bool IsWindow(IntPtr h);
+  [DllImport("user32")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32")] public static extern IntPtr WindowFromPoint(System.Drawing.Point p);
@@ -48,7 +49,7 @@ $f.add_Paint({ param($s, $e) $b = New-Object System.Drawing.Drawing2D.LinearGrad
 $old = [System.Windows.Forms.Cursor]::Position
 $env:BLOODY_SMOOTH_HOME = Join-Path $env:TEMP "bloody-smooth-drive-glide"
 if (Test-Path $env:BLOODY_SMOOTH_HOME) { Remove-Item $env:BLOODY_SMOOTH_HOME -Recurse }
-[void](New-Item -ItemType Directory $env:BLOODY_SMOOTH_HOME); "name=Ada`ntheme=0`nat_top=$([int][bool]$Top)`nfloating_panels=$([int][bool]$Float)" | Set-Content "$env:BLOODY_SMOOTH_HOME\settings.txt" -Encoding ASCII
+[void](New-Item -ItemType Directory $env:BLOODY_SMOOTH_HOME); "name=Ada`ntheme=0`nat_top=$([int][bool]$Top)`nfloating_panels=$([int][bool]$Float)`nhide=$([int][bool]$Hide * 2)" | Set-Content "$env:BLOODY_SMOOTH_HOME\settings.txt" -Encoding ASCII
 function Bar { Mine $p.Id $none 'Bloody Smooth bar' $true }
 function IsOpen { $q = Rect (Bar); ($q.B - $q.T) -gt 150 * $k }
 function Keys($s) { if ([U]::GetForegroundWindow() -ne (Bar)) { Check "the panel has the keyboard before '$s'" $false; return }; [System.Windows.Forms.SendKeys]::SendWait($s); Rest 200 }
@@ -71,15 +72,24 @@ try {
   $i = New-Object Diagnostics.ProcessStartInfo 'ffmpeg', "-y -loglevel error -f gdigrab -framerate 60 -draw_mouse 0 -offset_x $($wa.Left) -offset_y $($wa.Top) -video_size $($wa.Width)x$h0 -i desktop -t 24 -c:v libx264 -preset ultrafast -qp 12 `"$Dir\glide.mkv`""
   $i.UseShellExecute = $false; $i.CreateNoWindow = $true; $rec = [Diagnostics.Process]::Start($i); Rest 1200 }
   $c = [Diagnostics.Stopwatch]::StartNew(); function Mark($s) { "{0,6} {1}" -f $c.ElapsedMilliseconds, $s }
+  if ($Hide) {
+    $mid = ($wa.Left + $wa.Right) / 2; $edge = if ($Top) { $wa.Top } else { $wa.Bottom - 1 }
+    foreach ($i in 1..4) { Mark 'comes'; Go $mid $edge; Rest 1200; Check 'the bar is there' ((Bar) -ne $zero); Mark 'goes'; Go $mid ($wa.Top + $wa.Height / 2); Check 'the bar is gone' (Until 4000 { (Bar) -eq $zero }); Rest 300 }
+    Go $mid $edge; Rest 1200
+  } elseif ($Told) {
+    function Tell($n, $ms) { [void][U]::PostMessage((Bar), 0x8008, [IntPtr]$n, $zero); Rest $ms }
+    foreach ($one in @('Start', 9), @('home', 11), @('quick', 10), @('search', 13)) { Mark $one[0]; Tell $one[1] 900; Check "$($one[0]) is open" (IsOpen); Mark 'closes'; Tell $one[1] 800; Check 'closed' (-not (IsOpen)) }
+    Mark 'Start and at once home'; Tell 9 60; Tell 11 900; Check 'open' (IsOpen); Mark 'closes and at once opens again'; Tell 11 90; Tell 11 900; Check 'open' (IsOpen); Tell 11 800; Check 'closed' (-not (IsOpen))
+  } else {
   Mark 'Start'; Win; Rest 900; Check 'open' (IsOpen); Mark 'closes'; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Rest 900; Check 'closed' (-not (IsOpen))
   Mark 'home'; Chord 0x5B 0x4E; Rest 700; Check 'open' (IsOpen); Mark 'closes'; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Rest 900
   Mark 'quick'; Chord 0x5B 0x41; Rest 700; Check 'open' (IsOpen); Mark 'closes'; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Rest 900
   Mark 'search'; AltSpace; Rest 600; Check 'open' (IsOpen); Mark 'types'; Keys 'calc'; Rest 600; Mark 'closes'; Keys '{ESC}'; Rest 200; if (IsOpen) { Keys '{ESC}' }; Rest 600
-  Mark 'Start and at once home'; Win; Rest 60; Chord 0x5B 0x4E; Rest 700; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Rest 800
+  Mark 'Start and at once home'; Win; Rest 60; Chord 0x5B 0x4E; Rest 700; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Rest 800 }
   Mark 'an app'; $w = New-Object System.Windows.Forms.Form; $w.Text = 'Harbour plan'; $w.StartPosition = 'Manual'; $w.Left = 300; $w.Top = 200; $w.TopMost = $true; $w.Show(); Rest 1500; Mark 'closes'; $w.Close(); Rest 1200
   $r = Rect (Bar); # New figures and what plays can make it a little wider or narrower.
   "bar $($r.L) $($r.T) $($r.Rt) $($r.B)"; Check 'the bar is at its place' ($r.T -eq $q.T -and $r.B -eq $q.B -and [math]::Abs($r.L + $r.Rt - $q.L - $q.Rt) -le 2)
-  if ($rec) { [void]$rec.WaitForExit(20000) } else { foreach ($l in Get-Content "$Dir\steps.txt") { $a = $l.Split(' '); "$($a[0]) steps of $($a[1]) px in $($a[2]) ms" } }
+  if ($rec) { [void]$rec.WaitForExit(20000) } else { foreach ($l in Get-Content "$Dir\steps.txt") { $a = $l.Split(' '); "$($a[0]) steps of $($a[1]) px in $($a[2]) ms, longest gap $([math]::Round($a[3] / 1000, 1)) ms, painting $([math]::Round($a[4] / 1000, 1)) ms each" } }
   $x = Get-Process -Id $p.Id; "private $([math]::Round($x.PrivateMemorySize64/1MB,1)) MB, in RAM $([math]::Round($x.WorkingSet64/1MB,1)) MB, handles $($x.HandleCount), processor $([math]::Round($x.TotalProcessorTime.TotalMilliseconds)) ms"
 } finally {
   if ($rec -and -not $rec.HasExited) { $rec.Kill() }

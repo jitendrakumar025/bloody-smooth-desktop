@@ -17,7 +17,6 @@ pub extern service Own {
     fn dpi_usual() -> u32 = "GetDpiForSystem";
     fn send(h: u64, m: u32, w: u64, l: u64) -> i64 = "SendMessageW";
     fn painted(h: u64, part: u64) -> i32 = "ValidateRect";
-    fn waits(what: u32) -> u32 = "GetQueueStatus";
     fn wait(n: u32, @ptr all: [u8], ms: u32, what: u32, how: u32) -> u32 = "MsgWaitForMultipleObjectsEx";
     fn key(which: i32) -> i32 = "GetKeyState";
     fn focus(h: u64) -> u64 = "SetFocus";
@@ -131,6 +130,7 @@ const MSG_PICKED: u32 = 0x800C
 const MSG_FEED: u32 = 0x800D
 const MSG_PRESS: u32 = 0x800E
 const MSG_GLIDE: u32 = 0x800F
+const MSG_FRAME: u32 = 0x8010
 
 const TIMER_TICK: u64 = 1
 const TIMER_CHANGED: u64 = 2
@@ -147,7 +147,6 @@ const TIMER_PICKED: u64 = 12
 const TIMER_FEED: u64 = 13
 const TIMER_ROLL: u64 = 14
 const TIMER_READ: u64 = 15
-const TIMER_GLIDE: u64 = 16
 const TIMER_COPIED: u64 = 17
 
 // ---- What is kept ----
@@ -277,7 +276,9 @@ const ROOM_WAS: u64 = 14
 const SPACE_WIN: u64 = 16
 const SPACE_AT: u64 = 17
 const SPACE_TOP: u64 = 19
-const BAR_SIZE: u64 = 20
+/// Whether frames are asked for.
+const FRAMES: u64 = 20
+const BAR_SIZE: u64 = 21
 const NUMBERS: u64 = BARS + smooth.glass.SIDES * BAR_SIZE
 
 fn base() -> u64 needs { smooth.os.Os } { smooth.os.numbers(smooth.os.LAYER, NUMBERS) }
@@ -582,7 +583,15 @@ pub fn on_message(h: u64, m: u32, w: u64, l: u64) -> i64 {
         if m == 0x3D && l & 0xFFFFFFFF == 0xFFFFFFE7 && (h == get(FIRST) || side_of(h) is .Some) { return smooth.reader.asked(h, w, l) }
         if m == MSG_PRESS { if waits() { smooth.reader.pressed(h, w, l) }; return 0 }
         if m == MSG_GLIDE { glide_on(h); return 0 }
-        if m == 0x113 && w == TIMER_GLIDE { timer_of(h, w, 0); glide_on(h); return 0 }
+        // The next frame, as from a timer, but in step with the screen.
+        if m == MSG_FRAME {
+            if side_of(h) is .None { return 0 }
+            if h != win() && waits() { use_of(h) }
+            if side_int(FRAMES) == 0 { return 0 }
+            smooth.glide.ask(h, MSG_FRAME)
+            timed(h, TIMER_FRAME)
+            return 0
+        }
         if m == 2 { smooth.reader.gone(h) }
         let by_pointer = (m >= 0x200 && m <= 0x20E) || m == 0x2A3
         // What happens on the bar of a screen is told with that one at hand. While the program is at work the choice is its own.
@@ -592,11 +601,11 @@ pub fn on_message(h: u64, m: u32, w: u64, l: u64) -> i64 {
     } }
 }
 
-/// Shows the next step of a bar on its way. What the user does comes first.
+/// Shows the next step of a bar on its way.
 fn glide_on(h: u64) needs { smooth.os.Os, smooth.os.Com, smooth.window.Win, smooth.glass.Glass, smooth.glide.Glide, Own } {
     if side_of(h) is .None { return }
     glide_at(h)
-    if smooth.glide.step() { if Own.waits(0x407) >> 16 != 0 { timer_of(h, TIMER_GLIDE, 10) } else { let _ = smooth.os.Os.post(h, MSG_GLIDE, 0, 0) } }
+    if smooth.glide.step() { smooth.glide.ask(h, MSG_GLIDE) }
     glide_back()
 }
 
@@ -641,7 +650,7 @@ fn paint_bar(h: u64) needs { smooth.os.Os, smooth.os.Com, smooth.window.Win, smo
     tell(PAINT)
     // The program may have another bar at hand by now.
     glide_at(h)
-    if smooth.glide.painted(part) { let _ = smooth.os.Os.post(h, MSG_GLIDE, 0, 0) }
+    if smooth.glide.painted(part) { smooth.glide.ask(h, MSG_GLIDE) }
     glide_back()
     put(PAINT_DC, 0)
 }
@@ -910,9 +919,9 @@ pub fn turn_soon(ms: u32) needs { smooth.os.Os, smooth.window.Win } { timer(TIME
 /// The next step of a long title, again and again after so many milliseconds. 0 ends that.
 @export("sb_roll")
 pub fn roll(ms: u32) needs { smooth.os.Os, smooth.window.Win } { timer(TIMER_ROLL, ms) }
-/// Asks for frames about sixty times a second, as long as something moves.
+/// Asks for a frame each time the screen is drawn, as long as something moves.
 @export("sb_frames")
-pub fn frames(on: u32) needs { smooth.os.Os, smooth.window.Win } { timer_of(win(), TIMER_FRAME, if on != 0 { 15 } else { 0 }) }
+pub fn frames(on: u32) { provide { smooth.os.Os, smooth.glide.Glide } { set_int(here(), FRAMES, if on != 0 { 1 } else { 0 }); if on != 0 { smooth.glide.ask(win(), MSG_FRAME) } } }
 /// Listens to the sound that plays, fifteen times a second, unless Windows is told to show no movement.
 @export("sb_wave")
 pub fn wave(on: u32) needs { smooth.os.Os, smooth.window.Win, Own } { timer(TIMER_WAVE, if on != 0 && moves() != 0 { 66 } else { 0 }) }
